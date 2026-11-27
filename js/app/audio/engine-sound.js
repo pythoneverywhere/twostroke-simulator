@@ -1,0 +1,516 @@
+/**
+ * Звук двигателя, порождённый физической моделью (а не нарисованный осцилляторами).
+ *
+ * Физика (gas-model.js) на каждом подшаге (10–25 мкс, ≈0.6° коленвала) отдаёт сюда источники:
+ *   0  Q_вых  — объёмный расход газа из среза выхлопной трубы, м³/с (волна p+ из акустики трубы,
+ *              пришедшая к открытому концу через L/c; ṁ = (1 − R)·p+/Z);
+ *   1  Q_вп   — объёмный расход воздуха из раструба карбюратора наружу, м³/с (всасывание < 0);
+ *   2  u_др   — скорость струи в щели под золотником, м/с (шипение впуска);
+ *   3  p_цил  — избыточное давление в цилиндре, Па (через стенки → шум сгорания);
+ *   4  трение — интенсивность сухого трения задира × скорость поршня;
+ *   5  удар лепестка о седло/упор (импульс), 6 — перекладка поршня (ВМТ/НМТ), 7 — детонация.
+ *
+ * Здесь они передискретизируются в частоту звуковой карты (усреднение по интервалу отсчёта),
+ * а звуковой процессор (AudioWorklet) считает давление у слушателя:
+ *   • срез трубы и раструб — монопольные источники: p = ρ₀/(4πr)·dQ/dt, выше ka ≈ 1
+ *     излучение насыщается (фильтр 1-го порядка на c/(2πa));
+ *   • турбулентный шум струи: p_rms ∝ ρ₀·u³·D/(c·r), спектр — пик Струхаля f ≈ 0.2·u/D;
+ *   • удары и давление сгорания возбуждают собственные моды оребрённого цилиндра (резонаторы);
+ *   • детонация звенит на первой окружной моде камеры f = 1.84·c/(π·B);
+ *   • отражение от земли и короткий «уличный» хвост, поглощение в воздухе.
+ * Ни одного генератора тона: высота, тембр, «бульканье» на ХХ и пропуски — следствие физики.
+ */
+
+/* Код DSP — самодостаточная функция: её текст переносится в AudioWorklet через Blob. */
+function engineSoundDspFactory() {
+  const NCH = 8;
+  const CONT = 5; // непрерывные каналы, остальные — импульсы
+  const TWO_PI = Math.PI * 2;
+
+  /**
+   * Мода с частотой f и временем затухания tau. peak = false: единичный импульс → звон амплитудой g;
+   * peak = true: синус на резонансе проходит с усилением g (для непрерывного возбуждения).
+   */
+  function makeResonator(f, tau, g, sr, peak = false) {
+    const r = Math.exp(-1 / (tau * sr));
+    const th = (TWO_PI * Math.min(f, sr * 0.45)) / sr;
+    const b = peak ? 2 * g * (1 - r) * Math.sin(th) : g * Math.sin(th);
+    return { a1: 2 * r * Math.cos(th), a2: r * r, b, y1: 0, y2: 0 };
+  }
+  function runResonator(m, x) {
+    const y = m.a1 * m.y1 - m.a2 * m.y2 + m.b * x;
+    m.y2 = m.y1;
+    m.y1 = y;
+    return y;
+  }
+  function onePoleCoef(fc, sr) {
+    return 1 - Math.exp((-TWO_PI * fc) / sr);
+  }
+
+  class EngineSoundDSP {
+    constructor(sr) {
+      this.sr = sr;
+      this.size = 1 << 16; // ≈1.3 с при 48 кГц
+      this.fifo = new Float32Array(this.size * NCH);
+      this.writeIdx = 0;   // абсолютный счётчик записанных отсчётов
+      this.readPos = 0;    // дробная позиция чтения
+      this.primed = false;
+      this.target = Math.round(0.07 * sr);
+      this.hold = new Float32Array(NCH);
+      this.cur = new Float32Array(NCH);
+      this.starve = 0;
+      this.params = {
+        rho0: 1.2, c0: 343,
+        rEx: 2.2, rIn: 1.6,      // расстояние до среза трубы и до раструба, м
+        aEx: 0.019, aIn: 0.017,  // радиус среза трубы и раструба
+        dEx: 0.038, dHiss: 0.004,
+        exRadK: 2.2, inRadK: 1,
+        // Калибровка (стенд, 2.2 м): полный газ ≈ 116 дБ; струя −15 дБ от пульсаций, впуск −20 дБ,
+        // конструкция ≈−10 дБ от выпуска на полном газу. exRadK пересчитан под резонатор со
+        // стингером Ø22 (раньше — прямая труба Ø38, exRadK 1): камера сглаживает пульсации на срезе
+        // (фильтр Гельмгольца ≈70 Гц), и тот же уровень на полном газу даёт ×2.2. ХХ с резонатором
+        // ≈92 дБ — тише прямой трубы, звук «ринг-динг», а не «бух».
+        jetK: 0.014, hissK: 0.005,
+        structK: 3.2e-5, slapK: 60, reedK: 0.6, knockK: 5, scrapeK: 0.03,
+        knockHz: 9000,
+        timeScale: 1,
+        fullScalePa: 60
+      };
+      this.dEx = 0; this.dIn = 0;
+      this.prevQEx = 0; this.prevQIn = 0;
+      this.lpEx = 0; this.lpIn = 0;
+      this.kEx = onePoleCoef(343 / (TWO_PI * 0.019), sr);
+      this.kIn = onePoleCoef(343 / (TWO_PI * 0.017), sr);
+      // Шум: xorshift, полосовые фильтры с подстройкой (Чемберлен).
+      this.seed = 0x9e3779b9;
+      const band = () => ({ ic1: 0, ic2: 0, a1: 1, a2: 0, a3: 0, k: 1, norm: 0 });
+      this.jet = band();
+      this.hiss = band();
+      this.scr = band();
+      this.tuneBand(this.jet, 1000, 0.75);
+      this.tuneBand(this.hiss, 3000, 0.8);
+      this.tuneBand(this.scr, 2800, 1.1);
+      this.envJet = 0; this.envHiss = 0;
+      this.ctr = 0;
+      // Конструкция: моды оребрённого алюминиевого цилиндра с головкой.
+      const block = [
+        [520, 0.022, 0.5], [980, 0.016, 0.8], [1650, 0.011, 1], [2450, 0.008, 0.9],
+        [3350, 0.006, 0.75], [4700, 0.0045, 0.55], [6400, 0.003, 0.35]
+      ];
+      this.block = block.map(([f, t, g]) => makeResonator(f, t, g, sr, true));
+      this.reed = [makeResonator(1450, 0.0035, 1, sr), makeResonator(3900, 0.0014, 0.6, sr)];
+      this.knockMode = makeResonator(9000, 0.0012, 1, sr);
+      this.knockHzSet = 9000;
+      // Шум сгорания через стенки: ВЧ-часть давления в цилиндре (2 полюса на 900 Гц).
+      this.hpA = 0; this.hpB = 0; this.hpX1 = 0; this.hpX2 = 0;
+      const w = Math.tan((Math.PI * 900) / sr);
+      const k = 1 / (1 + Math.SQRT2 * w + w * w);
+      this.hp = { b0: k, b1: -2 * k, b2: k, a1: 2 * (w * w - 1) * k, a2: (1 - Math.SQRT2 * w + w * w) * k };
+      // Отражение от земли (≈1.4 мс), межушная задержка и воздух.
+      this.gLen = 2048;
+      this.gBufL = new Float32Array(this.gLen);
+      this.gBufR = new Float32Array(this.gLen);
+      this.gIdx = 0;
+      this.groundDelay = Math.round(0.0014 * sr);
+      this.itd = Math.round(0.00028 * sr);
+      this.exHist = new Float32Array(64);
+      this.inHist = new Float32Array(64);
+      this.hIdx = 0;
+      this.groundLp = 0; this.groundLpR = 0;
+      this.kGround = onePoleCoef(4500, sr);
+      this.kAir = onePoleCoef(15000, sr);
+      this.airL = 0; this.airR = 0;
+      this.fade = 0;
+    }
+
+    setParams(p) {
+      Object.assign(this.params, p);
+      const P = this.params;
+      this.kEx = onePoleCoef(P.c0 / (TWO_PI * P.aEx), this.sr);
+      this.kIn = onePoleCoef(P.c0 / (TWO_PI * P.aIn), this.sr);
+      if (Math.abs(P.knockHz - this.knockHzSet) > 50) {
+        const old = this.knockMode;
+        this.knockMode = makeResonator(P.knockHz, 0.0012, 1, this.sr);
+        this.knockMode.y1 = old.y1; this.knockMode.y2 = old.y2;
+        this.knockHzSet = P.knockHz;
+      }
+    }
+
+    push(buf) {
+      const n = Math.floor(buf.length / NCH);
+      const size = this.size;
+      for (let i = 0; i < n; i += 1) {
+        const dst = ((this.writeIdx + i) & (size - 1)) * NCH;
+        for (let c = 0; c < NCH; c += 1) this.fifo[dst + c] = buf[i * NCH + c];
+      }
+      this.writeIdx += n;
+      // Слишком большая очередь (вкладка была в фоне) — догоняем.
+      if (this.writeIdx - this.readPos > 0.35 * this.sr) this.readPos = this.writeIdx - this.target;
+    }
+
+    noise() {
+      let x = this.seed;
+      x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+      this.seed = x >>> 0;
+      return (this.seed / 4294967296) * 2 - 1;
+    }
+
+    /** Полосовой фильтр с переменной частотой (SVF в топологии TPT — устойчив при любой частоте). */
+    tuneBand(st, fc, q) {
+      const sr = this.sr;
+      const f = Math.max(60, Math.min(sr * 0.45, fc));
+      const g = Math.tan((Math.PI * f) / sr);
+      const k = 1 / q;
+      st.k = k;
+      st.a1 = 1 / (1 + g * (g + k));
+      st.a2 = g * st.a1;
+      st.a3 = g * st.a2;
+      // Белый шум единичной дисперсии → полоса с единичным пиком; выравниваем дисперсию к 1.
+      st.norm = k * Math.sqrt((sr * 0.5) / (1.57 * Math.max(30, f / q)));
+    }
+
+    runBand(st, x) {
+      const v3 = x - st.ic2;
+      const v1 = st.a1 * st.ic1 + st.a2 * v3;
+      const v2 = st.ic2 + st.a2 * st.ic1 + st.a3 * v3;
+      st.ic1 = 2 * v1 - st.ic1;
+      st.ic2 = 2 * v2 - st.ic2;
+      return v1 * st.norm;
+    }
+
+    readFrame() {
+      const fill = this.writeIdx - this.readPos;
+      if (!this.primed) {
+        if (fill < this.target) return false;
+        this.primed = true;
+        this.readPos = this.writeIdx - this.target;
+      }
+      if (fill < 2) {
+        this.starve += 1;
+        if (this.starve > this.sr * 0.25) this.primed = false;
+        return false;
+      }
+      this.starve = 0;
+      // Мягкая подстройка скорости чтения держит задержку около целевой (±2%).
+      const err = Math.max(-1, Math.min(1, (fill - this.target) / this.target));
+      const rate = 1 + err * 0.02;
+      const i0 = Math.floor(this.readPos);
+      const frac = this.readPos - i0;
+      const size = this.size;
+      const a = (i0 & (size - 1)) * NCH;
+      const b = ((i0 + 1) & (size - 1)) * NCH;
+      for (let c = 0; c < CONT; c += 1) this.cur[c] = this.fifo[a + c] + (this.fifo[b + c] - this.fifo[a + c]) * frac;
+      const next = this.readPos + rate;
+      const i1 = Math.floor(next);
+      for (let c = CONT; c < NCH; c += 1) this.cur[c] = 0;
+      for (let i = i0 + 1; i <= i1; i += 1) {
+        const k = (i & (size - 1)) * NCH;
+        for (let c = CONT; c < NCH; c += 1) this.cur[c] += this.fifo[k + c];
+      }
+      this.readPos = next;
+      return true;
+    }
+
+    render(outL, outR, n) {
+      const P = this.params;
+      const sr = this.sr;
+      const radEx = P.rho0 / (4 * Math.PI * P.rEx);
+      const radIn = P.rho0 / (4 * Math.PI * P.rIn);
+      const ts = Math.max(0, Math.min(1, P.timeScale));
+      const noiseScale = ts * ts;
+      const aExArea = Math.PI * 0.25 * P.dEx * P.dEx;
+      const jetGain = P.jetK * P.rho0 * P.dEx / (P.c0 * P.rEx);
+      const hissGain = P.hissK * P.rho0 / (P.c0 * P.rIn);
+      const invFs = 1 / P.fullScalePa;
+      const hp = this.hp;
+      for (let i = 0; i < n; i += 1) {
+        const ok = this.readFrame();
+        const v = this.cur;
+        if (ok) {
+          for (let c = 0; c < CONT; c += 1) this.hold[c] = v[c];
+          for (let c = CONT; c < NCH; c += 1) v[c] *= ts; // в замедлении удары тоже тише
+          this.fade = Math.min(1, this.fade + 1 / (0.02 * sr));
+        } else {
+          for (let c = 0; c < CONT; c += 1) v[c] = this.hold[c];
+          for (let c = CONT; c < NCH; c += 1) v[c] = 0;
+          this.fade = Math.max(0, this.fade - 1 / (0.05 * sr));
+        }
+        const qEx = v[0];
+        const qIn = v[1];
+        // Монопольное излучение среза трубы и раструба.
+        const dqEx = (qEx - this.prevQEx) * sr;
+        const dqIn = (qIn - this.prevQIn) * sr;
+        this.prevQEx = qEx;
+        this.prevQIn = qIn;
+        this.lpEx += this.kEx * (dqEx - this.lpEx);
+        this.lpIn += this.kIn * (dqIn - this.lpIn);
+        let pEx = radEx * this.lpEx * P.exRadK;
+        let pIn = radIn * this.lpIn * P.inRadK;
+
+        // Турбулентный шум струй. Частоту полосы подстраиваем раз в 16 отсчётов.
+        const uJet = Math.max(0, qEx) / aExArea;
+        const uHiss = Math.max(0, v[2]);
+        if ((this.ctr++ & 15) === 0) {
+          this.tuneBand(this.jet, (0.2 * uJet) / P.dEx + 120, 0.75);
+          this.tuneBand(this.hiss, (0.2 * uHiss) / Math.max(0.002, P.dHiss) + 400, 0.8);
+        }
+        const envJ = jetGain * uJet * uJet * uJet * noiseScale;
+        const envH = hissGain * uHiss * uHiss * uHiss * Math.max(0.002, P.dHiss) * noiseScale;
+        this.envJet += (envJ - this.envJet) * 0.2;
+        this.envHiss += (envH - this.envHiss) * 0.2;
+        pEx += this.runBand(this.jet, this.noise()) * this.envJet;
+        pIn += this.runBand(this.hiss, this.noise()) * this.envHiss;
+
+        // Лепестки: удар о седло — короткий стук со стороны впуска.
+        const reedX = v[5] * P.reedK;
+        pIn += runResonator(this.reed[0], reedX) + runResonator(this.reed[1], reedX);
+
+        // Конструкция: ВЧ-часть давления сгорания + перекладка поршня + сухое трение задира.
+        const x = v[3];
+        const yhp = hp.b0 * x + hp.b1 * this.hpX1 + hp.b2 * this.hpX2 - hp.a1 * this.hpA - hp.a2 * this.hpB;
+        this.hpX2 = this.hpX1; this.hpX1 = x;
+        this.hpB = this.hpA; this.hpA = yhp;
+        let exc = yhp * P.structK + v[6] * P.slapK;
+        const scrape = v[4] * noiseScale;
+        if (scrape > 0) exc += this.runBand(this.scr, this.noise()) * scrape * P.scrapeK;
+        let pMech = 0;
+        for (const m of this.block) pMech += runResonator(m, exc);
+        pMech += exc * 0.15;
+        // Детонация: звон газа в камере на окружной моде, через головку наружу.
+        pMech += runResonator(this.knockMode, v[7] * P.knockK);
+
+        // Пространство: справа — выхлоп, слева — карбюратор; отражение от земли.
+        const h = this.hIdx;
+        this.exHist[h] = pEx;
+        this.inHist[h] = pIn;
+        this.hIdx = (h + 1) & 63;
+        const exLate = this.exHist[(h - this.itd + 64) & 63];
+        const inLate = this.inHist[(h - this.itd + 64) & 63];
+        let l = 0.72 * exLate + pIn + pMech;
+        let r = pEx + 0.72 * inLate + pMech;
+        const gi = this.gIdx;
+        const gj = (gi - this.groundDelay + this.gLen) % this.gLen;
+        this.groundLp += this.kGround * (this.gBufL[gj] - this.groundLp);
+        this.groundLpR += this.kGround * (this.gBufR[gj] - this.groundLpR);
+        this.gBufL[gi] = l;
+        this.gBufR[gi] = r;
+        this.gIdx = (gi + 1) % this.gLen;
+        l += 0.5 * this.groundLp;
+        r += 0.5 * this.groundLpR;
+        this.airL += this.kAir * (l - this.airL);
+        this.airR += this.kAir * (r - this.airR);
+        // Мягкое ограничение вместо цифрового клиппинга.
+        const sl = this.airL * invFs * this.fade;
+        const sr2 = this.airR * invFs * this.fade;
+        outL[i] = sl / Math.sqrt(1 + sl * sl * 0.35);
+        outR[i] = sr2 / Math.sqrt(1 + sr2 * sr2 * 0.35);
+      }
+    }
+  }
+  return EngineSoundDSP;
+}
+
+const ENGINE_SOUND_NCH = 8;
+
+const engineSound = {
+  active: false,
+  sr: 48000,
+  node: null,
+  dsp: null,          // запасной путь ScriptProcessor
+  timeScale: 1,
+  out: new Float32Array(ENGINE_SOUND_NCH * 8192),
+  n: 0,
+  frac: 0,
+  acc: new Float64Array(5),
+  cur: new Float64Array(5),
+  prev: new Float64Array(5),
+  imp: new Float64Array(3),
+  params: {},
+  paramsDirty: true,
+
+  setParam(name, value) {
+    if (this.params[name] !== value) {
+      this.params[name] = value;
+      this.paramsDirty = true;
+    }
+  },
+
+  beginFrame(timeScale) {
+    this.timeScale = Math.max(1e-4, timeScale);
+    this.setParam("timeScale", Math.round(Math.min(1, timeScale) * 1000) / 1000);
+  },
+
+  /**
+   * Один подшаг физики длительностью dtSim (модельное время). Значения источников линейно
+   * интерполируются от прошлого подшага, а каждый звуковой отсчёт — среднее по своему интервалу
+   * (в замедлении подшаг растягивается на много отсчётов, и ступеньки дали бы жужжание).
+   */
+  step(dtSim, qEx, qIn, uTh, pCyl, scrape) {
+    if (!this.active) return;
+    const total = (dtSim / this.timeScale) * this.sr;
+    const cur = this.cur;
+    const prev = this.prev;
+    cur[0] = qEx; cur[1] = qIn; cur[2] = uTh; cur[3] = pCyl; cur[4] = scrape;
+    const acc = this.acc;
+    let done = 0;
+    while (done < total) {
+      const part = Math.min(total - done, 1 - this.frac);
+      const w = (done + part * 0.5) / total;
+      for (let c = 0; c < 5; c += 1) acc[c] += (prev[c] + (cur[c] - prev[c]) * w) * part;
+      this.frac += part;
+      done += part;
+      if (this.frac >= 1 - 1e-9) this.emit();
+    }
+    prev.set(cur);
+  },
+
+  impulse(kind, amp) {
+    if (!this.active || !(amp > 0)) return;
+    this.imp[kind] += amp;
+  },
+
+  emit() {
+    if ((this.n + 1) * ENGINE_SOUND_NCH > this.out.length) {
+      const bigger = new Float32Array(this.out.length * 2);
+      bigger.set(this.out);
+      this.out = bigger;
+    }
+    const o = this.n * ENGINE_SOUND_NCH;
+    for (let c = 0; c < 5; c += 1) {
+      this.out[o + c] = this.acc[c];
+      this.acc[c] = 0;
+    }
+    for (let c = 0; c < 3; c += 1) {
+      this.out[o + 5 + c] = this.imp[c];
+      this.imp[c] = 0;
+    }
+    this.n += 1;
+    this.frac = 0;
+  },
+
+  flush() {
+    if (!this.active) return;
+    const params = this.paramsDirty ? { ...this.params } : null;
+    this.paramsDirty = false;
+    if (this.n === 0 && !params) return;
+    const buf = this.out.slice(0, this.n * ENGINE_SOUND_NCH);
+    this.n = 0;
+    if (this.node && this.node.port) {
+      this.node.port.postMessage({ buf, params }, [buf.buffer]);
+    } else if (this.dsp) {
+      if (params) this.dsp.setParams(params);
+      this.dsp.push(buf);
+    }
+  }
+};
+
+/** Короткая «уличная» реверберация: несколько ранних отражений и затухающий диффузный хвост. */
+function createOutdoorImpulse(ctx) {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * 0.9);
+  const ir = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch += 1) {
+    const d = ir.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sr;
+      // Высокие частоты затухают быстрее: сглаживание растёт со временем.
+      const k = Math.max(0.04, 0.7 * Math.exp(-t / 0.18));
+      lp += k * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-t / 0.16) * (t < 0.012 ? t / 0.012 : 1);
+    }
+    // Ранние отражения: стена дома, забор, машина рядом.
+    const taps = ch === 0 ? [[0.019, 0.5], [0.041, 0.3], [0.067, 0.22]] : [[0.023, 0.45], [0.036, 0.32], [0.074, 0.2]];
+    for (const [t, g] of taps) d[Math.floor(t * sr)] += g;
+  }
+  return ir;
+}
+
+function initEngineAudio() {
+  if (engineAudio.initialized) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+  engineAudio.initialized = true;
+  const ctx = new AudioCtx({ latencyHint: "interactive" });
+  engineAudio.ctx = ctx;
+  engineSound.sr = ctx.sampleRate;
+
+  const master = ctx.createGain();
+  master.gain.value = getMasterVolumeGain();
+  // Как у микрофона с автоуровнем: сжимает разницу ХХ ↔ полный газ, но не «плющит» удары.
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -20;
+  comp.knee.value = 18;
+  comp.ratio.value = 3;
+  comp.attack.value = 0.004;
+  comp.release.value = 0.25;
+  const dry = ctx.createGain();
+  dry.gain.value = 1;
+  const wet = ctx.createGain();
+  wet.gain.value = 0.16;
+  const verb = ctx.createConvolver();
+  verb.buffer = createOutdoorImpulse(ctx);
+  dry.connect(comp);
+  verb.connect(wet);
+  wet.connect(comp);
+  comp.connect(master);
+  master.connect(ctx.destination);
+  engineAudio.masterGain = master;
+  engineAudio.compressor = comp;
+
+  const connectSource = (node) => {
+    node.connect(dry);
+    node.connect(verb);
+  };
+
+  const DSP = engineSoundDspFactory();
+  const useScriptProcessor = () => {
+    const sp = ctx.createScriptProcessor(1024, 0, 2);
+    const dsp = new DSP(ctx.sampleRate);
+    sp.onaudioprocess = (e) => {
+      const L = e.outputBuffer.getChannelData(0);
+      const R = e.outputBuffer.getChannelData(1);
+      dsp.render(L, R, L.length);
+    };
+    connectSource(sp);
+    engineSound.dsp = dsp;
+    engineSound.node = null;
+    engineSound.scriptNode = sp;
+    engineSound.paramsDirty = true;
+    engineSound.active = true;
+  };
+
+  if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    const src = `const EngineSoundDSP = (${engineSoundDspFactory.toString()})();
+class EngineSoundProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.dsp = new EngineSoundDSP(sampleRate);
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (d.params) this.dsp.setParams(d.params);
+      if (d.buf) this.dsp.push(d.buf);
+    };
+  }
+  process(inputs, outputs) {
+    const o = outputs[0];
+    this.dsp.render(o[0], o[1] || o[0], o[0].length);
+    return true;
+  }
+}
+registerProcessor("engine-sound", EngineSoundProcessor);`;
+    const url = URL.createObjectURL(new Blob([src], { type: "application/javascript" }));
+    ctx.audioWorklet.addModule(url).then(() => {
+      const node = new AudioWorkletNode(ctx, "engine-sound", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      connectSource(node);
+      engineSound.node = node;
+      engineSound.paramsDirty = true;
+      engineSound.active = true;
+    }).catch(useScriptProcessor);
+  } else {
+    useScriptProcessor();
+  }
+}
+
+window.TwostrokeModules = window.TwostrokeModules || {};
+window.TwostrokeModules.engineSound = engineSound;

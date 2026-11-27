@@ -1,0 +1,376 @@
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>2t by Tolik</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <button id="mobileMenuBtn" class="menu-btn" type="button" aria-label="Настройки" aria-controls="settingsPanel"><span class="menu-btn-ico">⚙</span><span class="menu-btn-text">Настройки</span></button>
+  <div class="time-widget" id="timeWidget">
+    <div class="time-widget-row">
+      <label for="timeScale">Скорость времени</label>
+      <span id="timeScaleValue">реальное время</span>
+      <span class="help-tip" tabindex="0" data-tip="Замедляет физику (до ×0.01). Стрелки ← / → (или ↓ / ↑) на клавиатуре — медленнее / быстрее. На реальных оборотах цикл длится миллисекунды — в замедлении видно, как смесь идёт через лепестки, перепуск и выпуск. Звук тоже идёт из физики: в замедлении он становится низким и тихим, как замедленная запись.">?</span>
+    </div>
+    <input id="timeScale" type="range" min="0" max="100" step="1" value="100">
+  </div>
+  <div id="mobileMenuBackdrop" class="menu-backdrop"></div>
+  <div class="layout">
+    <aside class="panel" id="settingsPanel" aria-label="Настройки">
+      <header class="panel-head">
+        <div>
+          <div class="panel-title">Настройки</div>
+          <div class="panel-sub">2Т-симулятор by Tolik</div>
+        </div>
+        <button id="menuCloseBtn" class="panel-close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn" data-tab="carb" role="tab"><span class="tab-ico">⛽</span><span>Карбюратор</span></button>
+        <button type="button" class="tab-btn" data-tab="thermal" role="tab"><span class="tab-ico">🌡</span><span>Температура</span></button>
+        <button type="button" class="tab-btn" data-tab="ignition" role="tab"><span class="tab-ico">⚡</span><span>Зажигание</span></button>
+        <button type="button" class="tab-btn" data-tab="geometry" role="tab"><span class="tab-ico">🔧</span><span>Двигатель</span></button>
+        <button type="button" class="tab-btn" data-tab="controls" role="tab"><span class="tab-ico">🎛</span><span>Управление</span></button>
+        <button type="button" class="tab-btn" data-tab="physics" role="tab"><span class="tab-ico">🔬</span><span>Физика</span></button>
+        <button type="button" class="tab-btn" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
+        <button type="button" class="tab-btn" data-tab="help" role="tab"><span class="tab-ico">❔</span><span>Справка</span></button>
+      </nav>
+      <div class="tab-panes">
+      <section class="tab-pane" data-tab="carb" hidden>
+        <h2 class="pane-title">Карбюратор</h2>
+        <div class="setting-label-row">
+          <label for="idleScrew">Винт холостого хода: <span id="idleScrewValue">0.8 об</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Упор золотника: на сколько золотник остаётся приоткрыт при отпущенной ручке газа. Закручивание (больше оборотов) поднимает золотник — холостые обороты растут. 1 оборот ≈ 2.8% открытия.">?</span>
+        </div>
+        <input id="idleScrew" data-persist type="range" min="0" max="5" step="0.1" value="0.8">
+
+        <div class="setting-label-row">
+          <label for="airScrew">Винт качества: <span id="airScrewValue">1.5 об</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Воздушный винт системы холостого хода (обороты от закрытого положения). Выкручивание добавляет воздух в канал ХХ — смесь на холостых и малых открытиях беднеет; закручивание — богатеет. На полный газ почти не влияет.">?</span>
+        </div>
+        <input id="airScrew" data-persist type="range" min="0" max="5" step="0.25" value="1.5">
+
+        <div class="setting-label-row">
+          <label for="pilotJet">Жиклёр холостого хода: <span id="pilotJetValue">#40</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Подача топлива на холостых и при открытии золотника до ~1/4. Больше номер — богаче смесь на холостых и в начале открытия газа.">?</span>
+        </div>
+        <input id="pilotJet" data-persist type="range" min="15" max="80" step="2.5" value="40">
+
+        <div class="setting-label-row">
+          <label for="mainJet">Главный жиклёр: <span id="mainJetValue">#150</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Номер = диаметр в сотых долях мм. Ограничивает подачу топлива на больших открытиях и полном газу: больше номер — богаче смесь вверху, меньше — беднее (риск перегрева и пропусков).">?</span>
+        </div>
+        <input id="mainJet" data-persist type="range" min="100" max="250" step="2.5" value="150">
+
+        <div class="setting-label-row">
+          <label for="needleClip">Игла (положение клипсы): <span id="needleClipValue">3</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Положение клипсы на игле золотника: 1 — игла опущена, смесь беднее; 5 — поднята, смесь богаче. Действует на средних открытиях газа (1/4–3/4).">?</span>
+        </div>
+        <input id="needleClip" data-persist type="range" min="1" max="5" step="1" value="3">
+
+        <div class="settings-buttons">
+          <button id="carbResetBtn" type="button">По умолчанию</button>
+        </div>
+      </section>
+      <section class="tab-pane" data-tab="thermal" id="thermalGroup" hidden>
+        <h2 class="pane-title">Температура</h2>
+        <div class="setting-label-row">
+          <label for="ambientTemp">Температура воздуха: <span id="ambientTempValue">20 °C</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Температура окружающего воздуха. Холодный воздух плотнее (смесь беднеет), бензин хуже испаряется со стенок, масло гуще — холодный мотор тяжело заводится.">?</span>
+        </div>
+        <input id="ambientTemp" data-persist type="range" min="-30" max="45" step="1" value="20">
+
+        <div class="setting-label-row">
+          <label for="thermalAccel">Ускорение тепловых процессов: <span id="thermalAccelValue">×1</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Настоящий прогрев мотора занимает минуты. Ускорение сжимает время только для нагрева и остывания деталей; установившиеся температуры не меняются. ×1 — реальное время.">?</span>
+        </div>
+        <input id="thermalAccel" data-persist type="range" min="1" max="10" step="1" value="1">
+
+        <div class="thermal-readout" id="thermalReadout">-</div>
+        <div class="settings-buttons">
+          <button id="thermalResetBtn" type="button">По умолчанию</button>
+          <button id="thermalWarmBtn" type="button">Прогреть</button>
+          <button id="thermalCoolBtn" type="button">Остудить</button>
+        </div>
+      </section>
+      <section class="tab-pane" data-tab="ignition" id="ignitionMapGroup" hidden>
+        <h2 class="pane-title">Карта зажигания</h2>
+        <p class="settings-hint">Опережение зажигания (градусы до ВМТ) в зависимости от оборотов; ниже жёлтой линии ВМТ — искра после ВМТ. Перетаскивайте точки вверх-вниз; между точками угол интерполируется. Оранжевая метка — текущая работа двигателя. Слишком рано: детонация, обратный удар кикстартера, перегрев днища. Слишком поздно: вялый мотор, пламя догорает в выпуске, обратные вспышки в картер, пропуски.</p>
+        <canvas id="ignitionMapCanvas" class="ignition-map" width="600" height="300"></canvas>
+        <div class="ignition-map-readout" id="ignitionMapReadout">-</div>
+
+        <div class="toggle-row">
+          <label for="revLimiterOn">Ограничитель оборотов CDI</label>
+          <span class="help-tip" tabindex="0" data-tip="Электронная отсечка: выше порога коммутатор не даёт искру, несгоревшая смесь улетает в трубу. Без ограничителя обороты на полном газу без нагрузки ограничивает сама физика: время открытия окон падает, наполнение проваливается, трение растёт, и мотор встаёт там, где индикаторное давление сравнялось с давлением трения (у этого мотора с короткой прямой трубой — до ~16 500). Это уже выше предела выносливости шатуна: копится усталость, подшипник разбивается, затем шатун обрывается.">?</span>
+          <input id="revLimiterOn" data-persist type="checkbox" checked>
+        </div>
+        <div class="setting-label-row">
+          <label for="revLimiterRpm">Порог отсечки: <span id="revLimiterRpmValue">12000 об/мин</span></label>
+        </div>
+        <input id="revLimiterRpm" data-persist type="range" min="8000" max="16000" step="100" value="12000">
+        <div class="settings-buttons">
+          <button id="ignitionMapResetBtn" type="button">По умолчанию</button>
+        </div>
+      </section>
+      <section class="tab-pane" data-tab="geometry" id="geometryGroup" hidden>
+        <h2 class="pane-title">Двигатель</h2>
+        <div class="toggle-row">
+          <label for="simplifiedEngine">Упрощённая модель двигателя</label>
+          <span class="help-tip" tabindex="0" data-tip="Прежняя модель: только разрез цилиндра и картера, цилиндр вертикальный, коленвал крутится свободно — без сцепления, коробки передач и мотоцикла. Снимите галочку — полная модель по Yamaha YZ125: наклонённый цилиндр, картеры с корзиной сцепления и шестиступенчатой коробкой, цепь на заднее колесо, масса мотоцикла с гонщиком, сопротивление качению и воздуха. Охлаждение в обеих моделях воздушное.">?</span>
+          <input id="simplifiedEngine" data-persist type="checkbox">
+        </div>
+        <div class="info-line">Резонатор: <span id="exhaustPipeValue">-</span></div>
+        <div class="info-line">Кубатура: <span id="displacementValue">-</span></div>
+        <div class="info-line">Степень сжатия: <span id="compressionRatioValue">-</span></div>
+        <div class="info-line">Сжатие картера: <span id="crankcaseRatioValue">-</span>
+          <span class="help-tip" tabindex="0" data-tip="Считается из геометрии: объём нарисованного картера минус щёки коленвала и шатун, плюс перепускной канал и полость поршня. Чем теснее картер (меньше его радиус), тем сильнее он нагнетает смесь в перепуск, но тем меньше разрежение тянет её через лепестки. У реальных моторов 1.25–1.5.">?</span></div>
+        <h3 class="pane-subtitle">Состояние</h3>
+        <div class="thermal-readout" id="engineStateReadout">-</div>
+        <div class="settings-buttons">
+          <button id="thermalRebuildBtn" type="button">Перебрать двигатель</button>
+        </div>
+        <h3 class="pane-subtitle">Геометрия</h3>
+        <p class="settings-hint">В режиме редактирования двигатель останавливается, на рисунке появляются точки: головка, диаметр цилиндра, ход, шатун, окна выпуска и перепуска, расширение канала выпуска к фланцу, перепускной канал, картер, впуск и профиль резонатора. Перетаскивайте их мышью.</p>
+        <div class="settings-buttons" id="geometryIdleButtons">
+          <button id="geometryEditBtn" type="button">Редактировать геометрию</button>
+        </div>
+        <div id="geometryEditPanel" hidden>
+          <div class="setting-label-row">
+            <label for="geometryCrankAngle">Угол коленвала: <span id="geometryCrankAngleValue">0°</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Проворачивает коленвал в режиме редактирования: 0° — ВМТ, 180° — НМТ. Удобно, чтобы видеть, когда поршень открывает окна.">?</span>
+          </div>
+          <input id="geometryCrankAngle" type="range" min="0" max="359" step="1" value="0">
+          <div class="geometry-info" id="geometryInfo">-</div>
+          <h3 class="pane-subtitle">Резонатор</h3>
+          <p class="settings-hint">Оранжевые точки на трубе — стыки конусов: вдоль трубы двигают стык, поперёк — меняют диаметр. Начало трубы — продолжение канала выпуска в цилиндре: её диаметр у фланца берётся по выходу канала. Последняя точка — срез стингера (тянуть вдоль — длина трубы). Прямую трубу можно сделать, выставив всем точкам одинаковый диаметр. Точные значения — в таблице.</p>
+          <div class="geometry-info" id="pipeProfileInfo">-</div>
+          <table class="pipe-profile-table" id="pipeProfileTable"></table>
+          <div class="settings-buttons">
+            <button id="pipeAddPointBtn" type="button">Добавить точку</button>
+            <button id="pipeDefaultBtn" type="button">Резонатор по умолчанию</button>
+          </div>
+          <div class="settings-buttons">
+            <button id="geometrySaveBtn" type="button" class="primary">Сохранить</button>
+            <button id="geometryDefaultBtn" type="button">По умолчанию</button>
+            <button id="geometryCancelBtn" type="button">Отмена</button>
+          </div>
+        </div>
+        <div id="engineParts">
+        <h3 class="pane-subtitle">Поршень, кольцо, цилиндр</h3>
+        <div class="setting-label-row">
+          <label for="pistonClearance">Тепловой зазор поршня: <span id="pistonClearanceValue">0.045 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Зазор между юбкой поршня и цилиндром на холодную (по диаметру). Поршень греется сильнее цилиндра и расширяется — рабочий зазор уменьшается. Маленький зазор: задиры и заклинивание при перегреве или резком газе на холодную. Большой: стук, прорыв газов, хуже компрессия.">?</span>
+        </div>
+        <input id="pistonClearance" data-persist type="range" min="0.01" max="0.12" step="0.005" value="0.045">
+
+        <div class="setting-label-row">
+          <label for="ringEndGap">Зазор в замке кольца: <span id="ringEndGapValue">0.20 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Зазор в замке поршневого кольца на холодную. Большой — газы прорываются в картер, падает компрессия, мотор хуже заводится. Слишком маленький — горячее кольцо смыкает замок, его распирает в цилиндре, начинается задир (особенно с чугунной гильзой, которая расширяется меньше алюминия).">?</span>
+        </div>
+        <input id="ringEndGap" data-persist type="range" min="0.04" max="0.8" step="0.01" value="0.2">
+
+        <div class="toggle-row">
+          <label for="ironLiner">Чугунная гильза (вместо никасила)</label>
+          <span class="help-tip" tabindex="0" data-tip="Чугун расширяется вдвое меньше алюминия: при нагреве поршень выбирает зазор быстрее даже со стальными вставками в юбке, нужен больший холодный зазор (≈0.08–0.10 мм). Гильза хуже отводит тепло от поршня и кольца.">?</span>
+          <input id="ironLiner" data-persist type="checkbox">
+        </div>
+
+        <h3 class="pane-subtitle">Коленвал</h3>
+        <div class="setting-label-row">
+          <label for="engineInertia">Инерция двигателя: <span id="engineInertiaValue">10</span>%</label>
+          <span class="help-tip" tabindex="0" data-tip="Момент инерции коленвала с маховиком (0% — 0.0035, 100% — 0.02 кг·м²). Тяжёлый маховик ровнее держит холостой ход и обороты при пропусках, но медленнее раскручивается и сбрасывает обороты; лёгкий — резкий отклик на газ, но мотор легче глохнет.">?</span>
+        </div>
+        <input id="engineInertia" data-persist type="range" min="0" max="100" value="10">
+
+        <div class="settings-buttons">
+          <button id="engineResetBtn" type="button">По умолчанию</button>
+        </div>
+        </div>
+        <div id="transmissionParts">
+        <h3 class="pane-subtitle">Трансмиссия YZ125 (полная модель)</h3>
+        <p class="settings-hint">Первичная передача 64/19 (3.37), мокрое многодисковое сцепление, 6 передач: 2.38 · 1.81 · 1.47 · 1.28 · 1.13 · 1.00, цепь 13/48 (3.69), колесо 100/90-19. Цилиндр наклонён вперёд на 25°, коробка позади коленвала, кикстартер в верхнем заднем углу картера. Переключение N – 1 – 2 – 3 – 4 – 5 – 6: Q — вниз, E — вверх. Shift — выжим сцепления (скорость рычага — во вкладке «Управление»; или тяните рычаг мышью). S — тормоз. Заводится кикстартером на нейтрали или с выжатым сцеплением.</p>
+        <div class="trans-readout" id="transmissionReadout">-</div>
+        <div class="setting-label-row">
+          <label for="riderMass">Масса гонщика: <span id="riderMassValue">75 кг</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Мотоцикл весит 94 кг с жидкостями; к нему добавляется гонщик. Тяжелее — медленнее разгон, больше нагрузка на сцепление при трогании.">?</span>
+        </div>
+        <input id="riderMass" data-persist type="range" min="0" max="140" step="1" value="75">
+        <div class="settings-buttons">
+          <button id="transmissionResetBtn" type="button">По умолчанию</button>
+          <button id="bikeStopBtn" type="button">Остановить мотоцикл</button>
+        </div>
+        </div>
+      </section>
+      <section class="tab-pane" data-tab="controls" hidden>
+        <h2 class="pane-title">Управление и звук</h2>
+        <div class="setting-label-row">
+          <label for="throttle">Скорость ручки газа</label>
+          <span class="help-tip" tabindex="0" data-tip="Задает скорость открытия и закрытия ручки газа. Чем выше значение, тем быстрее меняется дроссель при удержании и отпускании.">?</span>
+        </div>
+        <input id="throttle" data-persist type="range" min="0" max="100" value="45">
+
+        <div class="clutch-speed-row">
+        <div class="setting-label-row">
+          <label for="clutchSpeed">Скорость рычага сцепления: <span id="clutchSpeedValue">50</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Как быстро рычаг сцепления ходит при нажатии и отпускании Shift — в обе стороны, как ручка газа. Медленно — плавное трогание с пробуксовкой дисков; быстро — «бросок» сцепления: мотор глохнет или колесо срывается в пробуксовку. Диски греются от пробуксовки; перегретые (выше ~250 °C) теряют трение. Рычаг, который тянете мышью, идёт за указателем.">?</span>
+        </div>
+        <input id="clutchSpeed" data-persist type="range" min="0" max="100" step="1" value="50">
+        </div>
+
+        <div class="setting-label-row">
+          <label for="masterVolume">Общая громкость</label>
+          <span class="help-tip" tabindex="0" data-tip="Громкость звука. Звук не записан и не синтезирован осцилляторами: его порождает физика — волны в выхлопной трубе, всасывание через карбюратор, струи газа, удары лепестков и поршня, давление сгорания через стенки цилиндра.">?</span>
+        </div>
+        <input id="masterVolume" data-persist type="range" min="0" max="120" value="100">
+      </section>
+      <section class="tab-pane" data-tab="physics" hidden>
+        <h2 class="pane-title">Физика и наблюдение</h2>
+        <div class="setting-label-row">
+          <label for="pressureVisualGain">Яркость карты давления</label>
+          <span class="help-tip" tabindex="0" data-tip="Только визуальная яркость красно-синей карты: красный — давление выше атмосферного, синий — разрежение.">?</span>
+        </div>
+        <input id="pressureVisualGain" type="range" min="0.2" max="2.5" step="0.05" value="0.2">
+
+        <div class="setting-label-row">
+          <label for="mixtureRadius">Размер частиц</label>
+          <span class="help-tip" tabindex="0" data-tip="Только визуально. Каждая частица — метка фиксированной массы газа: где газа больше (выше плотность), там частиц гуще.">?</span>
+        </div>
+        <input id="mixtureRadius" type="range" min="1" max="8" step="0.1" value="2.5">
+
+        <div class="toggle-row">
+          <label for="simplifiedPhysics">Упрощённая физика</label>
+          <span class="help-tip" tabindex="0" data-tip="Меньше частиц и подшагов для слабых устройств. Снижает нагрузку на CPU.">?</span>
+          <input id="simplifiedPhysics" data-persist type="checkbox">
+        </div>
+      </section>
+      <section class="tab-pane" data-tab="configs" id="configsGroup" hidden>
+        <h2 class="pane-title">Конфиги</h2>
+        <p class="settings-hint">Сохраняйте наборы настроек под своими названиями и переключайтесь между ними. В конфиг можно положить всё или только нужные разделы — например, одну геометрию с резонатором: при применении остальные настройки не трогаются.</p>
+        <div class="config-status" id="configStatus" hidden></div>
+
+        <h3 class="pane-subtitle">Новый конфиг</h3>
+        <input id="configName" class="config-text" type="text" maxlength="60" placeholder="Название (необязательно)" autocomplete="off">
+        <div class="config-presets" id="configPresets">
+          <button type="button" data-preset="all">Всё</button>
+          <button type="button" data-preset="geometry">Только геометрия</button>
+          <button type="button" data-preset="tune">Настройка мотора</button>
+          <button type="button" data-preset="none">Снять все</button>
+        </div>
+        <div class="config-sections" id="configSections"></div>
+        <div class="settings-buttons">
+          <button id="configSaveBtn" type="button" class="primary">Сохранить текущие настройки</button>
+        </div>
+
+        <h3 class="pane-subtitle">Сохранённые</h3>
+        <div class="config-share" hidden>
+          <textarea id="configShareText" class="config-text" rows="3" readonly></textarea>
+          <div class="settings-buttons"><button id="configShareCopyBtn" type="button">Копировать</button></div>
+        </div>
+        <div class="config-list" id="configList"></div>
+
+        <h3 class="pane-subtitle">Импорт</h3>
+        <p class="settings-hint">Вставьте полученную ссылку или код. Можно открыть и файл .json, скачанный кнопкой «Файл».</p>
+        <textarea id="configImportText" class="config-text" rows="3" placeholder="Ссылка или код конфига" autocomplete="off"></textarea>
+        <div class="settings-buttons">
+          <button id="configImportBtn" type="button">Добавить</button>
+          <button id="configImportFileBtn" type="button">Из файла…</button>
+        </div>
+        <input id="configImportFile" type="file" accept=".json,application/json" hidden>
+      </section>
+      <section class="tab-pane" data-tab="help" hidden>
+        <h2 class="pane-title">Управление и обозначения</h2>
+        <ul class="legend">
+        <li><b>W</b> — ручка дросселя.</li>
+        <li><b>K</b> — кик-стартер.</li>
+        <li><b>Shift</b> — выжать сцепление (рычаг под ручкой газа можно тянуть мышью; по шкале — плавно).</li>
+        <li><b>Q / E</b> — передача вниз / вверх (N – 1 – 2 – 3 – 4 – 5 – 6). <b>S</b> — тормоз.</li>
+        <li><b>P</b> (держать) или красная кнопка на руле — глушение: пока нажата, искры нет.</li>
+        <li><b>← / →</b> (или <b>↓ / ↑</b>) — скорость времени медленнее / быстрее.</li>
+        <li><b>F</b> или клик по кранику — открыть/закрыть подачу топлива из бака.</li>
+        <li>Телефон: руль внизу экрана — правая грипса держать = газ, левая (полная модель) — сцепление (палец у грипсы — выжато, вверх к концу рычага — плавно отпускается), рычаг над газом — тормоз, красная кнопка — глушение. «Кик» — удар по кику (чаще жмёте — сильнее), ▼/▲ — передачи, ⛽ — краник. Сцену листают одним пальцем, зумят двумя. На телефоне по умолчанию включены упрощённые физика и модель двигателя.</li>
+        <li><b>Ctrl + ЛКМ</b> — листание карты.</li>
+        <li><b>Ctrl + Колесико мыши</b> — зум.</li>
+        <li>Физика: 0D-термодинамика объёмов (p = mRT/V), истечение газа через окна, лепестки — пружина, горение по Вибе. Выпуск от окна до среза стингера — нестационарная 1D-газодинамика трубы переменного сечения (волны давления, трение, остывание о стенки). Частицы — метки плотности газа.</li>
+        <li>Резонатор уходит вниз под двигатель. Внутри трубы цвет — давление (красный — избыток, синий — разрежение). Волна продувки, отразившись от диффузора, возвращается к окну разрежением и вытягивает выхлоп из цилиндра; отразившись от конуса перед стингером (тонкая труба на конце, открыта в атмосферу) — давлением и заталкивает выброшенную свежую смесь обратно в цилиндр перед закрытием окна. Зелёные частицы в трубе — выброшенная при продувке смесь.</li>
+        <li>Цвет свежего заряда показывает состав смеси: насыщенно-зелёный — норма (стехиометрия), голубовато-зелёный — бедная, жёлтый — богатая, оливково-бурый — переобогащённая (не загорится), бледно-голубой — воздух почти без топлива (кран закрыт, камера пуста или смесь беднее предела воспламенения). Отработавшие газы окрашены по температуре: бело-жёлтое и оранжевое пламя (горячее ~900 K), ниже — тёмно-красное тление и серый дым; в атмосфере дым остывает, расплывается и тает.</li>
+        <li>Между карбюратором и картером — лепестковый клапан: V-образный пакет, жёлтые лепестки прижаты винтами у основания и отгибаются концами, когда в картере разрежение; серо-голубые пластины снаружи — ограничители хода. Газ проходит в картер только из-под поднятых лепестков.</li>
+        <li>Стенки, рёбра, поршень и кольцо окрашены по температуре: от серого через красно-бурый (условный нагрев, ~70–470 °C) к настоящему свечению накала выше ~500 °C — тёмно-вишнёвый, затем оранжевый. Тёмная полоса у верха поршня — кольцо.</li>
+        <li>Рычаг с белым концом — кик стартер.</li>
+        <li>Чёрный круг — дроссель.</li>
+      </ul>
+      </section>
+      </div>
+      <div style="display: none;" class="toggle-row">
+        <label style="display: none;" for="newRoarMode">Новый рёв вместо щелчков</label>
+        <span style="display: none;" class="help-tip" tabindex="0" data-tip="Переключает характер звука двигателя: непрерывный рёв или классические щелчки воспламенения.">?</span>
+        <input style="display: none;" id="newRoarMode" type="checkbox">
+      </div>
+    </aside>
+
+    <main class="canvas-wrap">
+      <canvas id="simCanvas" width="1747" height="980"></canvas>
+      <div class="hud" id="hud">
+        <div class="hud-rpm"><span id="rpmValue">0</span><small>об/мин</small></div>
+        <div class="hud-bar"><i id="hudRpmBar"></i></div>
+        <div class="hud-rows">
+          <span>Мощность</span><b id="enginePower">0</b>
+          <span>Смесь</span><b id="mixtureQuality">-</b>
+          <span class="hud-trans">Передача</span><b class="hud-trans" id="hudGear">N</b>
+          <span class="hud-trans">Скорость</span><b class="hud-trans" id="hudSpeed">0 км/ч</b>
+          <span>Температура</span><b id="thermalCondition">-</b>
+          <span>Двигатель</span><b id="engineCondition">-</b>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="mobile-controls" id="mobileControls" hidden>
+    <div class="mc-row">
+      <button type="button" class="mc-btn mc-kick" id="mcKick">Кик</button>
+      <div class="mc-gear mc-full-only">
+        <button type="button" class="mc-btn" id="mcGearDown" aria-label="Передача вниз">▼</button>
+        <span class="mc-gear-val" id="mcGear">N</span>
+        <button type="button" class="mc-btn" id="mcGearUp" aria-label="Передача вверх">▲</button>
+      </div>
+      <button type="button" class="mc-btn mc-fuel" id="mcFuel">⛽ <span id="mcFuelState">откр.</span></button>
+    </div>
+    <canvas id="handlebarCanvas" aria-label="Руль: справа газ, слева сцепление, красная кнопка — глушение"></canvas>
+  </div>
+
+  <script src="js/geometry-shared-config.js"></script>
+  <script src="js/engine-model.js"></script>
+  <script src="js/app/core.js"></script>
+  <script src="js/app/dom/refs.js"></script>
+  <script src="js/app/dom/mode-menu.js"></script>
+  <script src="js/app/dom/settings-menu.js"></script>
+  <script src="js/app/constants/simulation.js"></script>
+  <script src="js/app/viewport/transform.js"></script>
+  <script src="js/app/settings/controls.js"></script>
+  <script src="js/app/particles/species.js"></script>
+  <script src="js/app/audio/state.js"></script>
+  <script src="js/app/audio/engine-sound.js"></script>
+  <script src="js/app/state/store.js"></script>
+  <script src="js/app/main.js"></script>
+  <script src="js/app/settings/user-settings.js"></script>
+  <script src="js/app/settings/ignition-map.js"></script>
+  <script src="js/app/physics/carburetor.js"></script>
+  <script src="js/app/physics/thermal.js"></script>
+  <script src="js/app/physics/gas-model.js"></script>
+  <script src="js/app/physics/exhaust-pipe.js"></script>
+  <script src="js/app/physics/drivetrain.js"></script>
+  <script src="js/app/physics/flow-field.js"></script>
+  <script src="js/app/physics/update-step.js"></script>
+  <script src="js/app/audio/audio-step.js"></script>
+  <script src="js/app/editor/geometry-editor.js"></script>
+  <script src="js/app/render/thermal-render.js"></script>
+  <script src="js/app/render/engine-body-render.js"></script>
+  <script src="js/app/render/crank-render.js"></script>
+  <script src="js/app/render/transmission-render.js"></script>
+  <script src="js/app/render/exhaust-pipe-render.js"></script>
+  <script src="js/app/render/exhaust-smoke.js"></script>
+  <script src="js/app/render/draw-scene.js"></script>
+  <script src="js/app/input/bind-events.js"></script>
+  <script src="js/app/input/mobile-controls.js"></script>
+  <script src="js/app/settings/configs.js"></script>
+  <script src="js/app/bootstrap/orchestrator.js"></script>
+
+
+</body>

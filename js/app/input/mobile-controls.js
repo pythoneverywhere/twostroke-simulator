@@ -1,0 +1,239 @@
+/**
+ * Телефон/планшет: руль — отдельный слой внизу экрана во всю ширину (не двигается вместе со
+ * сценой при листании и зуме), над ним — кнопки «Кик», передачи и краник.
+ *
+ * Мультитач: каждый палец держит своё — газ правым большим пальцем, сцепление/кик левым.
+ *   правая часть руля: грипса — газ (держать), рычаг над ней — передний тормоз (полная модель);
+ *   левая часть: рычаг сцепления (полная модель) — палец у грипсы выжимает полностью,
+ *     ведя палец вверх (к концу рычага), сцепление плавно отпускается;
+ *   красная кнопка — глушение (держать).
+ */
+const mobileControlsEl = document.getElementById("mobileControls");
+const handlebarCanvas = document.getElementById("handlebarCanvas");
+const handlebarCtx = handlebarCanvas ? handlebarCanvas.getContext("2d") : null;
+
+// Вертикальный диапазон раскладки руля (единицы HB), который помещается на слой.
+const MC_Y0 = 8;
+const MC_Y1 = 98;
+
+const mobileBar = {
+  u: 1,          // CSS-пикселей на единицу раскладки
+  dr: 0,         // растяжение руля вширь, единицы раскладки
+  cssW: 0,
+  cssH: 0,
+  dpr: 1,
+  pointers: new Map(), // pointerId → "throttle" | "clutch" | "brake" | "kill"
+  lastGear: "",
+  lastFuel: null
+};
+
+function getMobileControlsHeight() {
+  if (!isMobileDevice || !mobileControlsEl || mobileControlsEl.hidden) return 0;
+  return mobileControlsEl.getBoundingClientRect().height || 0;
+}
+
+/** Размер слоя руля: во всю ширину; высота ограничена, чтобы в альбомной ориентации руль не съел экран. */
+function layoutMobileControls() {
+  if (!mobileControlsEl || !handlebarCanvas) return;
+  mobileControlsEl.hidden = !isMobileDevice;
+  if (!isMobileDevice) return;
+  const W = Math.max(200, window.innerWidth);
+  const H = window.innerHeight;
+  const maxH = Math.max(92, Math.min(170, H * 0.2));
+  const u = Math.min(W / HB.W, maxH / (MC_Y1 - MC_Y0));
+  mobileBar.u = u;
+  mobileBar.dr = Math.max(0, W / u - HB.W);
+  mobileBar.cssW = W;
+  mobileBar.cssH = Math.round((MC_Y1 - MC_Y0) * u);
+  mobileBar.dpr = Math.min(3, window.devicePixelRatio || 1);
+  handlebarCanvas.style.width = `${W}px`;
+  handlebarCanvas.style.height = `${mobileBar.cssH}px`;
+  handlebarCanvas.width = Math.round(W * mobileBar.dpr);
+  handlebarCanvas.height = Math.round(mobileBar.cssH * mobileBar.dpr);
+  document.body.classList.toggle("mc-landscape", W > H);
+  document.documentElement.style.setProperty("--mc-h", `${Math.round(getMobileControlsHeight())}px`);
+}
+
+function toMobileBarLocal(event) {
+  const rect = handlebarCanvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) / mobileBar.u,
+    y: (event.clientY - rect.top) / mobileBar.u + MC_Y0
+  };
+}
+
+/** Зоны касания на телефоне крупнее нарисованных деталей — под палец. */
+function getMobileBarHit(p) {
+  const full = isFullDrivetrainActive();
+  const kb = HB.killBtn;
+  if (p.x > 98 && Math.hypot(p.x - kb.x, p.y - kb.y) <= kb.r + 11) return "kill";
+  if (p.x >= 186 + mobileBar.dr) {
+    return full && p.y < HB.gripY - HB.gripH * 0.5 - 2 ? "brake" : "throttle";
+  }
+  if (full && p.x <= 104) return "clutch";
+  return null;
+}
+
+/** Сцепление пальцем: у грипсы — выжато, у конца рычага — отпущено. */
+function getMobileClutchTarget(p) {
+  return clamp01((p.y - 18) / (HB.gripY - 6 - 18));
+}
+
+function syncMobileBarRoles() {
+  const roles = new Set(mobileBar.pointers.values());
+  throttleHandle.isHolding = roles.has("throttle");
+  killSwitch.pointer = roles.has("kill");
+  drivetrain.leverPointer = roles.has("clutch");
+  if (drivetrain.leverPointer) drivetrain.leverPointerMode = "scale";
+  const brake = roles.has("brake");
+  if (brake || drivetrain.brakePointer) {
+    drivetrain.brakePointer = brake;
+    drivetrain.brakeHold = brake;
+  }
+}
+
+function releaseMobileBarPointers() {
+  mobileBar.pointers.clear();
+  syncMobileBarRoles();
+}
+
+function wakeEngineAudio() {
+  initEngineAudio();
+  if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
+}
+
+if (handlebarCanvas) {
+  handlebarCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  handlebarCanvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    wakeEngineAudio();
+    const p = toMobileBarLocal(event);
+    const role = getMobileBarHit(p);
+    if (!role) return;
+    try {
+      handlebarCanvas.setPointerCapture(event.pointerId);
+    } catch {
+      // синтетическое событие без активного указателя
+    }
+    mobileBar.pointers.set(event.pointerId, role);
+    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (navigator.vibrate && role !== "throttle") navigator.vibrate(8);
+    syncMobileBarRoles();
+  });
+  handlebarCanvas.addEventListener("pointermove", (event) => {
+    const role = mobileBar.pointers.get(event.pointerId);
+    if (!role) return;
+    event.preventDefault();
+    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(toMobileBarLocal(event));
+  });
+  const up = (event) => {
+    if (!mobileBar.pointers.delete(event.pointerId)) return;
+    syncMobileBarRoles();
+  };
+  handlebarCanvas.addEventListener("pointerup", up);
+  handlebarCanvas.addEventListener("pointercancel", up);
+  handlebarCanvas.addEventListener("lostpointercapture", up);
+}
+
+function bindMobileButton(id, onPress) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    wakeEngineAudio();
+    if (navigator.vibrate) navigator.vibrate(10);
+    onPress();
+    el.classList.add("pressed");
+  });
+  const off = () => el.classList.remove("pressed");
+  el.addEventListener("pointerup", off);
+  el.addEventListener("pointercancel", off);
+  el.addEventListener("pointerleave", off);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+bindMobileButton("mcKick", () => {
+  if (!isGeometryEditorActive()) performQuickKick();
+});
+bindMobileButton("mcGearDown", () => requestGearShift(-1));
+bindMobileButton("mcGearUp", () => requestGearShift(1));
+bindMobileButton("mcFuel", () => toggleFuelTap());
+
+// Скорость времени на телефоне — компактная плашка «⏱ …», касание раскрывает ползунок.
+{
+  const widget = document.getElementById("timeWidget");
+  if (widget && isMobileDevice) {
+    widget.addEventListener("click", (event) => {
+      if (event.target.closest("input, .help-tip")) return;
+      widget.classList.toggle("open");
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!widget.contains(event.target)) widget.classList.remove("open");
+    }, true);
+  }
+}
+
+window.addEventListener("blur", releaseMobileBarPointers);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) releaseMobileBarPointers();
+});
+
+// Смена модели двигателя меняет состав сцены (коробка, кик) — перекадрируем вид.
+{
+  const el = document.getElementById("simplifiedEngine");
+  if (el) el.addEventListener("change", () => {
+    if (isMobileDevice) applyDeviceLayout();
+  });
+}
+
+function updateMobileButtons() {
+  const d = drivetrain;
+  const gear = d.shiftTimer > 0 ? `${getGearLabel(d.targetGear)}…` : getGearLabel(d.gear);
+  if (gear !== mobileBar.lastGear) {
+    mobileBar.lastGear = gear;
+    const el = document.getElementById("mcGear");
+    if (el) el.textContent = gear;
+  }
+  const fuel = Boolean(carbState.tapOpen);
+  if (fuel !== mobileBar.lastFuel) {
+    mobileBar.lastFuel = fuel;
+    const el = document.getElementById("mcFuelState");
+    if (el) el.textContent = fuel ? "откр." : "закр.";
+    document.getElementById("mcFuel")?.classList.toggle("off", !fuel);
+  }
+}
+
+/** Кадр слоя руля (вызывается из drawThrottleHandle вместо руля на сцене). */
+function drawMobileHandlebar() {
+  if (!handlebarCtx || !mobileControlsEl || mobileControlsEl.hidden) return;
+  const g = handlebarCtx;
+  const k = mobileBar.dpr;
+  const u = mobileBar.u * k;
+  const dr = mobileBar.dr;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, handlebarCanvas.width, handlebarCanvas.height);
+  drawHandlebar({ ctx: g, o: { x: 0, y: -MC_Y0 * u }, u, dr });
+
+  // Подписи зон под пальцы.
+  const full = isFullDrivetrainActive();
+  g.save();
+  g.setTransform(u, 0, 0, u, 0, -MC_Y0 * u);
+  g.font = "600 7.5px Inter, 'Segoe UI', Arial, sans-serif";
+  g.textBaseline = "alphabetic";
+  g.fillStyle = "rgba(200, 215, 235, 0.55)";
+  g.textAlign = "right";
+  g.fillText("ГАЗ ▸", HB.W + dr - 8, MC_Y1 - 6);
+  if (full) {
+    g.textAlign = "left";
+    g.fillText("◂ СЦЕПЛЕНИЕ", 8, MC_Y1 - 6);
+  }
+  g.restore();
+  updateMobileButtons();
+}
+
+window.TwostrokeModules = window.TwostrokeModules || {};
+window.TwostrokeModules.mobileControls = {
+  layoutMobileControls,
+  drawMobileHandlebar,
+  getMobileControlsHeight
+};

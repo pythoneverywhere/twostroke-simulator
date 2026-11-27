@@ -1,0 +1,146 @@
+const frameGuard = { faults: 0, lastFaultMs: -1e9 };
+
+/** NaN/∞ в ключевых величинах физики — модель «взорвалась», дальше считать бессмысленно. */
+function isSimulationStateBroken() {
+  if (!Number.isFinite(engine.rpm) || !Number.isFinite(engine.crankAngle)) return true;
+  if (typeof gasModel !== "undefined" && gasModel.initialized && !Number.isFinite(gasModel.omega)) return true;
+  if (typeof engineThermal !== "undefined" && engineThermal.initialized) {
+    const T = engineThermal.T;
+    if (!Number.isFinite(T.head) || !Number.isFinite(T.crown) || !Number.isFinite(T.pipe)) return true;
+  }
+  return false;
+}
+
+/** Сообщение поверх сцены (сбой физики и что с ним сделано). */
+function showFaultBanner(text) {
+  let el = document.getElementById("faultBanner");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "faultBanner";
+    el.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;max-width:min(720px,92vw);"
+      + "padding:10px 14px;border-radius:10px;background:rgba(120,30,30,.92);color:#fff;font:13px/1.4 system-ui,sans-serif;"
+      + "white-space:pre-line;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4)";
+    el.title = "Нажмите, чтобы закрыть";
+    el.addEventListener("click", () => el.remove());
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+}
+
+/**
+ * Восстановление после сбоя. Одиночный сбой — сброс симуляции. Если сбои идут подряд
+ * (каждый кадр), сброс не помогает: виновата сама геометрия — откатываемся к заводской
+ * (сохранённая сохраняется в резервный ключ) и, если и это не помогло, сбрасываем тепло.
+ */
+function recoverSimulation(reason, err) {
+  frameGuard.faults += 1;
+  const now = performance.now();
+  const msg = err ? `${reason}: ${err && err.message ? err.message : err}` : reason;
+  if (now - frameGuard.lastFaultMs > 2000) {
+    console.error("Симуляция сброшена:", reason, err || "");
+    frameGuard.burst = 0;
+  }
+  frameGuard.burst = (frameGuard.burst || 0) + 1;
+  frameGuard.lastFaultMs = now;
+  frameGuard.lastMessage = msg;
+  try {
+    if (frameGuard.burst === 5 && typeof geoEditor !== "undefined") {
+      try {
+        localStorage.setItem("twostroke.geometry-editor-config.broken-backup", JSON.stringify(geoEditor.appliedRaw));
+      } catch { /* хранилище недоступно */ }
+      const defaults = cloneRawGeometry(window.GeometrySharedConfig.normalizeGeometry(window.GeometrySharedConfig.DEFAULT_GEOMETRY));
+      EngineModel.rebuildEngineGeometry(defaults);
+      geoEditor.appliedRaw = cloneRawGeometry(defaults);
+      geoEditor.raw = cloneRawGeometry(defaults);
+      window.GeometrySharedConfig.saveGeometry(defaults);
+      if (typeof setExhaustPipeProfile === "function") {
+        try {
+          localStorage.setItem("twostroke.exhaust-pipe-profile.broken-backup", JSON.stringify({ points: geoEditor.appliedPipe }));
+        } catch { /* хранилище недоступно */ }
+        geoEditor.appliedPipe = cloneExhaustPipeProfile(setExhaustPipeProfile(null));
+        saveExhaustPipeProfile(geoEditor.appliedPipe);
+      }
+      if (typeof resetSimulationForGeometry === "function") resetSimulationForGeometry();
+      console.error("Сбои повторяются — геометрия возвращена к заводской. Последняя ошибка:", msg, err && err.stack ? err.stack : "");
+      showFaultBanner(`Физика сбоила на каждом кадре — геометрия двигателя и резонатор возвращены к заводским (ваши сохранены в резерв).\nОшибка: ${msg}`);
+    }
+    if (frameGuard.burst === 15 && typeof engineThermal !== "undefined") {
+      engineThermal.initialized = false;
+      showFaultBanner(`Физика продолжает сбоить даже с заводской геометрией — сброшено тепловое состояние.\nОшибка: ${msg}`);
+    }
+    if (typeof engineThermal !== "undefined" && engineThermal.initialized) {
+      const T = engineThermal.T;
+      if (Object.values(T).some(v => !Number.isFinite(v))) engineThermal.initialized = false;
+    }
+    if (typeof resetSimulationState === "function") resetSimulationState();
+    engine.rpm = 0;
+    engine.crankAngle = 0;
+  } catch (e) {
+    console.error("Не удалось сбросить симуляцию", e);
+  }
+}
+
+function frame(now) {
+  // Следующий кадр планируется первым: исключение в физике или отрисовке не должно
+  // останавливать цикл (раньше экран замирал навсегда).
+  requestAnimationFrame(frame);
+  const timing = window.TwostrokeModules.store.timing;
+  const dt = Math.min(0.03, Math.max(0, (now - timing.lastTime) / 1000));
+  timing.lastTime = now;
+  const simStepStart = timing.simClockSec;
+  timing.simClockSec += dt;
+
+  let angleDeg = 0;
+  try {
+    angleDeg = runSimulationStep(dt, simStepStart);
+    if (isSimulationStateBroken()) {
+      recoverSimulation("NaN в физике");
+      angleDeg = 0;
+    }
+    runAudioStep(simStepStart);
+  } catch (err) {
+    recoverSimulation("исключение в шаге физики", err);
+  }
+  try {
+    drawScene(angleDeg);
+  } catch (err) {
+    const t = performance.now();
+    if (t - (frameGuard.lastDrawFaultMs || -1e9) > 2000) {
+      console.error("Ошибка отрисовки", err);
+      showFaultBanner(`Ошибка отрисовки: ${err && err.message ? err.message : err}`);
+    }
+    frameGuard.lastDrawFaultMs = t;
+    // Прерванная отрисовка оставляет несбалансированные save()/трансформации — разматываем стек
+    // (без ctx.reset(): он ещё и очищает холст, и при повторяющейся ошибке картинка мигала).
+    for (let i = 0; i < 64; i += 1) ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  timing.statsUpdateTimerSec += dt;
+  if (timing.statsUpdateTimerSec >= 0.08) {
+    try {
+      updateStats(angleDeg);
+      updateIgnitionMapView();
+    } catch (err) {
+      console.error(err);
+    }
+    timing.statsUpdateTimerSec = 0;
+  }
+}
+
+function startApp() {
+  initUserSettings();
+  applyDeviceLayout();
+  applyExhaustDuctGeometry();
+  applyParticleRadius();
+  applyMasterVolume();
+  initPressureSettingsControls();
+  initMixtureSettingsControls();
+  initIgnitionMapControls();
+  initGeometryEditorControls();
+  requestAnimationFrame(frame);
+}
+
+startApp();
