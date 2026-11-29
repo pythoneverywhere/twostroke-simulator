@@ -204,7 +204,8 @@ function beginDrivetrainFrame(dt) {
   const mass = s.bikeMassKg + riderKg;
   const r = s.wheelRadiusM;
   const oil = typeof getOilViscosityFactor === "function" ? getOilViscosityFactor() : 1;
-  const engage = getClutchEngagement(d.lever) * getClutchFrictionFactor(d.clutchT);
+  const wearF = typeof getWearClutchFactor === "function" ? getWearClutchFactor() : 1;
+  const engage = getClutchEngagement(d.lever) * getClutchFrictionFactor(d.clutchT) * wearF;
   d.frame = {
     ratio,
     gearR,

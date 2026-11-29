@@ -154,7 +154,11 @@ function initUserSettings() {
   bind("bikeStopBtn", () => resetDrivetrainMotion());
   bind("thermalWarmBtn", () => warmUpEngineThermal());
   bind("thermalCoolBtn", () => coolDownEngineThermal());
-  bind("thermalRebuildBtn", () => rebuildEngineThermal());
+  bind("thermalRebuildBtn", () => {
+    if (typeof repairAllEngineWear === "function") {
+      if (!repairAllEngineWear() && typeof showRepairNotice === "function") showRepairNotice("Сначала заглушите двигатель — на ходу мотор не разобрать.");
+    } else rebuildEngineThermal();
+  });
   updateCarbSettingLabels();
 }
 

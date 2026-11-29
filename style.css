@@ -207,7 +207,7 @@ body.menu-open .panel {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
   margin: 0 12px;
   padding: 4px;
@@ -1271,4 +1271,253 @@ textarea.config-text {
 
 body.mobile-device .config-sections {
   grid-template-columns: 1fr;
+}
+
+/* ───────────── ремонт ───────────── */
+
+.tab-btn {
+  position: relative;
+}
+
+.tab-alert {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  animation: repair-alert-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes repair-alert-pulse {
+  50% { transform: scale(1.2); }
+}
+
+.repair-summary {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  row-gap: 3px;
+  color: #c5d0e0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.repair-summary .t-name {
+  color: #9aa8bd;
+}
+
+.repair-notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(60, 164, 255, 0.14);
+  border: 1px solid rgba(60, 164, 255, 0.35);
+  color: #d6e9ff;
+  font-size: 12px;
+}
+
+.repair-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.repair-group {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.repair-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: #c5d0e0;
+}
+
+.repair-card.worn {
+  border-color: rgba(255, 154, 60, 0.45);
+}
+
+.repair-card.broken {
+  border-color: rgba(255, 90, 79, 0.75);
+  background: linear-gradient(180deg, rgba(120, 30, 30, 0.35), var(--card));
+}
+
+.repair-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.repair-name {
+  font-weight: 600;
+  color: #e4ebf5;
+}
+
+.repair-pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.repair-bar {
+  margin: 5px 0 4px;
+  height: 6px;
+  border-radius: 3px;
+  background: #2b3447;
+  overflow: hidden;
+}
+
+.repair-bar > i {
+  display: block;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.repair-state {
+  color: #b9c5d8;
+}
+
+.repair-effect {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.repair-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.repair-actions button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #3a4c6d;
+  background: #212d44;
+  color: #dbe8fb;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.repair-actions button:hover:not(:disabled) {
+  background: #2b3b5a;
+  border-color: #5277b0;
+}
+
+.repair-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.repair-card.broken .repair-btn:not(:disabled) {
+  border-color: var(--danger);
+  background: #5a2228;
+}
+
+.repair-info-btn {
+  width: 28px;
+  padding: 5px 0 !important;
+}
+
+.repair-info {
+  margin-top: 6px;
+  color: #a9b6c9;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.repair-log {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  color: #b9c5d8;
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.settings-buttons button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Баннер поломки */
+.wear-banner {
+  position: fixed;
+  left: 50%;
+  top: 70px;
+  z-index: 90;
+  transform: translate(-50%, -20px) scale(0.9);
+  opacity: 0;
+  pointer-events: none;
+  padding: 12px 18px 12px;
+  border-radius: 12px;
+  background: rgba(70, 12, 12, 0.92);
+  border: 1px solid rgba(255, 100, 80, 0.7);
+  box-shadow: 0 0 40px rgba(255, 60, 30, 0.45);
+  color: #fff;
+  text-align: center;
+  max-width: min(560px, 92vw);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.wear-banner.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0) scale(1);
+  animation: wear-banner-hit 0.45s ease-out;
+}
+
+@keyframes wear-banner-hit {
+  0% { transform: translate(-50%, 0) scale(1.35); box-shadow: 0 0 120px rgba(255, 120, 40, 0.9); }
+  100% { transform: translate(-50%, 0) scale(1); }
+}
+
+.wear-banner-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ff8a70;
+}
+
+.wear-banner-cause {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #ffd9cf;
+}
+
+.wear-banner-btn {
+  margin-top: 8px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid #ff8a70;
+  background: #7a2222;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }

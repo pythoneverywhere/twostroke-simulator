@@ -229,14 +229,16 @@ function updateThermalClearances() {
   const dB = aB * (T.barrel - THERMAL_T_REF);
   // Чугунная гильза: внутренний диаметр определяется её температурой (≈ стенка цилиндра).
   const aSkirt = th.ironLiner ? thermalSpec.alphaPistonStrut : thermalSpec.alphaPiston;
-  th.clearanceSkirtM = th.coldClearanceM + D * (dB - aSkirt * (T.skirt - THERMAL_T_REF));
-  th.clearanceCrownM = th.coldClearanceM + thermalSpec.crownExtraM + D * (dB - thermalSpec.alphaPiston * (T.crown - THERMAL_T_REF));
+  // Износ юбки и зеркала (wear.js) увеличивает холодный зазор.
+  const cold = th.coldClearanceM + (typeof getWearClearanceExtraM === "function" ? getWearClearanceExtraM() : 0);
+  th.clearanceSkirtM = cold + D * (dB - aSkirt * (T.skirt - THERMAL_T_REF));
+  th.clearanceCrownM = cold + thermalSpec.crownExtraM + D * (dB - thermalSpec.alphaPiston * (T.crown - THERMAL_T_REF));
   // Верх юбки со стороны выпуска: горячее среднего и по высоте (рядом с днищем), и по окружности.
   th.upperSkirtK = T.skirt + thermalSpec.skirtTopCrownShare * (T.crown - T.skirt);
   const pistonExK = th.upperSkirtK + th.exhaustSideK;
   const boreExK = T.barrel + thermalSpec.exhaustSideBoreShare * th.exhaustSideK;
   const dBex = aB * (boreExK - THERMAL_T_REF);
-  th.clearanceUpperM = th.coldClearanceM + thermalSpec.skirtTaperM + D * (dBex - aSkirt * (pistonExK - THERMAL_T_REF));
+  th.clearanceUpperM = cold + thermalSpec.skirtTaperM + D * (dBex - aSkirt * (pistonExK - THERMAL_T_REF));
   th.clearanceM = Math.min(th.clearanceSkirtM, th.clearanceCrownM, th.clearanceUpperM);
   // Масляная плёнка у выпускного окна: между стенкой и кольцом.
   th.filmK = boreExK + 0.3 * Math.max(0, T.ring - T.barrel);
@@ -244,7 +246,8 @@ function updateThermalClearances() {
   th.filmShiftK = thermalSpec.oilFilmStarveK * (1 - Math.min(1.3, th.oilSupply));
   const weakK = thermalSpec.oilFilmWeakK - th.filmShiftK;
   th.filmWeak = clamp01((th.filmK - weakK) / (thermalSpec.oilFilmDryK - thermalSpec.oilFilmWeakK));
-  th.ringGapM = th.ringGapColdM + Math.PI * D * (dB - thermalSpec.alphaRing * (T.ring - THERMAL_T_REF));
+  const ringGapCold = th.ringGapColdM + (typeof getWearRingGapExtraM === "function" ? getWearRingGapExtraM() : 0);
+  th.ringGapM = ringGapCold + Math.PI * D * (dB - thermalSpec.alphaRing * (T.ring - THERMAL_T_REF));
   // Насколько выбран зазор: 0 — масляная плёнка цела, 1 — поршень трётся всухую.
   const cMm = th.clearanceM * 1e3;
   // Масло приходит только с бензином (смесь 1:50): бедная смесь — меньше масла,
@@ -266,7 +269,8 @@ function getRingLeakArea() {
   // Замок кольца: щель ≈ зазор × радиальная высота канала; плюс задиры и прогар.
   const gapArea = Math.max(0, th.ringGapM) * 0.35e-3;
   const rock = Math.max(0, th.clearanceSkirtM - 0.05e-3) * 0.4e-3; // перекладка поршня при большом зазоре
-  return 0.02e-6 + gapArea + rock + getScuffLeakArea(th.scuff) + th.holed * 150e-6;
+  const wear = typeof getWearRingLeakExtraM2 === "function" ? getWearRingLeakExtraM2() : 0;
+  return 0.02e-6 + gapArea + rock + getScuffLeakArea(th.scuff) + th.holed * 150e-6 + wear;
 }
 
 /**
@@ -468,6 +472,8 @@ function updateOverrevDamage(omega, dt) {
 
 /** Доп. среднее давление трения от разбитого подшипника, Па. */
 function getBearingFmep() {
+  // Износ подшипников ведёт wear.js (верхняя/нижняя головка, коренные).
+  if (typeof getWearBearingFmepPa === "function") return getWearBearingFmepPa();
   const w = engineThermal.rodWear;
   return thermalSpec.bearingFmepPa * w * w;
 }

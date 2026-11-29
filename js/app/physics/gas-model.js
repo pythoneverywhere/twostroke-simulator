@@ -902,6 +902,8 @@ function emitEngineSoundSources(dt, mTh, A_th, P, kin, prevTotal, nextTotal) {
     const clearance = Math.max(5e-6, engineThermal.clearanceSkirtM || 4.5e-5);
     // Энергия удара ~ F·зазор; амплитуда ~ √энергии. Норма: 10 кН × 0.05 мм.
     engineSound.impulse(1, Math.sqrt((F * clearance) / (1e4 * 5e-5)));
+    // Разбитые подшипники шатуна и коленвала стучат на перекладке нагрузки (wear.js).
+    if (typeof getWearKnockAmp === "function") engineSound.impulse(1, getWearKnockAmp(crossedTdc, (omega * 60) / (2 * Math.PI)));
   }
 }
 
@@ -934,7 +936,8 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   const A_tr = trOpenM * gasModel.boreM * engineSpec.transferWidthFactor;
   const A_ex = exOpenM * P.exhaustPortWidth;
   const A_th = P.throttleArea;
-  const A_reed = engineSpec.reedMaxAreaM2 * gasModel.reed.x;
+  // Сколотые/отломанные лепестки (wear.js) не закрывают пакет полностью.
+  const A_reed = engineSpec.reedMaxAreaM2 * gasModel.reed.x + P.reedLeakArea;
   ports.areas.throttle = A_th;
   ports.areas.reed = A_reed;
   ports.areas.transfer = A_tr;
@@ -952,6 +955,12 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   mReed = limitFlow(mReed, dt, mReed > 0 ? intake : crank);
   mTr = limitFlow(mTr, dt, mTr > 0 ? crank : cyl);
   mRing = limitFlow(mRing, dt, mRing > 0 ? cyl : crank);
+  // Износ (wear.js): подсос воздуха через сальники коленвала (+ к картеру) и прорыв газа
+  // через прокладку головки (+ из цилиндра наружу).
+  let mSeal = P.sealLeakArea > 0 ? orificeMassFlow(cd.ring * P.sealLeakArea, P_AMB, Tamb, crank.p, crank.T) : 0;
+  let mGasket = P.gasketLeakArea > 0 ? orificeMassFlow(cd.ring * P.gasketLeakArea, cyl.p, cyl.T, P_AMB, Tamb) : 0;
+  mSeal = limitFlow(mSeal, dt, mSeal > 0 ? null : crank);
+  mGasket = limitFlow(mGasket, dt, mGasket > 0 ? cyl : null);
 
   // 5) Перенос массы и энтальпии.
   const fr = gasModel.frame;
@@ -1044,6 +1053,14 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   fr.outlet.m += fl.m; fr.outlet.a += fl.a; fr.outlet.f += fl.f; fr.outlet.b += fl.b;
   if (mRing > 0) transferGas(cyl, crank, mRing * dt, cylComp, cyl.T, null, 1);
   else if (mRing < 0) transferGas(crank, cyl, -mRing * dt, crankComp, crank.T, null, 1);
+  if (mSeal > 0) transferGas(null, crank, mSeal * dt, { a: 1, f: 0, b: 0 }, Tamb, null, 1);
+  else if (mSeal < 0) transferGas(crank, null, -mSeal * dt, crankComp, crank.T, null, 1);
+  if (mGasket > 0) {
+    transferGas(cyl, null, mGasket * dt, cylComp, cyl.T, null, 1);
+    // Струя через прокладку — для эффектов (пламя из стыка головки).
+    if (typeof engineWear !== "undefined") engineWear.gasketJet += mGasket * dt * (gasModel.burn.active ? 1 : 0.3);
+  } else if (mGasket < 0) transferGas(null, cyl, -mGasket * dt, { a: 1, f: 0, b: 0 }, Tamb, null, 1);
+  if (typeof engineWear !== "undefined" && mSeal !== 0) engineWear.sealFlow += Math.abs(mSeal) * dt;
   stepLiquidFuel(dt, mTr, mEx, crank, cyl);
 
   // 6) Искра → горение по Вибе.
@@ -1070,12 +1087,13 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
     const rpm = (omega * 60) / (2 * Math.PI);
     if (!P.killSwitch && rpm >= engineSpec.minSparkRpm && rpm <= P.revLimitRpm && gasModel.burn.lastStartRev !== revIndex) {
       gasModel.burn.lastStartRev = revIndex;
-      const fuel = startCombustion(getSparkKernelEnergyJ(rpm));
+      const fuel = startCombustion(getSparkKernelEnergyJ(rpm) * P.plugFactor);
       sparkCtx.sparks.push({ fuel, afr: gasModel.lastTrappedAfr, misfire: gasModel.lastMisfire, step: sparkCtx.stepIndex });
     }
   }
   const burned = stepCombustion(dt);
   fr.burnedFuel += burned;
+  if (typeof engineWear !== "undefined" && cyl.p > engineWear.framePeakP) engineWear.framePeakP = cyl.p;
   // Сколько заряда ещё не сгорело, когда поршень открыл выпуск: при поздней искре пламя
   // уходит в трубу (раскалённый выхлоп, потеря мощности).
   const cstat = gasModel.combustionStats;
@@ -1188,7 +1206,8 @@ function updateEngineCycle(dt, simStepStart = 0) {
   // Кикстартер меняет engine.rpm напрямую — синхронизируем угловую скорость.
   gasModel.omega = Math.max(0, (engine.rpm * 2 * Math.PI) / 60);
   // Задиры / заклинивание по зазорам, посчитанным на прошлом кадре.
-  const seized = updateSeizure(gasModel.omega, dt);
+  // Поломка деталей (wear.js) — коленвал заклинен до ремонта.
+  const seized = updateSeizure(gasModel.omega, dt) || (typeof isEngineWearLocked === "function" && isEngineWearLocked());
   if (seized) gasModel.omega = 0;
   resetFrameAccumulators();
   if (!exhaustPipe.initialized) initExhaustPipe();
@@ -1219,6 +1238,11 @@ function updateEngineCycle(dt, simStepStart = 0) {
     oilFactor: getOilViscosityFactor(),
     scuffFmep: getScuffFmep(),
     bearingFmep: getBearingFmep(),
+    // Износ деталей (wear.js).
+    reedLeakArea: typeof getWearReedLeakM2 === "function" ? getWearReedLeakM2() : 0,
+    sealLeakArea: typeof getWearSealLeakM2 === "function" ? getWearSealLeakM2() : 0,
+    gasketLeakArea: typeof getWearGasketLeakM2 === "function" ? getWearGasketLeakM2() : 0,
+    plugFactor: typeof getWearPlugFactor === "function" ? getWearPlugFactor() : 1,
     revLimitRpm: getRevLimiterRpm(),
     killSwitch: isKillSwitchActive(), // искра прервана кнопкой глушения
     seized,
@@ -1257,6 +1281,7 @@ function updateEngineCycle(dt, simStepStart = 0) {
   engineThermal.portHeatJ += exhaustPipe.heatToPort;
   updateExhaustPipeAverages(dt);
   stepEngineThermal(dt);
+  if (typeof stepEngineWear === "function") stepEngineWear(dt);
   // Масло в бензине: его подача пропорциональна топливу на единицу воздуха (норма — состав калибровки).
   const airIn = gasModel.frame.throttle.a;
   if (airIn > 1e-7) {

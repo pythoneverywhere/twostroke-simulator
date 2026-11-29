@@ -545,9 +545,11 @@ function drawReedValve() {
     ctx.stroke();
 
     // Лепесток (стеклотекстолит): прижат у основания, конец поднимается на lift.
+    // Сколотый/отломанный лепесток короче (wear.js).
+    const petalFrac = typeof getWearReedPetalFraction === "function" ? getWearReedPetalFraction(side) : 1;
     ctx.beginPath();
     for (let i = 0; i <= N; i += 1) {
-      const xi = i / N;
+      const xi = (i / N) * petalFrac;
       const s = xi * petalLen;
       const w = reedPetalShape(xi) * lift + 2.2;
       const x = rootX + ux * s + nx * w;
@@ -1194,6 +1196,8 @@ function drawEngine(angleDeg) {
   ctx.moveTo(sparkX + 4, sparkTipY - 3);
   ctx.lineTo(sparkX + 1, sparkTipY);
   ctx.stroke();
+  // Износ цилиндра, прокладки, свечи, сальников (wear-effects.js).
+  drawWearEngineOverlay(sparkX, sparkTipY);
 
   const pistonInset = Math.max(6, Math.min(42, engineGeom.pistonInset ?? 18));
   const pistonLeft = cylinderX + pistonInset;
@@ -1227,6 +1231,8 @@ function drawEngine(angleDeg) {
   ctx.stroke();
 
   drawPistonRing(pistonLeft, pistonRight, pistonY);
+  // Износ и поломки поршня и кольца (wear-effects.js).
+  drawWearPistonOverlay(pistonLeft, pistonRight, pistonY, pistonBottom);
   drawScuffAndSeizure(thermalGeom);
 
   // Коленвал, шатун, пальцы; при обрыве — обломки и осколки (crank-render.js).

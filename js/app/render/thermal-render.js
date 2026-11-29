@@ -238,10 +238,11 @@ function drawScuffAndSeizure(g) {
     ctx.fillStyle = `rgba(255, 250, 210, ${Math.min(0.5, th.knockLevel * 0.6)})`;
     ctx.fillRect(g.boreX + 4, g.boreY + 2, g.boreW - 8, 10);
   }
-  if (th.seized || th.rodBroken || th.holed > 0.3) {
+  const wearLock = typeof getWearLockLabel === "function" ? getWearLockLabel() : "";
+  if (th.seized || th.rodBroken || th.holed > 0.3 || wearLock) {
     const cx = g.boreX + g.boreW * 0.5;
     const cy = g.boreY - 70;
-    const label = th.rodBroken ? "ОБРЫВ ШАТУНА" : th.seized ? "ЗАКЛИНИЛ" : "ПРОГАР ПОРШНЯ";
+    const label = th.rodBroken ? "ОБРЫВ ШАТУНА" : wearLock || (th.seized ? "ЗАКЛИНИЛ" : "ПРОГАР ПОРШНЯ");
     ctx.font = "bold 18px Inter, Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -304,6 +305,16 @@ function updateEngineStateReadout() {
     `<span class="t-name">Шатун / подшипник</span><span class="${th.rodBroken || th.rodWear > 0.5 ? "thermal-danger" : th.rodWear > 0.02 || th.rodLoad > 1 ? "thermal-warn" : ""}">${th.rodBroken ? "оборван" : `износ ${Math.round(th.rodWear * 100)}%, нагрузка ${Math.round(th.rodLoad * 100)}%`}</span>`,
     formatCompressionRow()
   ];
+  if (typeof engineWear !== "undefined") {
+    let worst = null;
+    for (const p of WEAR_PARTS) {
+      const h = getWearPartHealth(p.id);
+      if (!worst || h < worst.h) worst = { h, name: p.name };
+    }
+    const cls = worst.h < 0.15 ? "thermal-danger" : worst.h < 0.5 ? "thermal-warn" : "";
+    rows.push(`<span class="t-name">Наработка</span><span>${engineWear.hours.toFixed(1)} ч</span>`);
+    rows.push(`<span class="t-name">Хуже всего</span><span class="${cls}">${worst.name}: ${Math.round(worst.h * 100)}% (вкладка «Ремонт»)</span>`);
+  }
   el.innerHTML = rows.join("");
 }
 
@@ -367,5 +378,6 @@ function describeEngineCondition() {
     notes.push("нет компрессии");
   }
   if (th.oilSupply < 0.7 && engine.rpm > 200) notes.push("мало масла (бедная смесь)");
+  if (typeof describeWearNotes === "function") notes.push(...describeWearNotes());
   return notes.length ? notes.join(", ") : "исправен";
 }

@@ -29,6 +29,7 @@
         <button type="button" class="tab-btn" data-tab="thermal" role="tab"><span class="tab-ico">🌡</span><span>Температура</span></button>
         <button type="button" class="tab-btn" data-tab="ignition" role="tab"><span class="tab-ico">⚡</span><span>Зажигание</span></button>
         <button type="button" class="tab-btn" data-tab="geometry" role="tab"><span class="tab-ico">🔧</span><span>Двигатель</span></button>
+        <button type="button" class="tab-btn" data-tab="repair" role="tab"><span class="tab-ico">🛠</span><span>Ремонт</span><span class="tab-alert" id="repairTabAlert" hidden>!</span></button>
         <button type="button" class="tab-btn" data-tab="controls" role="tab"><span class="tab-ico">🎛</span><span>Управление</span></button>
         <button type="button" class="tab-btn" data-tab="physics" role="tab"><span class="tab-ico">🔬</span><span>Физика</span></button>
         <button type="button" class="tab-btn" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
@@ -200,6 +201,27 @@
         </div>
         </div>
       </section>
+      <section class="tab-pane" data-tab="repair" id="repairGroup" hidden>
+        <h2 class="pane-title">Ремонт</h2>
+        <p class="settings-hint">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
+        <div class="repair-summary" id="repairSummary">-</div>
+        <div class="setting-label-row">
+          <label for="wearAccel">Ускорение износа: <span id="wearAccelValue">×1</span></label>
+          <span class="help-tip" tabindex="0" data-tip="×1 — реальный ресурс: кольцо живёт ~12 моточасов, поршень ~30, подшипники 45–120. Ускорение сжимает только постепенный износ от наработки; поломки от неправильной эксплуатации (детонация, перекрут, перегрев) и так происходят за секунды–минуты и не ускоряются.">?</span>
+        </div>
+        <input id="wearAccel" data-persist type="range" min="0" max="30" step="1" value="0">
+        <div class="settings-buttons">
+          <button id="repairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
+          <button id="repairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
+        </div>
+        <div class="repair-notice" id="repairNotice" hidden></div>
+        <div class="repair-list" id="repairList"></div>
+        <h3 class="pane-subtitle">Журнал</h3>
+        <div class="repair-log" id="repairLog">—</div>
+        <div class="settings-buttons">
+          <button id="repairHoursResetBtn" type="button">Сбросить счётчик моточасов</button>
+        </div>
+      </section>
       <section class="tab-pane" data-tab="controls" hidden>
         <h2 class="pane-title">Управление и звук</h2>
         <div class="setting-label-row">
@@ -294,6 +316,7 @@
         <li>Цвет свежего заряда показывает состав смеси: насыщенно-зелёный — норма (стехиометрия), голубовато-зелёный — бедная, жёлтый — богатая, оливково-бурый — переобогащённая (не загорится), бледно-голубой — воздух почти без топлива (кран закрыт, камера пуста или смесь беднее предела воспламенения). Отработавшие газы окрашены по температуре: бело-жёлтое и оранжевое пламя (горячее ~900 K), ниже — тёмно-красное тление и серый дым; в атмосфере дым остывает, расплывается и тает.</li>
         <li>Между карбюратором и картером — лепестковый клапан: V-образный пакет, жёлтые лепестки прижаты винтами у основания и отгибаются концами, когда в картере разрежение; серо-голубые пластины снаружи — ограничители хода. Газ проходит в картер только из-под поднятых лепестков.</li>
         <li>Стенки, рёбра, поршень и кольцо окрашены по температуре: от серого через красно-бурый (условный нагрев, ~70–470 °C) к настоящему свечению накала выше ~500 °C — тёмно-вишнёвый, затем оранжевый. Тёмная полоса у верха поршня — кольцо.</li>
+        <li>Износ и поломки: все основные детали (поршень, кольцо, цилиндр, прокладка головки, свеча, подшипники шатуна и коленвала, шатун, сальники, лепестки, сцепление) изнашиваются от наработки и ломаются от перегрузок — детонации, перекрута, перегрева, нехватки масла, обратных вспышек. Поломка сопровождается вспышкой, искрами и обломками; некоторые заклинивают двигатель. Состояние и замена каждой детали — во вкладке «Ремонт».</li>
         <li>Рычаг с белым концом — кик стартер.</li>
         <li>Чёрный круг — дроссель.</li>
       </ul>
@@ -353,6 +376,7 @@
   <script src="js/app/settings/ignition-map.js"></script>
   <script src="js/app/physics/carburetor.js"></script>
   <script src="js/app/physics/thermal.js"></script>
+  <script src="js/app/physics/wear.js"></script>
   <script src="js/app/physics/gas-model.js"></script>
   <script src="js/app/physics/exhaust-pipe.js"></script>
   <script src="js/app/physics/drivetrain.js"></script>
@@ -366,10 +390,12 @@
   <script src="js/app/render/transmission-render.js"></script>
   <script src="js/app/render/exhaust-pipe-render.js"></script>
   <script src="js/app/render/exhaust-smoke.js"></script>
+  <script src="js/app/render/wear-effects.js"></script>
   <script src="js/app/render/draw-scene.js"></script>
   <script src="js/app/input/bind-events.js"></script>
   <script src="js/app/input/mobile-controls.js"></script>
   <script src="js/app/settings/configs.js"></script>
+  <script src="js/app/settings/repair-tab.js"></script>
   <script src="js/app/bootstrap/orchestrator.js"></script>
 
 
