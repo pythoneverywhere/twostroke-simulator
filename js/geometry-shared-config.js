@@ -32,10 +32,10 @@
     spurGapY: 29,
     spurOffsetY: -6.22,
     purgeHeadLen: 72.8,
-    rightSpurW: 160,          // длина выпускного канала до фланца трубы
+    rightSpurW: 110,          // длина выпускного канала до фланца трубы
     rightSpurH: 62,
     rightSpurOffsetY: 103.58,
-    exhaustFlare: 31,         // насколько дно канала выпуска уходит вниз от окна к фланцу, px (≈14 мм)
+    exhaustFlare: 16,         // расширение канала выпуска от окна к фланцу (поровну вверх и вниз), px (≈7 мм)
     intakeW: 93.96207584830339,
     intakeH: 80,
     intakeOffsetY: 0.15099715099719901,
@@ -274,9 +274,9 @@
     }
   }
 
-  // Форма выпускного канала в разрезе: верхняя стенка прямая, дно от нижней кромки окна
-  // уходит вниз на exhaustFlare (канал расширяется от окна к фланцу), последние (1 − kneeFrac) длины — прямые.
-  const EXHAUST_DUCT = { flareFrac: 0.5, kneeFrac: 0.7 };
+  // Форма выпускного канала в разрезе: от окна к фланцу канал расширяется на exhaustFlare —
+  // верх уходит вверх на долю upFrac, дно вниз на остаток; последние (1 − kneeFrac) длины — прямые.
+  const EXHAUST_DUCT = { flareFrac: 0.5, kneeFrac: 0.7, upFrac: 0.5 };
 
   // flare — заданное в геометрии расширение дна (exhaustFlare, px); без него — доля высоты окна.
   function getExhaustDuctFlarePx(windowH, flare) {
@@ -285,9 +285,17 @@
     return Math.round(Math.max(0, windowH) * EXHAUST_DUCT.flareFrac);
   }
 
+  // Полное расширение, разложенное на подъём верха (up) и опускание дна (down), px.
+  function getExhaustDuctFlareSplitPx(windowH, flare) {
+    const total = getExhaustDuctFlarePx(windowH, flare);
+    const down = Math.round(total * (1 - EXHAUST_DUCT.upFrac));
+    return { total, up: total - down, down };
+  }
+
   window.GeometrySharedConfig = {
     EXHAUST_DUCT,
     getExhaustDuctFlarePx,
+    getExhaustDuctFlareSplitPx,
     STORAGE_KEY,
     DEFAULT_GEOMETRY: { ...DEFAULT_GEOMETRY },
     DEFAULT_EDITOR_CONFIG: {

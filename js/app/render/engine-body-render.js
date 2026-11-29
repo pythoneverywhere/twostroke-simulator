@@ -93,10 +93,11 @@ function buildCastingFins(g) {
     const Tb = T.barrel;
     const xl = getLeftCavityX(g, y) - f.w + 2;
     fins.push({ xr: xl, xt: xl - len, y, T: Tb, root: CASTING.finRoot, tip: CASTING.finTip });
-    // Рёбра не заходят под канал выпуска: его дно уходит вниз на длине ребра.
-    const finFloorY = g.rightSpurBottomY + ((g.rightSpurOutBottomY ?? g.rightSpurBottomY) - g.rightSpurBottomY)
-      * Math.min(1, (len + f.w) / Math.max(1, (g.rightSpurKneeX ?? g.rightSpurOuterX) - g.rightWallX));
-    const nearPort = y > g.rightSpurTopY - f.w - 9 && y < finFloorY + f.w + 9;
+    // Рёбра не заходят на канал выпуска: он расширяется вверх и вниз на длине ребра.
+    const kneeT = Math.min(1, (len + f.w) / Math.max(1, (g.rightSpurKneeX ?? g.rightSpurOuterX) - g.rightWallX));
+    const finFloorY = g.rightSpurBottomY + ((g.rightSpurOutBottomY ?? g.rightSpurBottomY) - g.rightSpurBottomY) * kneeT;
+    const finCeilY = g.rightSpurTopY - (g.rightSpurTopY - (g.rightSpurOutTopY ?? g.rightSpurTopY)) * kneeT;
+    const nearPort = y > finCeilY - f.w - 9 && y < finFloorY + f.w + 9;
     if (!nearPort) {
       const xr = g.rightWallX + f.w - 2;
       fins.push({ xr, xt: xr + len, y, T: Tb, root: CASTING.finRoot, tip: CASTING.finTip });
@@ -435,7 +436,7 @@ function drawEngineCasting(g, fins) {
   drawNutSide(g.rightWallX + f.w * 0.5, f.headTopY - 8, 11, 7.5);
 
   // Фланец выпуска со шпильками.
-  const exTop = g.rightSpurTopY - f.w - 10;
+  const exTop = (g.rightSpurOutTopY ?? g.rightSpurTopY) - f.w - 10;
   const exBot = (g.rightSpurOutBottomY ?? g.rightSpurBottomY) + f.w + 10;
   const exX = g.rightSpurOuterX;
   ctx.beginPath();

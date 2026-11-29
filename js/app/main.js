@@ -451,20 +451,21 @@ function getPassThroughOpenings() {
   const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
   const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
   const exhaustGapX = rightWallX + rightSpurW;
+  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
 
   const intakeGapX = engineGeom.intakeRight + 1.5;
   const intakeGapTopY = engineGeom.intakeTop;
   const intakeGapBottomY = engineGeom.intakeBottom;
 
   return {
-    // y1/y2 — кромки окна в зеркале цилиндра; outY1/outY2 — выход канала к трубе (дно канала
-    // уходит вниз, см. EXHAUST_DUCT).
+    // y1/y2 — кромки окна в зеркале цилиндра; outY1/outY2 — выход канала к трубе (канал
+    // расширяется вверх и вниз, см. EXHAUST_DUCT).
     exhaust: {
       x: exhaustGapX,
       y1: rightSpurTopY,
       y2: rightSpurBottomY,
-      outY1: rightSpurTopY,
-      outY2: rightSpurBottomY + GeometrySharedConfig.getExhaustDuctFlarePx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare)
+      outY1: rightSpurTopY - exFlare.up,
+      outY2: rightSpurBottomY + exFlare.down
     },
     intake: { x: intakeGapX, y1: intakeGapTopY, y2: intakeGapBottomY }
   };
@@ -639,8 +640,10 @@ function buildUnifiedGrayPath() {
   const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
   const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
   const rightSpurOuterX = rightWallX + rightSpurW;
-  // Дно канала уходит вниз от окна к фланцу (EXHAUST_DUCT в geometry-shared-config.js).
-  const rightSpurOutBottomY = rightSpurBottomY + GeometrySharedConfig.getExhaustDuctFlarePx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
+  // Канал расширяется от окна к фланцу вверх и вниз (EXHAUST_DUCT в geometry-shared-config.js).
+  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
+  const rightSpurOutTopY = rightSpurTopY - exFlare.up;
+  const rightSpurOutBottomY = rightSpurBottomY + exFlare.down;
   const rightSpurKneeX = rightWallX + rightSpurW * GeometrySharedConfig.EXHAUST_DUCT.kneeFrac;
 
   const gasJoinAngle = 0.88;
@@ -662,7 +665,8 @@ function buildUnifiedGrayPath() {
   path.lineTo(boreX + boreW - chamberRightR, boreY);
   path.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightR);
   path.lineTo(rightWallX, rightSpurTopY);
-  path.lineTo(rightSpurOuterX, rightSpurTopY);
+  path.lineTo(rightSpurKneeX, rightSpurOutTopY);
+  path.lineTo(rightSpurOuterX, rightSpurOutTopY);
   path.lineTo(rightSpurOuterX, rightSpurOutBottomY);
   path.lineTo(rightSpurKneeX, rightSpurOutBottomY);
   path.lineTo(rightWallX, rightSpurBottomY);
@@ -986,8 +990,10 @@ function drawEngine(angleDeg) {
   const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
   const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
   const rightSpurOuterX = rightWallX + rightSpurW;
-  // Дно канала уходит вниз от окна к фланцу (EXHAUST_DUCT в geometry-shared-config.js).
-  const rightSpurOutBottomY = rightSpurBottomY + GeometrySharedConfig.getExhaustDuctFlarePx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
+  // Канал расширяется от окна к фланцу вверх и вниз (EXHAUST_DUCT в geometry-shared-config.js).
+  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
+  const rightSpurOutTopY = rightSpurTopY - exFlare.up;
+  const rightSpurOutBottomY = rightSpurBottomY + exFlare.down;
   const rightSpurKneeX = rightWallX + rightSpurW * GeometrySharedConfig.EXHAUST_DUCT.kneeFrac;
   const cylinderSkirtBottomY = cylinderY + cylinderH - 22;
   const intakeRightX = engineGeom.intakeRight + 1.5;
@@ -1028,7 +1034,8 @@ function drawEngine(angleDeg) {
     ctx.lineTo(boreX + boreW - chamberRightCornerR, boreY);
     ctx.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightCornerR);
     ctx.lineTo(rightWallX, rightSpurTopY);
-    ctx.lineTo(rightSpurOuterX, rightSpurTopY);
+    ctx.lineTo(rightSpurKneeX, rightSpurOutTopY);
+    ctx.lineTo(rightSpurOuterX, rightSpurOutTopY);
     ctx.lineTo(rightSpurOuterX, rightSpurOutBottomY);
     ctx.lineTo(rightSpurKneeX, rightSpurOutBottomY);
     ctx.lineTo(rightWallX, rightSpurBottomY);
@@ -1085,7 +1092,8 @@ function drawEngine(angleDeg) {
     ctx.lineTo(boreX + boreW - chamberRightCornerR, boreY);
     ctx.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightCornerR);
     ctx.lineTo(rightWallX, rightSpurTopY);
-    ctx.lineTo(rightSpurOuterX, rightSpurTopY);
+    ctx.lineTo(rightSpurKneeX, rightSpurOutTopY);
+    ctx.lineTo(rightSpurOuterX, rightSpurOutTopY);
     // Сквозной внешний край Выпуска: без замыкающей вертикали.
     ctx.moveTo(rightSpurOuterX, rightSpurOutBottomY);
     ctx.lineTo(rightSpurKneeX, rightSpurOutBottomY);
@@ -1139,7 +1147,7 @@ function drawEngine(angleDeg) {
   // Рёбра охлаждения и свечение накала — под газовыми полостями (thermal-render.js).
   const thermalGeom = {
     boreX, boreY, boreW, boreH, rightWallX, rightSpurTopY, rightSpurBottomY, rightSpurOuterX,
-    rightSpurOutBottomY, rightSpurKneeX,
+    rightSpurOutTopY, rightSpurOutBottomY, rightSpurKneeX,
     cylinderSkirtBottomY, sparkX: cylinderX + cylinderW * 0.5,
     tube: getTransferTubeOutline(),
     strokePath: drawGrayStrokePath

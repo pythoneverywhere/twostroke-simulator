@@ -178,14 +178,14 @@ const GEO_HANDLES = [
   },
   {
     id: "exFlare",
-    label: "Канал выпуска: расширение дна к фланцу",
+    label: "Канал выпуска: расширение к фланцу (вверх и вниз)",
     color: "#ffb36b",
     pos() {
       const ex = getPassThroughOpenings().exhaust;
       return { x: ex.x - 12, y: ex.outY2 };
     },
     apply(r, s, dx, dy) {
-      r.exhaustFlare = Math.max(0, Math.round((s.exhaustFlare ?? 31) + dy));
+      r.exhaustFlare = Math.max(0, Math.round((s.exhaustFlare ?? 16) + 2 * dy));
     }
   },
   {
@@ -482,6 +482,7 @@ function getGeometryProblem() {
   if (g.rightSpurW < 30 || g.rightSpurW > 220) return "длина выпускного патрубка вне диапазона";
   const exOut = getPassThroughOpenings().exhaust;
   if (exOut.outY2 > g.cylinderY + g.cylinderH - 30) return "дно канала выпуска уходит ниже цилиндра";
+  if (exOut.outY1 < b.boreY) return "верх канала выпуска поднимается выше зеркала цилиндра";
   const chamberLeftY = b.boreY + Math.max(0, g.chamberLeftR ?? 0);
   const cylBottom = b.boreY + b.boreH;
   const baseCenter = (chamberLeftY + cylBottom) * 0.5;
