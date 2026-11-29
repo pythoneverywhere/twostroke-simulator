@@ -123,6 +123,56 @@ const PHYS_DT = 1e-5;
 const PHYS_DT_MAX = 2.5e-5;
 const PHYS_STEP_DEG = 0.6;
 const MAX_PHYS_STEPS_PER_FRAME = 4000;
+// «Упрощённая физика» (слабые устройства): шаг по углу вдвое крупнее. Предел 2.5e-5 с тот же,
+// что и в полной: крупнее явная схема в малых объёмах неустойчива (на 2500 об/мин при 4e-5 с
+// модель разваливается), поэтому выигрыш — на средних и высоких оборотах. У стоящего мотора
+// шаг ещё крупнее (вал не вращается, в объёмах идут только медленные утечки и остывание).
+const PHYS_STEP_DEG_SIMPLIFIED = 1.2;
+const PHYS_DT_SIMPLIFIED = 1.6e-5;
+const PHYS_DT_MAX_SIMPLIFIED = PHYS_DT_MAX;
+const PHYS_DT_STOPPED_SIMPLIFIED = 1e-4;
+
+function isSimplifiedPhysics() {
+  return Boolean(typeof simplifiedPhysicsInput !== "undefined" && simplifiedPhysicsInput && simplifiedPhysicsInput.checked);
+}
+
+/** Целевой шаг физики, с, при угловой скорости omega (рад/с). */
+function getPhysStepTarget(omega) {
+  if (!isSimplifiedPhysics()) {
+    return Math.max(PHYS_DT, Math.min(PHYS_DT_MAX, ((PHYS_STEP_DEG * Math.PI) / 180) / Math.max(1, omega)));
+  }
+  // Стоит, давления не меняются, и не крутится стартером (кик сам поднимает engine.rpm до начала
+  // кадра). Сразу после остановки идёт перераспределение топлива — там шаг обычный.
+  if (!(omega > 0) && gasModel.stoppedSec > 1 && isGasQuiescent()
+    && !(typeof isElectricStarterEnabled === "function" && isElectricStarterEnabled())) {
+    return PHYS_DT_STOPPED_SIMPLIFIED;
+  }
+  return Math.max(PHYS_DT_SIMPLIFIED, Math.min(PHYS_DT_MAX_SIMPLIFIED, ((PHYS_STEP_DEG_SIMPLIFIED * Math.PI) / 180) / Math.max(1, omega)));
+}
+
+/**
+ * Газ в двигателе успокоился: давления во впуске, картере и цилиндре за прошлый кадр почти не
+ * менялись (< 2 кПа/с). Запертый горячий газ после остановки остывает минутами — это медленный
+ * процесс, его крупный шаг считает так же; переток между объёмами — быстрый, там шаг обычный.
+ */
+const GAS_QUIET_RATE_PA_S = 2000;
+function isGasQuiescent() {
+  const q = gasModel.quiet;
+  return Boolean(q && q.rate < GAS_QUIET_RATE_PA_S);
+}
+
+/** Скорость изменения давлений за кадр (для isGasQuiescent). */
+function trackGasQuietness(dt) {
+  const v = gasModel.vol;
+  const q = gasModel.quiet || (gasModel.quiet = { pi: v.intake.p, pk: v.crank.p, pc: v.cyl.p, rate: Infinity });
+  if (dt > 0) {
+    const d = Math.max(Math.abs(v.intake.p - q.pi), Math.abs(v.crank.p - q.pk), Math.abs(v.cyl.p - q.pc));
+    q.rate = d / dt;
+  }
+  q.pi = v.intake.p;
+  q.pk = v.crank.p;
+  q.pc = v.cyl.p;
+}
 const ORIFICE_PR_CRIT = Math.pow(2 / (GAS_GAMMA + 1), GAS_GAMMA / (GAS_GAMMA - 1));
 const ORIFICE_PSI_CHOKED = Math.sqrt(GAS_GAMMA * Math.pow(2 / (GAS_GAMMA + 1), (GAS_GAMMA + 1) / (GAS_GAMMA - 1)));
 const ORIFICE_PR_LINEAR = 0.99;
@@ -1396,6 +1446,10 @@ function updateEngineCycle(dt, simStepStart = 0) {
   if (seized) gasModel.omega = 0;
   resetFrameAccumulators();
   if (!exhaustPipe.initialized) initExhaustPipe();
+  else if (exhaustPipe.simplified !== isSimplifiedPhysics()) {
+    // Переключили «Упрощённую физику» — сетка трубы другая; газ в ней — по температуре стенки.
+    initExhaustPipe(Math.max(300, engineThermal.T.pipe || 600));
+  }
   resetExhaustPipeFrameVelocity();
   exhaustPipe.heatToWall = 0;
   exhaustPipe.heatToPort = 0;
@@ -1449,7 +1503,8 @@ function updateEngineCycle(dt, simStepStart = 0) {
   const dOut = getExhaustPipeDiameterAt(exhaustPipe.length * 1000) / 1000;
   engineSound.setParam("dEx", dOut);
   engineSound.setParam("aEx", 0.5 * dOut);
-  const stepTarget = Math.max(PHYS_DT, Math.min(PHYS_DT_MAX, ((PHYS_STEP_DEG * Math.PI) / 180) / Math.max(1, gasModel.omega)));
+  gasModel.stoppedSec = gasModel.omega > 0 ? 0 : (gasModel.stoppedSec || 0) + dt;
+  const stepTarget = getPhysStepTarget(gasModel.omega);
   const steps = Math.min(MAX_PHYS_STEPS_PER_FRAME, Math.max(1, Math.round(dt / stepTarget)));
   const stepDt = dt / steps;
   gasModel.stepDt = stepDt;
@@ -1484,6 +1539,7 @@ function updateEngineCycle(dt, simStepStart = 0) {
   carbState.jets = frameParams.carbJets;
   if (dt > 0) carbState.avgFuelFlow += (gasModel.frame.fuelIn / dt - carbState.avgFuelFlow) * 0.08;
   gasModel.frame.dt = dt;
+  trackGasQuietness(dt);
   gasModel.frame.pistonYEnd = getPistonKinematics(gasModel.theta).y;
 
   // Экспорт состояния в общий объект engine (его читают UI, звук, отрисовка).

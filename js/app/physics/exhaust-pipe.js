@@ -32,6 +32,9 @@
  */
 
 const EXHAUST_PIPE_DX = 0.03;          // длина ячейки, м (≈70 ячеек на 1.5 м)
+// «Упрощённая физика»: ячейки крупнее (≈0.4× работы трубы). Скорость волн та же — настройка
+// резонатора на обороты сохраняется, но фронты волн размазываются сильнее и пики давления ниже.
+const EXHAUST_PIPE_DX_SIMPLIFIED = 0.04;
 const EXHAUST_PIPE_HEAT_DT = 2e-4;      // коэффициенты теплообмена и трения пересчитываются раз в 0.2 мс
 const EXHAUST_PIPE_CFL = 0.9;
 const EXHAUST_PIPE_FRICTION_CF = 0.0045; // коэффициент трения Фаннинга (стальная сварная труба)
@@ -302,7 +305,11 @@ function initExhaustPipe(Tgas = 600) {
   P.ductShape = getExhaustDuctShapeMm();
   syncExhaustPipeFlangeDiameter();
   // Шаг сетки подогнан так, чтобы фланец пришёлся на грань ячейки.
-  P.nDuct = Math.max(3, Math.round(P.ductShape.len / 1000 / EXHAUST_PIPE_DX));
+  const simplified = typeof isSimplifiedPhysics === "function" && isSimplifiedPhysics();
+  P.simplified = simplified;
+  P.nDuct = simplified
+    ? Math.max(2, Math.round(P.ductShape.len / 1000 / EXHAUST_PIPE_DX_SIMPLIFIED))
+    : Math.max(3, Math.round(P.ductShape.len / 1000 / EXHAUST_PIPE_DX));
   P.dx = P.ductShape.len / 1000 / P.nDuct;
   const L = getExhaustPipeLengthM("expansion");
   P.n = P.nDuct + Math.max(8, Math.round(L / P.dx));

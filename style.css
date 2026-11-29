@@ -1548,3 +1548,430 @@ body.estart-on .mc-kick {
 #hudBattery.warn {
   color: #ffb39a;
 }
+
+/* ───────────── обучение (js/app/ui/tutorial.js) ───────────── */
+
+.tut-root {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;            /* сцена, руль и меню остаются живыми */
+}
+
+.tut-root[hidden] {
+  display: none;
+}
+
+.tut-spot {
+  position: fixed;
+  border-radius: 14px;
+  border: 2px solid rgba(110, 190, 255, 0.95);
+  box-shadow: 0 0 0 9999px rgba(4, 7, 13, 0.58), 0 0 24px rgba(60, 164, 255, 0.55);
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease, border-radius 0.25s ease;
+  animation: tut-pulse 1.8s ease-in-out infinite;
+}
+
+.tut-spot[hidden] {
+  display: none;
+}
+
+.tut-root.tut-nodim .tut-spot {
+  box-shadow: 0 0 24px rgba(60, 164, 255, 0.45);
+}
+
+.tut-root.tut-modal.tut-dim-full,
+.tut-root.tut-dim-full:not(.tut-nodim) {
+  background: rgba(4, 7, 13, 0.5);
+}
+
+@keyframes tut-pulse {
+  0%, 100% { border-color: rgba(110, 190, 255, 0.95); }
+  50% { border-color: rgba(110, 190, 255, 0.35); }
+}
+
+.tut-card {
+  position: fixed;
+  width: min(380px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  border-radius: 16px;
+  border: 1px solid #3a5684;
+  background: rgba(18, 25, 39, 0.97);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  pointer-events: auto;
+  transition: left 0.25s ease, top 0.25s ease;
+}
+
+.tut-card.tut-card-in {
+  animation: pane-in 0.2s ease;
+}
+
+.tut-progress {
+  height: 3px;
+  margin: -4px 0 10px;
+  border-radius: 2px;
+  background: rgba(120, 150, 200, 0.18);
+  overflow: hidden;
+}
+
+.tut-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tut-chapter {
+  color: var(--muted);
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+}
+
+.tut-close {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #b9c7dc;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tut-close:hover {
+  background: #26324a;
+  border-color: #3a4c6d;
+  color: #fff;
+}
+
+.tut-title {
+  margin: 4px 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f0f6ff;
+}
+
+.tut-body p {
+  margin: 0 0 8px;
+  color: #c9d4e4;
+}
+
+.tut-key {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid #4a6189;
+  border-bottom-width: 2px;
+  background: #222f48;
+  color: #eef5ff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.tut-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: #c9d4e4;
+}
+
+.tut-list li {
+  position: relative;
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+
+.tut-list li::before {
+  content: "•";
+  position: absolute;
+  left: 4px;
+  color: var(--accent);
+}
+
+.tut-list li:has(.tut-dot)::before {
+  content: none;
+}
+
+.tut-dot {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.tut-task {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(60, 164, 255, 0.45);
+  background: var(--accent-soft);
+  color: #e3efff;
+}
+
+.tut-task[hidden],
+.tut-hint[hidden],
+.tut-actions[hidden] {
+  display: none;
+}
+
+.tut-task-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid rgba(140, 200, 255, 0.85);
+  animation: tut-pulse 1.4s ease-in-out infinite;
+}
+
+.tut-task.done {
+  border-color: rgba(80, 210, 120, 0.6);
+  background: rgba(60, 200, 110, 0.15);
+}
+
+.tut-task.done .tut-task-mark {
+  border-color: #4fd17e;
+  background: #4fd17e;
+  animation: none;
+  position: relative;
+}
+
+.tut-task.done .tut-task-mark::after {
+  content: "✓";
+  position: absolute;
+  inset: 0;
+  color: #0d1a12;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+}
+
+.tut-hint {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 196, 90, 0.4);
+  background: rgba(255, 186, 70, 0.1);
+  color: #f3dfb8;
+  font-size: 12.5px;
+}
+
+.tut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tut-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tut-count {
+  flex: 1;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tut-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid #3a4c6d;
+  background: #212d44;
+  color: #dbe8fb;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tut-btn:hover:not(:disabled) {
+  background: #2b3b5a;
+  border-color: #5277b0;
+}
+
+.tut-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tut-btn.primary {
+  border-color: var(--accent);
+  background: #1f4d7d;
+  color: #fff;
+}
+
+.tut-btn.primary:hover {
+  background: #275f99;
+}
+
+body.mobile-device .tut-btn {
+  padding: 10px 14px;
+  font-size: 13.5px;
+}
+
+body.mobile-device .tut-card {
+  font-size: 13px;
+  max-height: calc(100vh - 160px);
+}
+
+/* Приглашение при первом визите */
+
+.tut-invite {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 7, 13, 0.62);
+  backdrop-filter: blur(3px);
+  animation: pane-in 0.25s ease;
+}
+
+.tut-invite-card {
+  width: min(420px, 100%);
+  padding: 22px 22px 16px;
+  border-radius: 18px;
+  border: 1px solid #3a5684;
+  background: rgba(18, 25, 39, 0.98);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+
+.tut-invite-ico {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.tut-invite-card h3 {
+  margin: 10px 0 6px;
+  font-size: 19px;
+  color: #f0f6ff;
+}
+
+.tut-invite-card p {
+  margin: 0 0 14px;
+  color: #c9d4e4;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tut-invite-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-invite-btns .tut-btn {
+  padding: 11px 14px;
+  font-size: 14px;
+}
+
+.tut-invite-card .tut-invite-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Вкладка «Справка»: главы обучения */
+
+.tut-start-row {
+  margin-top: 6px;
+}
+
+.tut-start-row button {
+  padding: 11px 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tut-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tut-chapter-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tut-chapter-btn:hover {
+  background: #23304a;
+  border-color: #5277b0;
+}
+
+.tut-chapter-ico {
+  flex: none;
+  width: 24px;
+  font-size: 18px;
+  text-align: center;
+}
+
+.tut-chapter-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tut-chapter-text b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tut-chapter-text small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.tut-chapter-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.tut-chapter-btn.done .tut-chapter-state {
+  color: #4fd17e;
+  font-weight: 700;
+}

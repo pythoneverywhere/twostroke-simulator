@@ -106,7 +106,7 @@ function drawCoolingWind() {
   let i = 0;
   for (let y = g.boreY + 8; y < g.cylinderSkirtBottomY - 10; y += 10, i += 1) {
     if (i % 2) continue;
-    if (y >= g.rightSpurTopY - 14 && y <= (g.rightSpurOutBottomY ?? g.rightSpurBottomY) + 9) continue;
+    if (y >= (g.rightSpurOutTopY ?? g.rightSpurTopY) - 14 && y <= (g.rightSpurOutBottomY ?? g.rightSpurBottomY) + 9) continue;
     lanes.push({ y: y + 5, endX: g.rightWallX + 4 });  // между рёбрами
   }
   const t = performance.now() / 1000;

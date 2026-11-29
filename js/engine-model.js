@@ -114,10 +114,10 @@
       Math.max(minRightSpurOffsetY, engineGeom.rightSpurOffsetY ?? 72)
     );
     const rightSpurCenterY = boreY + rightSpurOffsetY;
-    // Выход канала к трубе: дно уходит вниз от окна (EXHAUST_DUCT), центр выхода ниже центра окна.
-    const outCenterY = rightSpurCenterY
-      + 0.5 * window.GeometrySharedConfig.getExhaustDuctFlarePx(Math.round(rightSpurCenterY + rightSpurHalfH) - Math.round(rightSpurCenterY - rightSpurHalfH), engineGeom.exhaustFlare);
-    const outHalfH = rightSpurHalfH + (outCenterY - rightSpurCenterY);
+    // Выход канала к трубе: канал расширяется вверх и вниз от окна (EXHAUST_DUCT).
+    const flare = window.GeometrySharedConfig.getExhaustDuctFlareSplitPx(Math.round(rightSpurCenterY + rightSpurHalfH) - Math.round(rightSpurCenterY - rightSpurHalfH), engineGeom.exhaustFlare);
+    const outCenterY = rightSpurCenterY + 0.5 * (flare.down - flare.up);
+    const outHalfH = rightSpurHalfH + 0.5 * flare.total;
 
     exhaustPort.x = rightWallX;
     exhaustPort.y = outCenterY;

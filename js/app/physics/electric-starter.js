@@ -59,7 +59,7 @@ const starterSpec = {
 };
 
 const electricStarter = {
-  buttonKey: false,      // клавиша I
+  buttonKey: false,      // клавиша K (держать)
   buttonPointer: false,  // жёлтая кнопка на руле (мышь / палец)
   relay: false,          // контакты тягового реле замкнуты
   relayTimer: 0,         // накопленное время до смены состояния реле

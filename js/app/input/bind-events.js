@@ -226,7 +226,14 @@ window.addEventListener("keydown", (event) => {
   // Ввод в поля панели и редактор геометрии не должны крутить двигатель.
   if (isGeometryEditorActive()) return;
   if (event.code === "KeyK") {
-    performQuickKick();
+    // K — стартер: с электростартером держать кнопку, иначе удар по кику.
+    if (isElectricStarterEnabled()) {
+      electricStarter.buttonKey = true;
+      initEngineAudio();
+      if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
+    } else {
+      performQuickKick();
+    }
     return;
   }
   if (event.code === "KeyF") {
@@ -234,14 +241,6 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.code === "KeyI") {
-    // Кнопка электростартера (держать). Без включённого стартера клавиша ничего не делает.
-    if (!isElectricStarterEnabled()) return;
-    electricStarter.buttonKey = true;
-    initEngineAudio();
-    if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
-    return;
-  }
-  if (event.code === "KeyP") {
     killSwitch.key = true;
     return;
   }
@@ -268,11 +267,11 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keyup", (event) => {
-  if (event.code === "KeyI") {
+  if (event.code === "KeyK") {
     electricStarter.buttonKey = false;
     return;
   }
-  if (event.code === "KeyP") {
+  if (event.code === "KeyI") {
     killSwitch.key = false;
     return;
   }
