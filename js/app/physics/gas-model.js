@@ -19,13 +19,99 @@
  * фазы газораспределения больше не "проскакиваются".
  */
 
+// Постоянные «среднего» газа: ими пользуются 1D-труба (выхлоп при 600–1000 К, где γ ≈ 1.33–1.35)
+// и функция истечения. Объёмы 0D-модели считают свойства по составу и температуре (ниже).
 const GAS_R = 287.0;
 const GAS_GAMMA = 1.35;
 const GAS_CV = GAS_R / (GAS_GAMMA - 1);
 const GAS_CP = GAS_CV + GAS_R;
-const P_AMB = 101325;
+// Атмосферное давление на уровне моря; текущее (с высотой над уровнем моря) — P_AMB,
+// его обновляет readThermalSettings (thermal.js).
+const P_AMB_SEA = 101325;
+let P_AMB = P_AMB_SEA;
 const T_AMB = 293;
-const RHO_AMB = P_AMB / (GAS_R * T_AMB);
+// Плотность воздуха при стандартных условиях: опорная величина калибровки карбюратора
+// (сечения жиклёров — «железо», от погоды не зависят).
+const RHO_AMB = P_AMB_SEA / (GAS_R * T_AMB);
+
+/*
+ * Рабочее тело: три компонента — воздух (a), пары бензина (f), продукты сгорания (b).
+ * У каждого своя газовая постоянная и теплоёмкость cv(T) = A + B·T (линейная аппроксимация
+ * таблиц JANAF в диапазоне 300–3000 К). Внутренняя энергия всех компонентов при 298 К
+ * одинакова (на килограмм) — тогда превращение смеси в продукты при 298 К выделяет ровно
+ * низшую теплоту сгорания, а сама теплота добавляется отдельно (LHV).
+ *   воздух:   cv 718 Дж/(кг·К) при 298 К → 962 при 2000 К (γ 1.40 → 1.30);
+ *   пары бензина (M ≈ 100): R = 83, cv 1540 → 2820 при 800 К (выше 1000 К не растёт);
+ *   продукты стехиометрического сгорания (M ≈ 28.7): R = 290, «замороженный» состав
+ *   cv 797 → 1215 при 2500 К, плюс диссоциация CO₂ и H₂O выше ~1800 К: эффективная добавка
+ *   к внутренней энергии k·(T − 1800)², которая на расширении возвращается (рекомбинация).
+ * Итог: свежая смесь γ ≈ 1.36 (300 К) → 1.31 (700 К); продукты γ ≈ 1.32 (800 К), 1.25 (2000 К),
+ * 1.20 (2500 К). Адиабатное сгорание при V = const из 700 К с 15% остаточных газов ≈ 2800 К.
+ */
+const GAS_SP_R = { a: 287.0, f: 83.0, b: 290.0 };
+const GAS_SP_A = { a: 675, f: 780, b: 740 };
+const GAS_SP_B = { a: 0.1435, f: 2.55, b: 0.19 };
+const GAS_FUEL_CV_CAP_T = 1000;
+const GAS_DISSOC_T0 = 1800;
+const GAS_DISSOC_K = 0.15;
+const GAS_U_REF = 718 * 298;
+const GAS_T_REF = 298;
+
+/** Внутренняя энергия компонента на кг при T, Дж/кг. */
+function gasSpeciesU(A, B, T) {
+  return GAS_U_REF + A * (T - GAS_T_REF) + 0.5 * B * (T * T - GAS_T_REF * GAS_T_REF);
+}
+function gasFuelU(T) {
+  if (T <= GAS_FUEL_CV_CAP_T) return gasSpeciesU(GAS_SP_A.f, GAS_SP_B.f, T);
+  return gasSpeciesU(GAS_SP_A.f, GAS_SP_B.f, GAS_FUEL_CV_CAP_T) + (GAS_SP_A.f + GAS_SP_B.f * GAS_FUEL_CV_CAP_T) * (T - GAS_FUEL_CV_CAP_T);
+}
+function gasBurnedU(T) {
+  const d = T > GAS_DISSOC_T0 ? GAS_DISSOC_K * (T - GAS_DISSOC_T0) * (T - GAS_DISSOC_T0) : 0;
+  return gasSpeciesU(GAS_SP_A.b, GAS_SP_B.b, T) + d;
+}
+function gasFuelCv(T) {
+  return GAS_SP_A.f + GAS_SP_B.f * Math.min(T, GAS_FUEL_CV_CAP_T);
+}
+function gasBurnedCv(T) {
+  return GAS_SP_A.b + GAS_SP_B.b * T + (T > GAS_DISSOC_T0 ? 2 * GAS_DISSOC_K * (T - GAS_DISSOC_T0) : 0);
+}
+
+/** Внутренняя энергия смеси масс a, f, b (кг) при T, Дж. */
+function gasMixU(a, f, b, T) {
+  return a * gasSpeciesU(GAS_SP_A.a, GAS_SP_B.a, T) + f * gasFuelU(T) + b * gasBurnedU(T);
+}
+/** Теплоёмкость смеси при постоянном объёме, Дж/К. */
+function gasMixCv(a, f, b, T) {
+  return a * (GAS_SP_A.a + GAS_SP_B.a * T) + f * gasFuelCv(T) + b * gasBurnedCv(T);
+}
+/** Σ m_k·R_k, Дж/К: p·V = (Σ m_k·R_k)·T. */
+function gasMixMR(a, f, b) {
+  return a * GAS_SP_R.a + f * GAS_SP_R.f + b * GAS_SP_R.b;
+}
+/** Удельная энтальпия смеси с массовыми долями fa, ff, fb при T, Дж/кг. */
+function gasMixH(fa, ff, fb, T) {
+  return gasMixU(fa, ff, fb, T) + gasMixMR(fa, ff, fb) * T;
+}
+/** Показатель адиабаты смеси при T. */
+function gasMixGamma(a, f, b, T) {
+  return 1 + gasMixMR(a, f, b) / Math.max(1e-15, gasMixCv(a, f, b, T));
+}
+const GAS_T_MIN = 150;
+const GAS_T_MAX = 4500;
+/** Температура по внутренней энергии (метод Ньютона от прошлой температуры), К. */
+function gasSolveT(a, f, b, U, Tguess) {
+  let T = Tguess > GAS_T_MIN && Tguess < GAS_T_MAX ? Tguess : 600;
+  for (let it = 0; it < 8; it += 1) {
+    const g = gasMixU(a, f, b, T) - U;
+    const d = gasMixCv(a, f, b, T);
+    const dT = g / Math.max(1e-15, d);
+    T -= dT;
+    if (T < GAS_T_MIN) T = GAS_T_MIN;
+    else if (T > GAS_T_MAX) T = GAS_T_MAX;
+    if (Math.abs(dT) < 0.02) break;
+  }
+  return T;
+}
 function getAmbientTempK() {
   return typeof engineThermal !== "undefined" && engineThermal.initialized ? engineThermal.ambientK : T_AMB;
 }
@@ -52,8 +138,11 @@ const engineSpec = {
   cd: { throttle: 0.82, reed: 0.62, transfer: 0.66, exhaust: 0.72, ring: 0.6 },
   // Температуры стенок не заданы: их считает тепловая модель (thermal.js).
   wallH: { intake: 40 },
-  inertiaMin: 0.0035,              // момент инерции коленвала + маховика, кг·м²
-  inertiaMax: 0.02,
+  // Момент инерции вращающихся частей на оси коленвала, кг·м² (YZ125): две стальные щёки Ø112
+  // толщиной ≈19 мм с облегчениями и шейки ≈0.0034, внутренний ротор магнето ≈0.0008, шестерня
+  // первичной передачи. Корзина сцепления крутится от первички всегда — она добавляется
+  // приведённой (÷ передаточное²) в трансмиссии (drivetrain.js) и здесь, в упрощённой модели.
+  crankInertia: 0.0042,
   // Ограничитель CDI (отсечка искры) — опция в «Зажигании», по умолчанию выключен:
   // без него обороты ограничивает физика (наполнение падает, трение растёт, IMEP = FMEP).
   revLimiterDefaultRpm: 12000,
@@ -67,8 +156,15 @@ const engineSpec = {
 };
 
 function makeGasVolume(name, V, T = getAmbientTempK()) {
-  const m = (P_AMB * V) / (GAS_R * T);
-  return { name, V, a: m, f: 0, b: 0, m, U: m * GAS_CV * T, p: P_AMB, T, wallArea: 6 * Math.pow(V, 2 / 3) };
+  const m = (P_AMB * V) / (GAS_SP_R.a * T);
+  return { name, V, a: m, f: 0, b: 0, m, U: gasMixU(m, 0, 0, T), p: P_AMB, T, R: GAS_SP_R.a, wallArea: 6 * Math.pow(V, 2 / 3) };
+}
+
+/** Внутренняя энергия объёма по его составу при температуре T (после смены состава «вручную»). */
+function setGasVolumeTemperature(v, T) {
+  v.T = T;
+  v.U = gasMixU(v.a, v.f, v.b, T);
+  refreshGasVolume(v);
 }
 
 function refreshGasVolume(v) {
@@ -80,9 +176,13 @@ function refreshGasVolume(v) {
     v.m = 1e-12;
     v.a = 1e-12;
   }
-  v.T = Math.max(150, Math.min(4000, v.U / (v.m * GAS_CV)));
-  v.U = v.T * v.m * GAS_CV;
-  v.p = (v.m * GAS_R * v.T) / Math.max(1e-9, v.V);
+  const T = gasSolveT(v.a, v.f, v.b, v.U, v.T);
+  // Упёрлись в предел — энергию приводим к нему (иначе T «застрянет» вне таблиц).
+  if (T <= GAS_T_MIN || T >= GAS_T_MAX) v.U = gasMixU(v.a, v.f, v.b, T);
+  v.T = T;
+  const mR = gasMixMR(v.a, v.f, v.b);
+  v.R = mR / v.m;
+  v.p = (mR * T) / Math.max(1e-9, v.V);
 }
 
 function computeOrificePsi(r) {
@@ -104,23 +204,29 @@ const ORIFICE_PSI_TABLE = (() => {
   return t;
 })();
 
-/** Массовый расход через отверстие, кг/с. >0 — из стороны 1 в сторону 2. */
-function orificeMassFlow(cdA, p1, T1, p2, T2) {
+/**
+ * Массовый расход через отверстие, кг/с. >0 — из стороны 1 в сторону 2.
+ * R1, R2 — газовые постоянные газа по сторонам (у паров бензина и продуктов она своя).
+ * Функция истечения ψ — при γ = 1.35 (от γ в диапазоне 1.25–1.4 она меняется на ~2%).
+ */
+function orificeMassFlow(cdA, p1, T1, p2, T2, R1 = GAS_R, R2 = GAS_R) {
   if (!(cdA > 0)) return 0;
   let sign = 1;
   let pu = p1;
   let Tu = T1;
+  let Ru = R1;
   let pd = p2;
   if (p2 > p1) {
     sign = -1;
     pu = p2;
     Tu = T2;
+    Ru = R2;
     pd = p1;
   }
   const fi = Math.max(0, pd / pu) * ORIFICE_PSI_TABLE_N;
   const i0 = Math.min(ORIFICE_PSI_TABLE_N - 1, Math.floor(fi));
   const psi = ORIFICE_PSI_TABLE[i0] + (ORIFICE_PSI_TABLE[i0 + 1] - ORIFICE_PSI_TABLE[i0]) * (fi - i0);
-  return sign * cdA * pu / Math.sqrt(GAS_R * Tu) * psi;
+  return sign * cdA * pu / Math.sqrt(Ru * Tu) * psi;
 }
 
 function makeFlowAccumulator() {
@@ -257,9 +363,14 @@ function getRevLimiterRpm() {
   return Number.isFinite(v) ? v : engineSpec.revLimiterDefaultRpm;
 }
 
+/**
+ * Инерция на оси коленвала для шага газовой модели. В полной модели корзину сцепления
+ * добавляет drivetrain.js; в упрощённой (мотор без трансмиссии) — добавляем её здесь.
+ */
 function getEngineInertiaKgM2() {
-  const norm = clamp01(Number(engineInertiaInput?.value ?? 10) / 100);
-  return engineSpec.inertiaMin + (engineSpec.inertiaMax - engineSpec.inertiaMin) * norm;
+  const full = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
+  const basket = !full && typeof drivetrainSpec !== "undefined" ? drivetrainSpec.basketInertia / (drivetrainSpec.primary * drivetrainSpec.primary) : 0;
+  return engineSpec.crankInertia + basket;
 }
 
 function getExhaustPortWidthM() {
@@ -267,12 +378,18 @@ function getExhaustPortWidthM() {
   return gasModel.boreM * (0.5 + 0.35 * clamp01((hw - 12) / 28));
 }
 
+/**
+ * Проходное сечение под плоским золотником, м². Ручка газа поднимает золотник линейно
+ * (throttle — доля полного подъёма), а открытая часть круглого диффузора — сегмент круга
+ * высотой h: A = R²·acos(1 − h/R) − (R − h)·√(2Rh − h²). Поэтому на малых открытиях сечение
+ * растёт быстро (≈ h^1.5), а у верха — медленно. Закрытый золотник оставляет щель ≈0.8 мм².
+ */
 function getThrottleArea(throttle) {
-  const full = Math.PI * 0.25 * engineSpec.carbBoreM * engineSpec.carbBoreM;
-  // Золотник карбюратора: проходное сечение растёт нелинейно. Закрытый золотник оставляет
-  // щель ≈0.8 мм² (подсос мимо золотника) — абсолютную, не зависящую от диаметра диффузора.
+  const R = 0.5 * engineSpec.carbBoreM;
+  const h = 2 * R * clamp01(throttle);
   const leak = 0.8e-6;
-  return leak + (full - leak) * Math.pow(clamp01(throttle), 2.0);
+  const seg = R * R * Math.acos(Math.max(-1, Math.min(1, 1 - h / R))) - (R - h) * Math.sqrt(Math.max(0, 2 * R * h - h * h));
+  return leak + seg;
 }
 
 /**
@@ -362,8 +479,11 @@ function initGasModel() {
   // остановки/подсоса), в цилиндре и выпуске — воздух.
   const afr0 = CARB_CALIBRATION_AFR;
   for (const v of [gasModel.vol.intake, gasModel.vol.crank]) {
-    v.f = v.a / (afr0 + 1);
-    v.a -= v.f;
+    // Смесь при атмосферном давлении: пары бензина легче по числу молей — масса чуть больше.
+    const m = (P_AMB * v.V) / (((afr0 * GAS_SP_R.a + GAS_SP_R.f) / (afr0 + 1)) * v.T);
+    v.f = m / (afr0 + 1);
+    v.a = m - v.f;
+    setGasVolumeTemperature(v, v.T);
   }
   // Газ в резонаторе: горячий выхлоп, если труба прогрета, иначе воздух.
   initExhaustPipe(engineThermal.T.pipe > 400 ? Math.max(400, engineThermal.T.pipe + 80) : getAmbientTempK());
@@ -383,8 +503,26 @@ function initGasModel() {
   gasModel.initialized = true;
 }
 
+/**
+ * Перепускные каналы как «газовая труба» с инерцией: длина по нарисованной оси канала,
+ * суммарное сечение — ширина × глубина (та же, что в объёме картера).
+ */
+function getTransferDuctSpec(dims) {
+  const cs = crankcaseSpec;
+  const M = dims.mPerPx;
+  let lenPx = 0;
+  const path = engineGeom.purgePath || [];
+  for (let i = 1; i < path.length; i += 1) lenPx += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  const halfW = engineGeom.purgeHalfWidth ?? engineGeom.transferHalfWidth ?? 15;
+  const A = Math.max(2e-4, 2 * halfW * M * cs.transferDepthPerBore * dims.boreM);
+  const L = Math.max(0.03, lenPx * M);
+  return { L, A };
+}
+
 function applyCrankcaseCompressionRatio() {
   const dims = getEngineDimensions();
+  gasModel.trDuct = getTransferDuctSpec(dims);
+  gasModel.trMdot = 0;
   gasModel.crankcaseMinVolume = getCrankcaseMinVolumeM3(dims);
   gasModel.primaryCompressionRatio = (gasModel.crankcaseMinVolume + gasModel.displacement) / gasModel.crankcaseMinVolume;
 }
@@ -400,7 +538,7 @@ function transferGas(from, to, dm, comp, Tsrc, acc, sign) {
   const da = dm * comp.a;
   const df = dm * comp.f;
   const db = dm * comp.b;
-  const H = dm * GAS_CP * Tsrc;
+  const H = dm * gasMixH(comp.a, comp.f, comp.b, Tsrc);
   if (from) {
     from.a -= da;
     from.f -= df;
@@ -431,6 +569,30 @@ function getCylinderExhaustComposition(cyl) {
   const outFresh = Math.pow(freshFrac, engineSpec.scavengeShortCircuitExp);
   const k = outFresh / freshFrac;
   return { a: fr.a * k, f: fr.f * k, b: 1 - outFresh };
+}
+
+/**
+ * Расход через перепускные каналы с инерцией столба, кг/с (>0 — из картера в цилиндр):
+ *   (L/A)·dṁ/dt = Δp − ṁ·|ṁ| / (2·ρ·(Cd·A_окна)²).
+ * Неявно по ṁ (квадратное уравнение) — устойчиво и при едва приоткрытом окне. В установившемся
+ * потоке это истечение несжимаемого газа через окно; сверху ограничено расходом при запирании.
+ */
+function stepTransferDuctFlow(dt, cdA, crank, cyl) {
+  const d = gasModel.trDuct || { L: 0.08, A: 8e-4 };
+  const m0 = gasModel.trMdot || 0;
+  const dp = crank.p - cyl.p;
+  const K = d.A / d.L;
+  const c = m0 + dt * K * dp;
+  const up = c >= 0 ? crank : cyl;
+  const rho = up.p / (up.R * up.T);
+  const k = (dt * K) / (2 * rho * cdA * cdA);
+  const ac = Math.abs(c);
+  let m1 = k > 1e-12 ? (-1 + Math.sqrt(1 + 4 * k * ac)) / (2 * k) : ac;
+  const mChoked = orificeMassFlow(cdA, up.p, up.T, 0, up.T, up.R, up.R);
+  if (m1 > mChoked) m1 = mChoked;
+  m1 = c >= 0 ? m1 : -m1;
+  gasModel.trMdot = m1;
+  return m1;
 }
 
 function limitFlow(mdot, dt, up) {
@@ -565,7 +727,11 @@ const ignitionSpec = {
 };
 const RHO_REF_298 = P_AMB / (GAS_R * 298);
 
-/** Ламинарная скорость пламени бензин–воздух, м/с (Metghalchi & Keck, изооктан). */
+/**
+ * Ламинарная скорость пламени бензин–воздух, м/с (Metghalchi & Keck 1982, бензин-индолен:
+ * Bm = 0.305, B₂ = −0.549, φm = 1.21; для изооктана было бы 0.263 / −0.847 / 1.13).
+ * Разбавление остаточными газами: множитель (1 − 2.06·x^0.77).
+ */
 function laminarFlameSpeed(phi, Tu, pPa, residual) {
   // Корреляция Метгалчи — Кека справедлива до φ≈1.4; дальше вниз к богатому пределу (φ≈2)
   // скорость падает так же параболически, поэтому φ не обрезается на 1.6.
@@ -573,8 +739,9 @@ function laminarFlameSpeed(phi, Tu, pPa, residual) {
   const sl0 = Math.max(0.02, 0.305 - 0.549 * (ph - 1.21) * (ph - 1.21));
   const a = 2.18 - 0.8 * (ph - 1);
   const b = -0.16 + 0.22 * (ph - 1);
-  const dil = Math.max(0.05, 1 - 2.1 * Math.max(0, residual));
-  return sl0 * Math.pow(Math.max(250, Tu) / 298, a) * Math.pow(Math.max(0.05, pPa / P_AMB), b) * dil;
+  const x = Math.max(0, residual);
+  const dil = Math.max(0.05, 1 - 2.06 * Math.pow(x, 0.77));
+  return sl0 * Math.pow(Math.max(250, Tu) / 298, a) * Math.pow(Math.max(0.05, pPa / P_AMB_SEA), b) * dil;
 }
 
 /**
@@ -688,6 +855,8 @@ function startCombustion(sparkJ = null) {
   // Детонация: несгоревшая смесь сжимается фронтом пламени адиабатно от состояния на искре.
   gasModel.burn.p0 = cyl.p;
   gasModel.burn.T0 = cyl.T;
+  // Показатель адиабаты несгоревшей смеси (с парами бензина и остаточными газами) на искре.
+  gasModel.burn.gammaU = gasMixGamma(cyl.a, cyl.f, cyl.b, cyl.T);
   gasModel.burn.phi = phi;
   gasModel.burn.knockI = 0;
   gasModel.burn.knocked = false;
@@ -709,7 +878,8 @@ function stepCombustion(dt) {
   // от состояния на искре. S_T ∝ √(S_L·u′) → скорость выгорания ∝ √S_L.
   const dTheta = Math.max(0, gasModel.totalAngle - burn.lastAngle);
   burn.lastAngle = gasModel.totalAngle;
-  const Tu = burn.T0 * Math.pow(Math.max(1e-3, cyl.p / burn.p0), (GAS_GAMMA - 1) / GAS_GAMMA);
+  const gU = burn.gammaU || GAS_GAMMA;
+  const Tu = burn.T0 * Math.pow(Math.max(1e-3, cyl.p / burn.p0), (gU - 1) / gU);
   const slNow = laminarFlameSpeed(burn.phi, Tu, cyl.p, 0);
   const rate = Math.max(0.2, Math.min(1.3, Math.sqrt(slNow / Math.max(1e-4, burn.slRef)))) * burn.ccv;
   burn.prog += (dTheta / burn.duration) * rate;
@@ -740,7 +910,7 @@ function stepCombustion(dt) {
       engineThermal.knockLevel = Math.max(engineThermal.knockLevel, Math.min(1, K * 1.6));
       engineThermal.knockEvents += 1;
       // Ударная волна звенит на первой окружной моде камеры: f = 1.84·c / (π·D).
-      const cGas = Math.sqrt(GAS_GAMMA * GAS_R * Math.max(800, cyl.T));
+      const cGas = Math.sqrt(gasMixGamma(cyl.a, cyl.f, cyl.b, cyl.T) * cyl.R * Math.max(800, cyl.T));
       engineSound.setParam("knockHz", Math.round((1.84 * cGas) / (Math.PI * gasModel.boreM) / 100) * 100);
       engineSound.impulse(2, K * (cyl.p / 4e6));
     }
@@ -946,19 +1116,22 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
 
   // 4) Расходы (все считаются по состоянию начала шага — явная схема).
   const Tamb = P.ambientT;
-  let mTh = orificeMassFlow(cd.throttle * A_th, P_AMB, Tamb, intake.p, intake.T);
-  let mReed = orificeMassFlow(cd.reed * A_reed, intake.p, intake.T, crank.p, crank.T);
-  let mTr = orificeMassFlow(cd.transfer * A_tr, crank.p, crank.T, cyl.p, cyl.T);
+  let mTh = orificeMassFlow(cd.throttle * A_th, P_AMB, Tamb, intake.p, intake.T, GAS_SP_R.a, intake.R);
+  let mReed = orificeMassFlow(cd.reed * A_reed, intake.p, intake.T, crank.p, crank.T, intake.R, crank.R);
+  // Перепуск: столб газа в каналах разгоняется перепадом давлений и тормозится потерями
+  // на окне (уравнение импульса), а не мгновенно следует перепаду.
+  let mTr = A_tr > 0 ? stepTransferDuctFlow(dt, cd.transfer * A_tr, crank, cyl) : (gasModel.trMdot = 0);
   // Прорыв газов: замок кольца (зависит от температуры), задиры, прогар — thermal.js.
-  let mRing = orificeMassFlow(cd.ring * P.ringLeakArea, cyl.p, cyl.T, crank.p, crank.T);
+  let mRing = orificeMassFlow(cd.ring * P.ringLeakArea, cyl.p, cyl.T, crank.p, crank.T, cyl.R, crank.R);
   mTh = limitFlow(mTh, dt, mTh > 0 ? null : intake);
   mReed = limitFlow(mReed, dt, mReed > 0 ? intake : crank);
   mTr = limitFlow(mTr, dt, mTr > 0 ? crank : cyl);
+  if (A_tr > 0) gasModel.trMdot = mTr;
   mRing = limitFlow(mRing, dt, mRing > 0 ? cyl : crank);
   // Износ (wear.js): подсос воздуха через сальники коленвала (+ к картеру) и прорыв газа
   // через прокладку головки (+ из цилиндра наружу).
-  let mSeal = P.sealLeakArea > 0 ? orificeMassFlow(cd.ring * P.sealLeakArea, P_AMB, Tamb, crank.p, crank.T) : 0;
-  let mGasket = P.gasketLeakArea > 0 ? orificeMassFlow(cd.ring * P.gasketLeakArea, cyl.p, cyl.T, P_AMB, Tamb) : 0;
+  let mSeal = P.sealLeakArea > 0 ? orificeMassFlow(cd.ring * P.sealLeakArea, P_AMB, Tamb, crank.p, crank.T, GAS_SP_R.a, crank.R) : 0;
+  let mGasket = P.gasketLeakArea > 0 ? orificeMassFlow(cd.ring * P.gasketLeakArea, cyl.p, cyl.T, P_AMB, Tamb, cyl.R, GAS_SP_R.a) : 0;
   mSeal = limitFlow(mSeal, dt, mSeal > 0 ? null : crank);
   mGasket = limitFlow(mGasket, dt, mGasket > 0 ? cyl : null);
 
@@ -1126,18 +1299,30 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   const fmepVisc = (0.4 + 0.012 * krpm + 0.0085 * krpm * krpm) * 1e5 * P.oilFactor;
   const fmep = fmepVisc + P.scuffFmep + P.bearingFmep;
   const torqueFriction = (fmep * gasModel.displacement) / (2 * Math.PI);
-  const inertia = P.inertia;
+  let inertia = P.inertia;
+  let torqueDrive = torqueGas;
+  let omegaStart = omega;
+  // Кикстартер: момент ноги через храповик (main.js).
+  if (typeof kickStarterTorque === "function") torqueDrive += kickStarterTorque(dt, omega);
+  // Электростартер (electric-starter.js): момент через обгонную муфту и инерция якоря.
+  if (P.starter) {
+    const st = electricStarterSubstep(dt, P.starter, omega, torqueGas - (omega > 0 ? torqueFriction : 0), inertia, P.seized);
+    torqueDrive += st.torque;
+    inertia += st.inertia;
+    omegaStart = st.omegaE;
+  }
   let newOmega;
   if (P.drivetrain) {
     // Полная модель: коленвал связан через сцепление и коробку с колесом (drivetrain.js).
-    newOmega = drivetrainCrankStep(dt, omega, torqueGas, torqueFriction, inertia, P.seized);
+    newOmega = drivetrainCrankStep(dt, omegaStart, torqueDrive, torqueFriction, inertia, P.seized);
   } else {
-    newOmega = omega + (torqueGas / inertia) * dt;
+    newOmega = omegaStart + (torqueDrive / inertia) * dt;
     if (newOmega > 0) newOmega = Math.max(0, newOmega - (torqueFriction / inertia) * dt);
     else newOmega = 0; // обратного вращения нет (храповик кикстартера / остановка)
   }
   if (P.seized) newOmega = 0;
   gasModel.omega = newOmega;
+  if (P.starter) electricStarterAfterSubstep(dt, newOmega);
   // Тепло трения: поршень, кольцо и гильза (сухое трение задира — целиком в пару поршень–цилиндр), подшипники — в картер.
   const wVisc = ((fmepVisc * gasModel.displacement) / (2 * Math.PI)) * newOmega * dt;
   const wScuff = ((P.scuffFmep * gasModel.displacement) / (2 * Math.PI)) * newOmega * dt;
@@ -1215,6 +1400,7 @@ function updateEngineCycle(dt, simStepStart = 0) {
   exhaustPipe.heatToWall = 0;
   exhaustPipe.heatToPort = 0;
   exhaustPipe.fuelOut = 0;
+  exhaustPipe.afterburnJ = 0;
   engine.justSparked = false;
   engine.sparkFlash = Math.max(0, engine.sparkFlash - dt * 7.5 / Math.max(0.01, getTimeScale()));
 
@@ -1250,7 +1436,8 @@ function updateEngineCycle(dt, simStepStart = 0) {
     filmEvapRate: getFilmEvapRate(),
     preIgnitionRad: getPreIgnitionRad(),
     hohenbergSpeed: getHohenbergSpeedFactor((gasModel.strokeM * gasModel.omega) / Math.PI), // средняя скорость поршня 2·S·n
-    drivetrain: isFullDrivetrainActive()
+    drivetrain: isFullDrivetrainActive(),
+    starter: typeof beginElectricStarterFrame === "function" ? beginElectricStarterFrame() : null
   };
   if (frameParams.drivetrain) beginDrivetrainFrame(dt);
   engineThermal.preIgnition = false;
@@ -1275,11 +1462,13 @@ function updateEngineCycle(dt, simStepStart = 0) {
   }
   void prevRevs;
   if (frameParams.drivetrain) endDrivetrainFrame(dt);
+  if (frameParams.starter) endElectricStarterFrame(dt / Math.max(1e-3, getTimeScale()));
   addThermalHeat("pipe", exhaustPipe.heatToWall);
   // Канал выпуска в отливке цилиндра: тепло в стенку окна (и местный перегрев стороны выпуска).
   addThermalHeat("barrel", exhaustPipe.heatToPort);
   engineThermal.portHeatJ += exhaustPipe.heatToPort;
   updateExhaustPipeAverages(dt);
+  if (dt > 0) exhaustPipe.afterburnW += (exhaustPipe.afterburnJ / dt - exhaustPipe.afterburnW) * Math.min(1, dt * 10);
   stepEngineThermal(dt);
   if (typeof stepEngineWear === "function") stepEngineWear(dt);
   // Масло в бензине: его подача пропорциональна топливу на единицу воздуха (норма — состав калибровки).
@@ -1317,10 +1506,18 @@ function updateEngineCycle(dt, simStepStart = 0) {
 }
 
 /** Угол калильного зажигания (рад, как sparkRad) или null, если днище не перегрето. */
+/**
+ * Калильное зажигание: смесь поджигает горячая точка, а не средняя стенка. Чаще всего это
+ * центральный электрод и тепловой конус свечи (выше ~830 °C — слишком «горячая» свеча на
+ * полном газу), реже — кромка днища с нагаром, когда днище в среднем перегрето до ~500 °C.
+ * Чем горячее точка, тем раньше вспышка.
+ */
 function getPreIgnitionRad() {
   const Tc = engineThermal.T.crown;
-  if (Tc <= thermalSpec.preIgnitionK) return null;
-  const advDeg = Math.min(60, 20 + (Tc - thermalSpec.preIgnitionK) * 0.4);
+  const Tp = typeof engineWear !== "undefined" && Number.isFinite(engineWear.plugT) ? engineWear.plugT : 0;
+  const excess = Math.max(Tc - thermalSpec.preIgnitionK, 0.5 * (Tp - thermalSpec.plugPreIgnitionK));
+  if (!(excess > 0)) return null;
+  const advDeg = Math.min(60, 20 + excess * 0.4);
   return ((360 - advDeg) * Math.PI) / 180;
 }
 

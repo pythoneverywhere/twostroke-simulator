@@ -46,6 +46,23 @@ body {
   top: 0;
   background: linear-gradient(180deg, #111825, #0c131f);
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Телефон: удержание пальца на сцене, руле и HUD не выделяет текст (и не вибрирует). */
+body.mobile-device {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.mobile-device input,
+body.mobile-device textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* ───────────── кнопка меню ───────────── */
@@ -1447,19 +1464,6 @@ body.mobile-device .config-sections {
   line-height: 1.45;
 }
 
-.repair-log {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--card);
-  border: 1px solid var(--line-soft);
-  color: #b9c5d8;
-  font-size: 11px;
-  line-height: 1.5;
-  max-height: 160px;
-  overflow-y: auto;
-}
-
 .settings-buttons button:disabled {
   opacity: 0.45;
   cursor: default;
@@ -1520,4 +1524,27 @@ body.mobile-device .config-sections {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+
+/* ───────────── электростартер ───────────── */
+
+.hud-estart,
+.estart-only {
+  display: none;
+}
+
+body.estart-on .hud-estart {
+  display: revert;
+}
+
+body.estart-on .estart-only {
+  display: block;
+}
+
+body.estart-on .mc-kick {
+  display: none;
+}
+
+#hudBattery.warn {
+  color: #ffb39a;
 }

@@ -292,30 +292,6 @@ function updateThermalReadout() {
     `<span class="t-name">Тепло в стенки</span><span>${(th.lastWallHeatW / 1000).toFixed(1)} кВт</span>`
   ];
   el.innerHTML = rows.join("");
-  updateEngineStateReadout();
-}
-
-/** Износ и механическое состояние мотора — во вкладке «Двигатель». */
-function updateEngineStateReadout() {
-  const el = document.getElementById("engineStateReadout");
-  if (!el || typeof engineThermal === "undefined" || !engineThermal.initialized) return;
-  const th = engineThermal;
-  const rows = [
-    `<span class="t-name">Задиры</span><span class="${th.scuff > 0.3 ? "thermal-danger" : th.scuff > 0.02 ? "thermal-warn" : ""}">${Math.round(th.scuff * 100)}%</span>`,
-    `<span class="t-name">Шатун / подшипник</span><span class="${th.rodBroken || th.rodWear > 0.5 ? "thermal-danger" : th.rodWear > 0.02 || th.rodLoad > 1 ? "thermal-warn" : ""}">${th.rodBroken ? "оборван" : `износ ${Math.round(th.rodWear * 100)}%, нагрузка ${Math.round(th.rodLoad * 100)}%`}</span>`,
-    formatCompressionRow()
-  ];
-  if (typeof engineWear !== "undefined") {
-    let worst = null;
-    for (const p of WEAR_PARTS) {
-      const h = getWearPartHealth(p.id);
-      if (!worst || h < worst.h) worst = { h, name: p.name };
-    }
-    const cls = worst.h < 0.15 ? "thermal-danger" : worst.h < 0.5 ? "thermal-warn" : "";
-    rows.push(`<span class="t-name">Наработка</span><span>${engineWear.hours.toFixed(1)} ч</span>`);
-    rows.push(`<span class="t-name">Хуже всего</span><span class="${cls}">${worst.name}: ${Math.round(worst.h * 100)}% (вкладка «Ремонт»)</span>`);
-  }
-  el.innerHTML = rows.join("");
 }
 
 /**

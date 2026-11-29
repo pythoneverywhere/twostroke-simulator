@@ -18,9 +18,9 @@ const CONFIG_SECTIONS = [
   { id: "pipe", label: "Резонатор", hint: "профиль выхлопной трубы", special: true },
   { id: "carb", label: "Карбюратор", hint: "винты, жиклёры, клипса", inputs: ["idleScrew", "airScrew", "pilotJet", "mainJet", "needleClip"] },
   { id: "ignition", label: "Зажигание", hint: "карта опережения, отсечка", inputs: ["revLimiterOn", "revLimiterRpm"], special: true },
-  { id: "engine", label: "Детали двигателя", hint: "зазоры, гильза, маховик", inputs: ["pistonClearance", "ringEndGap", "ironLiner", "engineInertia"] },
+  { id: "engine", label: "Детали двигателя", hint: "зазоры, гильза", inputs: ["pistonClearance", "ringEndGap", "ironLiner"] },
   { id: "model", label: "Модель и мотоцикл", hint: "упрощённая модель, масса гонщика", inputs: ["simplifiedEngine", "riderMass"] },
-  { id: "environment", label: "Температура", hint: "воздух, ускорение нагрева", inputs: ["ambientTemp", "thermalAccel"] },
+  { id: "environment", label: "Температура", hint: "воздух, высота, ускорение нагрева", inputs: ["ambientTemp", "altitude", "thermalAccel"] },
   { id: "controls", label: "Управление и звук", hint: "газ, сцепление, громкость", inputs: ["throttle", "clutchSpeed", "masterVolume"] },
   { id: "physics", label: "Физика", hint: "упрощённая физика", inputs: ["simplifiedPhysics"] }
 ];

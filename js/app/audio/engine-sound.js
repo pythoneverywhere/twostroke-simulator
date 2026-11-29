@@ -8,7 +8,9 @@
  *   2  u_др   — скорость струи в щели под золотником, м/с (шипение впуска);
  *   3  p_цил  — избыточное давление в цилиндре, Па (через стенки → шум сгорания);
  *   4  трение — интенсивность сухого трения задира × скорость поршня;
- *   5  удар лепестка о седло/упор (импульс), 6 — перекладка поршня (ВМТ/НМТ), 7 — детонация.
+ *   5  обороты якоря стартера, об/с; 6 — ток стартера, А; 7 — нагрузка на зубья стартера (0..1);
+ *   8  удар лепестка о седло/упор (импульс), 9 — перекладка поршня (ВМТ/НМТ), 10 — детонация,
+ *   11 щелчок тягового реле стартера, 12 — удар обгонной муфты стартера.
  *
  * Здесь они передискретизируются в частоту звуковой карты (усреднение по интервалу отсчёта),
  * а звуковой процессор (AudioWorklet) считает давление у слушателя:
@@ -23,8 +25,8 @@
 
 /* Код DSP — самодостаточная функция: её текст переносится в AudioWorklet через Blob. */
 function engineSoundDspFactory() {
-  const NCH = 8;
-  const CONT = 5; // непрерывные каналы, остальные — импульсы
+  const NCH = 13;
+  const CONT = 8; // непрерывные каналы, остальные — импульсы
   const TWO_PI = Math.PI * 2;
 
   /**
@@ -73,6 +75,7 @@ function engineSoundDspFactory() {
         jetK: 0.014, hissK: 0.005,
         structK: 3.2e-5, slapK: 60, reedK: 0.6, knockK: 5, scrapeK: 0.03,
         knockHz: 9000,
+        starterK: 1, clunkK: 25,
         timeScale: 1,
         fullScalePa: 60
       };
@@ -121,6 +124,92 @@ function engineSoundDspFactory() {
       this.kAir = onePoleCoef(15000, sr);
       this.airL = 0; this.airR = 0;
       this.fade = 0;
+      this.initStarter(sr);
+    }
+
+    /**
+     * Стартер — коллекторный мотор с постоянными магнитами и двумя ступенями шестерён.
+     *   • пульсации момента и тока на частоте пластин коллектора (12 пластин) — через корпус
+     *     мотора (свои моды тонкостенного стального стакана) и картер;
+     *   • вой зацепления: шестерня мотора 9 зуб. и малая промежуточная 12 зуб. — частоты зубцов,
+     *     громкость растёт с нагрузкой на зуб, погрешности шага дают боковые полосы на частоте
+     *     вращения промежуточной шестерни;
+     *   • шорох щёток по коллектору — полосовой шум, растёт со скоростью и током;
+     *   • дисбаланс якоря на оборотной частоте;
+     *   • щелчок реле (под сиденьем — глуше) и удар обгонной муфты (возбуждает и картер).
+     * Все частоты — из оборотов якоря, которые считает физика; «вжи-вжи» на прокрутке —
+     * следствие того, что якорь проседает на каждом такте сжатия.
+     */
+    initStarter(sr) {
+      this.stPh = 0;      // фаза якоря, обороты
+      this.stPhIdl = 0;   // фаза промежуточной шестерни
+      this.stCommPrev = 0;
+      this.stEnv = 0;
+      this.stTail = 0;
+      this.stI = 0;
+      this.stLoad = 0;
+      // Моды стального корпуса мотора и крышки редуктора.
+      this.stHousing = [
+        [1180, 0.010, 0.7], [2350, 0.008, 1], [3720, 0.006, 0.8], [5300, 0.004, 0.55], [7900, 0.0025, 0.3]
+      ].map(([f, t, g]) => makeResonator(f, t, g, sr, true));
+      this.stRelay = [makeResonator(2900, 0.0045, 1, sr), makeResonator(5200, 0.0028, 0.7, sr), makeResonator(1500, 0.006, 0.4, sr)];
+      this.stClunk = [makeResonator(640, 0.014, 1, sr), makeResonator(1380, 0.009, 0.8, sr), makeResonator(2650, 0.006, 0.5, sr)];
+      this.stBrush = { ic1: 0, ic2: 0, a1: 1, a2: 0, a3: 0, k: 1, norm: 0 };
+      this.tuneBand(this.stBrush, 6500, 0.9);
+      this.stHumLp = 0;
+    }
+
+    renderStarter(v, ts) {
+      const rps = Math.max(0, v[5]) * ts;   // слышимая частота вращения якоря (в замедлении ниже)
+      const amps = Math.max(0, v[6]);
+      const load = Math.max(0, Math.min(1.5, v[7]));
+      const relay = v[11];
+      const clunk = v[12];
+      // Тишина: после последней активности даём отзвенеть резонаторам 0.1 с и выключаемся.
+      if (rps < 0.05 && amps < 0.5 && relay === 0 && clunk === 0) {
+        if (this.stTail <= 0) return 0;
+        this.stTail -= 1;
+      } else this.stTail = Math.round(0.1 * this.sr);
+      const sr = this.sr;
+      const K = this.params.starterK;
+      this.stI += (amps - this.stI) * 0.02;
+      this.stLoad += (load - this.stLoad) * 0.01;
+      const speedN = Math.min(1.4, rps / 225); // ≈1 — без нагрузки (13 500 об/мин)
+      this.stEnv += (speedN - this.stEnv) * 0.002;
+      // Фазы: якорь и промежуточная шестерня (9/42 оборота якоря).
+      this.stPh += rps / sr;
+      if (this.stPh > 1e6) this.stPh -= 1e6;
+      const ph = this.stPh;
+      const TWO = TWO_PI;
+      // Пульсации коллектора: 12 пластин, 2 щётки — 24 коммутации на оборот, пилообразный ток.
+      const comm = ph * 12;
+      const saw = (comm - Math.floor(comm)) * 2 - 1;
+      const iN = this.stI / 120;
+      const commX = saw * (0.35 + iN) * speedN;
+      // Вой шестерён: зубцовые частоты 9·f (шестерня мотора) и 12·f·9/42 (промежуточная).
+      const idl = ph * (9 / 42);
+      const mesh1 = ph * 9;
+      const mesh2 = idl * 12;
+      const ecc = 1 + 0.35 * Math.sin(TWO * idl) + 0.15 * Math.sin(TWO * ph); // погрешность шага/биение
+      const gearAmp = (0.25 + 1.6 * this.stLoad) * speedN * ecc;
+      const gear = gearAmp * (Math.sin(TWO * mesh1) + 0.5 * Math.sin(2 * TWO * mesh1 + 0.7)
+        + 0.45 * Math.sin(TWO * mesh2) + 0.25 * Math.sin(2 * TWO * mesh2 + 1.3));
+      // Дисбаланс якоря и магнитный гул.
+      const hum = Math.sin(TWO * ph) * 0.06 * speedN * speedN + Math.sin(2 * TWO * ph) * 0.08 * iN;
+      // Щётки: шорох растёт со скоростью скольжения и током (искрение).
+      const brush = this.runBand(this.stBrush, this.noise()) * (0.2 * speedN + 0.25 * iN * Math.min(1, speedN * 3));
+      // Возбуждение корпуса мотора.
+      let exc = commX * 0.8 + gear * 0.5 + brush;
+      let y = 0;
+      for (const m of this.stHousing) y += runResonator(m, exc);
+      y += gear * 0.45 + hum + brush * 0.5 + commX * 0.15;
+      // Реле и муфта.
+      let click = 0;
+      for (const m of this.stRelay) click += runResonator(m, relay);
+      let clk = 0;
+      for (const m of this.stClunk) clk += runResonator(m, clunk);
+      void sr;
+      return K * (1.15 * y + 0.5 * click + 0.9 * clk);
     }
 
     setParams(p) {
@@ -262,7 +351,7 @@ function engineSoundDspFactory() {
         pIn += this.runBand(this.hiss, this.noise()) * this.envHiss;
 
         // Лепестки: удар о седло — короткий стук со стороны впуска.
-        const reedX = v[5] * P.reedK;
+        const reedX = v[8] * P.reedK;
         pIn += runResonator(this.reed[0], reedX) + runResonator(this.reed[1], reedX);
 
         // Конструкция: ВЧ-часть давления сгорания + перекладка поршня + сухое трение задира.
@@ -270,14 +359,16 @@ function engineSoundDspFactory() {
         const yhp = hp.b0 * x + hp.b1 * this.hpX1 + hp.b2 * this.hpX2 - hp.a1 * this.hpA - hp.a2 * this.hpB;
         this.hpX2 = this.hpX1; this.hpX1 = x;
         this.hpB = this.hpA; this.hpA = yhp;
-        let exc = yhp * P.structK + v[6] * P.slapK;
+        let exc = yhp * P.structK + v[9] * P.slapK + v[12] * P.clunkK;
         const scrape = v[4] * noiseScale;
         if (scrape > 0) exc += this.runBand(this.scr, this.noise()) * scrape * P.scrapeK;
         let pMech = 0;
         for (const m of this.block) pMech += runResonator(m, exc);
         pMech += exc * 0.15;
         // Детонация: звон газа в камере на окружной моде, через головку наружу.
-        pMech += runResonator(this.knockMode, v[7] * P.knockK);
+        pMech += runResonator(this.knockMode, v[10] * P.knockK);
+        // Электростартер: мотор, шестерни, щётки, реле, обгонная муфта.
+        pMech += this.renderStarter(v, ts);
 
         // Пространство: справа — выхлоп, слева — карбюратор; отражение от земли.
         const h = this.hIdx;
@@ -310,7 +401,8 @@ function engineSoundDspFactory() {
   return EngineSoundDSP;
 }
 
-const ENGINE_SOUND_NCH = 8;
+const ENGINE_SOUND_NCH = 13;
+const ENGINE_SOUND_CONT = 8;
 
 const engineSound = {
   active: false,
@@ -321,10 +413,11 @@ const engineSound = {
   out: new Float32Array(ENGINE_SOUND_NCH * 8192),
   n: 0,
   frac: 0,
-  acc: new Float64Array(5),
-  cur: new Float64Array(5),
-  prev: new Float64Array(5),
-  imp: new Float64Array(3),
+  acc: new Float64Array(ENGINE_SOUND_CONT),
+  cur: new Float64Array(ENGINE_SOUND_CONT),
+  prev: new Float64Array(ENGINE_SOUND_CONT),
+  imp: new Float64Array(ENGINE_SOUND_NCH - ENGINE_SOUND_CONT),
+  starter: { rps: 0, amps: 0, load: 0 },
   params: {},
   paramsDirty: true,
 
@@ -333,6 +426,14 @@ const engineSound = {
       this.params[name] = value;
       this.paramsDirty = true;
     }
+  },
+
+  /** Состояние стартера на текущем подшаге (обороты якоря об/с, ток А, нагрузка на зубья). */
+  setStarter(rps, amps, load) {
+    const st = this.starter;
+    st.rps = rps;
+    st.amps = amps;
+    st.load = load;
   },
 
   beginFrame(timeScale) {
@@ -351,12 +452,13 @@ const engineSound = {
     const cur = this.cur;
     const prev = this.prev;
     cur[0] = qEx; cur[1] = qIn; cur[2] = uTh; cur[3] = pCyl; cur[4] = scrape;
+    cur[5] = this.starter.rps; cur[6] = this.starter.amps; cur[7] = this.starter.load;
     const acc = this.acc;
     let done = 0;
     while (done < total) {
       const part = Math.min(total - done, 1 - this.frac);
       const w = (done + part * 0.5) / total;
-      for (let c = 0; c < 5; c += 1) acc[c] += (prev[c] + (cur[c] - prev[c]) * w) * part;
+      for (let c = 0; c < ENGINE_SOUND_CONT; c += 1) acc[c] += (prev[c] + (cur[c] - prev[c]) * w) * part;
       this.frac += part;
       done += part;
       if (this.frac >= 1 - 1e-9) this.emit();
@@ -376,12 +478,12 @@ const engineSound = {
       this.out = bigger;
     }
     const o = this.n * ENGINE_SOUND_NCH;
-    for (let c = 0; c < 5; c += 1) {
+    for (let c = 0; c < ENGINE_SOUND_CONT; c += 1) {
       this.out[o + c] = this.acc[c];
       this.acc[c] = 0;
     }
-    for (let c = 0; c < 3; c += 1) {
-      this.out[o + 5 + c] = this.imp[c];
+    for (let c = 0; c < ENGINE_SOUND_NCH - ENGINE_SOUND_CONT; c += 1) {
+      this.out[o + ENGINE_SOUND_CONT + c] = this.imp[c];
       this.imp[c] = 0;
     }
     this.n += 1;

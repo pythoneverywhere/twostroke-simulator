@@ -105,15 +105,18 @@ function setExhaustPipeProfile(raw) {
   return pts;
 }
 
-/** Эквивалентный диаметр выхода канала выпуска в цилиндре (у фланца), мм. */
+/**
+ * Диаметр выхода канала выпуска в цилиндре (у фланца), мм. Окно в зеркале прямоугольное, а к
+ * фланцу канал переходит в круг — на разрезе видна его высота, она и есть диаметр. (Раньше брался
+ * круг той же площади, что прямоугольник «высота × ширина окна»: у высокого фланца он выходил
+ * заметно уже нарисованного канала, и труба на стыке сужалась ступенькой.)
+ */
 function getExhaustFlangeDiameterMm() {
   if (typeof engineGeom === "undefined" || !engineGeom || typeof getPassThroughOpenings !== "function") return null;
   const ex = getPassThroughOpenings().exhaust;
   if (!ex || !Number.isFinite(ex.outY2 - ex.outY1)) return null;
   const mPerPx = engineSpec.strokeM / EngineModel.DEFAULT_STROKE_PX;
-  const boreM = gasModel.boreM > 0 ? gasModel.boreM : getEngineDimensions().boreM;
-  const w = boreM * (0.5 + 0.35 * clamp01((EXHAUST_PORT_HALF_WIDTH - 12) / 28));
-  const d = 2 * Math.sqrt((Math.max(1, ex.outY2 - ex.outY1) * mPerPx * w) / Math.PI) * 1000;
+  const d = Math.max(1, ex.outY2 - ex.outY1) * mPerPx * 1000;
   return Number.isFinite(d) ? d : null;
 }
 
@@ -211,6 +214,8 @@ const exhaustPipe = {
   fuelOut: 0,      // бензин, ушедший в атмосферу за кадр, кг
   heatToWall: 0,   // Дж за кадр — в трубу
   heatToPort: 0,   // Дж за кадр — в стенку канала выпуска (цилиндр)
+  afterburnJ: 0,   // Дж за кадр — теплота догорания бензина в трубе
+  afterburnW: 0,   // сглаженная мощность догорания, Вт (HUD)
   // Поток через фланец (канал → резонатор) за физический шаг: для частиц.
   flange: { m: 0, a: 0, f: 0, b: 0 },
   // Вышедшее из среза с прошлого кадра шлейфа: масса, воздух, бензин, Σm·T, Σm·u.
@@ -252,7 +257,8 @@ function getExhaustDuctShapeMm() {
   return {
     len: Math.max(20, (engineGeom.rightSpurW ?? 80) * M * 1000),
     d0: eq(ex.y2 - ex.y1),
-    d1: eq(ex.outY2 - ex.outY1)
+    // Выход к фланцу — круглый, как начало трубы (getExhaustFlangeDiameterMm).
+    d1: Math.max(1, ex.outY2 - ex.outY1) * M * 1000
   };
 }
 
@@ -282,6 +288,11 @@ function applyExhaustPipeGeometry(key) {
     P.Dc[i] = 0.5 * (d1 + d2);
     P.sc[i] = (i + 0.5) * P.dx;
     P.Cf[i] = EXHAUST_PIPE_FRICTION_CF;
+    // Длина ячейки для условия Куранта: волна должна не успеть «перелить» объём ячейки через
+    // её большую грань. В резком расширении (стингер Ø22 → раструб Ø200 в одной ячейке) объём
+    // мал по сравнению с площадью грани, и шаг по dx был в разы больше допустимого — труба
+    // раскачивалась сама (≈3 кГц на заглушенном моторе). Для усечённого конуса Leff ≥ dx/3.
+    P.Leff[i] = Math.min(P.dx, P.Vc[i] / Math.max(P.Af[i], P.Af[i + 1]));
   }
 }
 
@@ -300,7 +311,7 @@ function initExhaustPipe(Tgas = 600) {
   const n = P.n;
   const f = () => new Float64Array(n);
   const f1 = () => new Float64Array(n + 1);
-  P.Af = f1(); P.Ac = f(); P.Vc = f(); P.Dc = f(); P.sc = f(); P.Cf = f();
+  P.Af = f1(); P.Ac = f(); P.Vc = f(); P.Dc = f(); P.sc = f(); P.Cf = f(); P.Leff = f();
   P.rho = f(); P.mom = f(); P.E = f(); P.ra = f(); P.rf = f();
   P.wr = f(); P.wu = f(); P.wp = f(); P.wa = f(); P.wf = f(); P.wc = f();
   P.dr = f(); P.du = f(); P.dp = f(); P.da = f(); P.df = f();
@@ -363,7 +374,8 @@ function syncExhaustDuctVolume(v) {
   v.b = Math.max(0, m - a - fu);
   v.p = ((GAS_GAMMA - 1) * Ein) / V;
   v.T = v.p * V / (m * GAS_R);
-  v.U = m * GAS_CV * v.T;
+  v.R = GAS_R;
+  v.U = gasMixU(v.a, v.f, v.b, v.T);
 }
 
 /** Давление, скорость, температура и доли в ячейке i (для отрисовки и частиц). */
@@ -450,6 +462,7 @@ function pipePortJunction(cyl, comp, At, h) {
   const r1 = P.wr[0];
   const p1 = P.wp[0];
   const T1 = p1 / (r1 * GAS_R);
+  const Rc = cyl.R || GAS_R;
   if (!(At > 1e-9)) {
     P.fM[0] = 0; P.fP[0] = p1; P.fE[0] = 0; P.fA[0] = 0; P.fF[0] = 0;
     return 0;
@@ -458,14 +471,14 @@ function pipePortJunction(cyl, comp, At, h) {
   const Tc = cyl.T;
   const V0 = P.Vc[0];
   const Vcyl = Math.max(1e-6, cyl.V);
-  const m0 = orificeMassFlow(At, pc, Tc, p1, T1);
+  const m0 = orificeMassFlow(At, pc, Tc, p1, T1, Rc, GAS_R);
   let lo = Math.min(0, m0);
   let hi = Math.max(0, m0);
   for (let it = 0; it < 22; it += 1) {
     const mid = 0.5 * (lo + hi);
     const Ts = mid >= 0 ? Tc : T1;
-    const k = g * GAS_R * Ts * h;
-    const gm = orificeMassFlow(At, pc - (k * mid) / Vcyl, Tc, p1 + (k * mid) / V0, T1) - mid;
+    const k = g * (mid >= 0 ? Rc : GAS_R) * Ts * h;
+    const gm = orificeMassFlow(At, pc - (k * mid) / Vcyl, Tc, p1 + (k * mid) / V0, T1, Rc, GAS_R) - mid;
     if (gm > 0) lo = mid; else hi = mid;
   }
   const m = 0.5 * (lo + hi);
@@ -473,7 +486,7 @@ function pipePortJunction(cyl, comp, At, h) {
     // Струя из щели: в узком сечении давление не ниже критического.
     const pt = Math.max(p1, pc * ORIFICE_PR_CRIT);
     const Tt = Tc * Math.pow(Math.min(1, pt / pc), (g - 1) / g);
-    const rt = pt / (GAS_R * Tt);
+    const rt = pt / (Rc * Tt);
     const ut = m / Math.max(1e-9, rt * At);
     P.fM[0] = m / A0;
     P.fP[0] = (m * ut + (pt - p1) * At) / A0 + p1;
@@ -517,14 +530,17 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
   const g = GAS_GAMMA;
   const gm = g - 1;
   const { rho, mom, E, ra, rf, wr, wu, wp, wa, wf, wc, dr, du, dp, da, df } = P;
-  const { Lr, Lu, Lp, La, Lf, Rr, Ru, Rp, Ra, Rf, fM, fP, fE, fA, fF, Af, Vc, Ac } = P;
+  const { Lr, Lu, Lp, La, Lf, Rr, Ru, Rp, Ra, Rf, fM, fP, fE, fA, fF, Af, Vc, Ac, Leff } = P;
   const dx = P.dx;
   const out = { m: 0, a: 0, f: 0, b: 0, H: 0 };
   const fl = P.flange;
   fl.m = 0; fl.a = 0; fl.f = 0; fl.b = 0;
   // Локальная копия цилиндра (объём за шаг не меняем — поршень двигает gas-model).
-  const cl = { p: cyl.p, T: cyl.T, V: cyl.V };
-  let cM = cyl.m;
+  // Цилиндр считает свой газ по составу (gas-model.js: cv(T), R по компонентам) — здесь его копия.
+  const cl = { p: cyl.p, T: cyl.T, V: cyl.V, R: cyl.R || GAS_R };
+  let cA = cyl.a;
+  let cF = cyl.f;
+  let cB = cyl.b;
   let cU = cyl.U;
   const ca = comp.a;
   const cf = comp.f;
@@ -536,7 +552,7 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
   while (tLeft > 1e-12 && guard < 64) {
     guard += 1;
     // Примитивные переменные и шаг по Куранту.
-    let smax = 1;
+    let rate = 1 / dx;
     for (let i = 0; i < n; i += 1) {
       const r = rho[i];
       const u = mom[i] / r;
@@ -544,10 +560,10 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
       if (!(p > 200)) { p = 200; E[i] = p / gm + 0.5 * r * u * u; }
       const c = Math.sqrt((g * p) / r);
       wr[i] = r; wu[i] = u; wp[i] = p; wa[i] = ra[i] / r; wf[i] = rf[i] / r; wc[i] = c;
-      const s = Math.abs(u) + c;
-      if (s > smax) smax = s;
+      const s = (Math.abs(u) + c) / Leff[i];
+      if (s > rate) rate = s;
     }
-    const hCfl = (EXHAUST_PIPE_CFL * dx) / smax;
+    const hCfl = EXHAUST_PIPE_CFL / rate;
     P.hNext = 0.92 * hCfl;
     const h = Math.min(tLeft, hCfl);
     tLeft -= h;
@@ -630,8 +646,11 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
       if (m >= 0) { fA[k] = m * Ra[k - 1]; fF[k] = m * Rf[k - 1]; } else { fA[k] = m * La[k]; fF[k] = m * Lf[k]; }
     }
     // Окно выпуска (неявно по давлениям после подшага).
-    cl.T = Math.max(150, cU / (Math.max(1e-12, cM) * GAS_CV));
-    cl.p = (cM * GAS_R * cl.T) / cl.V;
+    cl.T = gasSolveT(cA, cF, cB, cU, cl.T);
+    const cMR = gasMixMR(cA, cF, cB);
+    cl.R = cMR / Math.max(1e-12, cA + cF + cB);
+    cl.p = (cMR * cl.T) / cl.V;
+    const T1j = wp[0] / (wr[0] * GAS_R);
     pipePortJunction(cl, comp, At, h);
     // Срез стингера: атмосфера (втекает чистый воздух).
     pipeOpenEndFlux(n, wr[n - 1], wu[n - 1], wp[n - 1], wa[n - 1], wf[n - 1], ambP / (GAS_R * ambT), ambP);
@@ -654,10 +673,23 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
     // Цилиндр: что ушло в трубу через окно.
     const A0 = Af[0];
     const dm = fM[0] * A0 * h;
-    const dH = fE[0] * A0 * h;
     const da0 = fA[0] * A0 * h;
     const df0 = fF[0] * A0 * h;
-    cM -= dm;
+    const db0 = dm - da0 - df0;
+    // Энтальпия — в термодинамике цилиндра: уходит газ цилиндра при его T, приходит газ трубы при T₁.
+    let dH = 0;
+    if (dm > 0) dH = dm * gasMixH(comp.a, comp.f, Math.max(0, 1 - comp.a - comp.f), cl.T);
+    else if (dm < 0) {
+      const ya = wa[0];
+      const yf = wf[0];
+      dH = dm * (gasMixH(ya, yf, Math.max(0, 1 - ya - yf), T1j) + 0.5 * wu[0] * wu[0]);
+    }
+    cA -= da0;
+    cF -= df0;
+    cB -= db0;
+    if (cA < 0) cA = 0;
+    if (cF < 0) cF = 0;
+    if (cB < 0) cB = 0;
     cU -= dH;
     out.m += dm; out.a += da0; out.f += df0; out.H += dH;
     // Фланец (канал → резонатор).
@@ -699,7 +731,47 @@ function stepExhaustPipe(dt, cyl, At, comp, ambP, ambT, wallT, portWallT) {
     P.heatAcc = 0;
   }
   applyExhaustPipeWallExchange(dt, wallT, portWallT);
+  applyExhaustAfterburn(dt);
   return out;
+}
+
+// Догорание в трубе: пары бензина, выброшенные при продувке, окисляются в горячем выхлопе.
+// Эффективное время реакции τ = τ₀·exp(Tₐ/T): ≈0.5 с при 1000 К, ≈40 мс при 1300 К, ≈10 мс
+// при 1500 К. Оно включает и смешение: в 1D-ячейке газ считается перемешанным, а на деле
+// выброшенный при продувке заряд идёт «языками» и почти не смешивается с горячим выхлопом.
+// Поэтому догорает лишь небольшая доля (обычно 10–20%) бензина у окна во время свободного
+// выхлопа, большая часть уходит в атмосферу несгоревшей — отсюда огромные выбросы CH у
+// карбюраторных 2Т. Кислорода нужно, как в цилиндре: 14.7 кг воздуха на кг бензина.
+const EXHAUST_AFTERBURN_TAU0 = 4e-6;
+const EXHAUST_AFTERBURN_TA = 11700;
+const EXHAUST_AFTERBURN_TMIN = 750;
+
+function applyExhaustAfterburn(dt) {
+  const P = exhaustPipe;
+  const n = P.n;
+  const gm = GAS_GAMMA - 1;
+  const { rho, mom, E, ra, rf, Vc } = P;
+  let q = 0;
+  for (let i = 0; i < n; i += 1) {
+    const f = rf[i];
+    if (!(f > 1e-7)) continue;
+    const r = rho[i];
+    const u = mom[i] / r;
+    const p = gm * (E[i] - 0.5 * r * u * u);
+    const T = p / (r * GAS_R);
+    if (T < EXHAUST_AFTERBURN_TMIN) continue;
+    const k = dt / (EXHAUST_AFTERBURN_TAU0 * Math.exp(EXHAUST_AFTERBURN_TA / T));
+    let dmf = f * (k > 30 ? 1 : 1 - Math.exp(-k));
+    const byO2 = ra[i] / AFR_STOICH;
+    if (dmf > byO2) dmf = byO2;
+    if (!(dmf > 0)) continue;
+    rf[i] = f - dmf;
+    ra[i] -= dmf * AFR_STOICH;
+    const dq = FUEL_LHV * dmf;
+    E[i] += dq;
+    q += dq * Vc[i];
+  }
+  P.afterburnJ += q;
 }
 
 /**

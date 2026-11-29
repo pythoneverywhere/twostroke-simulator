@@ -84,7 +84,6 @@
   const DEFAULT_SIMULATION = {
     idleThrottle: 7,
     exhaustWidth: 18,
-    engineInertia: 10,
     reedStiffness: 50,
     ignitionAdvanceDeg: 10,
     smartIgnitionAdvance: true,
@@ -108,7 +107,7 @@
 
   const PRESSURE_NUMERIC_KEYS = ["phaseDeg", "cycleSpeed", "compressionGain", "diffusion", "damping", "visualGain"];
   const PARTICLES_NUMERIC_KEYS = ["spawnCount", "spawnSpeed", "pressureResponse", "inertia", "damping", "life", "radius"];
-  const SIMULATION_NUMERIC_KEYS = ["idleThrottle", "exhaustWidth", "engineInertia", "reedStiffness", "ignitionAdvanceDeg", "throttleSpeed", "masterVolume"];
+  const SIMULATION_NUMERIC_KEYS = ["idleThrottle", "exhaustWidth", "reedStiffness", "ignitionAdvanceDeg", "throttleSpeed", "masterVolume"];
   const SIMULATION_BOOL_KEYS = ["smartIgnitionAdvance", "afterfireEnabled", "resonatorEnabled", "simplifiedPhysics"];
 
   function normalizePurgePath(raw, fallback) {

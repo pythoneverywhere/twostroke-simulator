@@ -4,8 +4,6 @@ const canvasWrap = document.querySelector(".canvas-wrap");
 
 const throttleSpeedInput = document.getElementById("throttle");
 const masterVolumeInput = document.getElementById("masterVolume");
-const engineInertiaInput = document.getElementById("engineInertia");
-const engineInertiaValueLabel = document.getElementById("engineInertiaValue");
 // Карбюратор: винт ХХ (упор золотника), винт качества (воздух канала ХХ), жиклёры, игла.
 const idleScrewInput = document.getElementById("idleScrew");
 const airScrewInput = document.getElementById("airScrew");
@@ -68,10 +66,6 @@ const COMBUSTION_QUEUE_MERGE_RPM_FULL = 9200;
 const COMBUSTION_QUEUE_MERGE_EVENTS_BASE = 10;
 const COMBUSTION_QUEUE_MERGE_EVENTS_TOP = 44;
 const COMBUSTION_QUEUE_MERGE_EVENTS_HARD_CAP = 52;
-// Минимальный шаг кикстартера (базовая доля прокрутки за удар).
-const KICK_STARTER_MIN_STEP_POWER = 3.33;
-// Множитель силы ускорения от кикстартера (RPM и импульс давления).
-const KICK_STARTER_ACCELERATION_MULTIPLIER = 1.5;
 // Условное атмосферное давление модели.
 const ambientPressure = 1.0;
 const PARTICLE_SPECIES = {

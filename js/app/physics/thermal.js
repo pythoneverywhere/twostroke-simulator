@@ -102,7 +102,8 @@ const thermalSpec = {
   knockB: 3800,
   octane: 95,                 // YZ125: неэтилированный 95+ (геометрическое сжатие 10.7), RON
   octaneSensitivity: 10,      // RON − MON товарного бензина
-  preIgnitionK: 700,          // днище горячее этого — калильное зажигание до искры
+  preIgnitionK: 780,          // днище в среднем горячее этого (≈507 °C) — тлеющий нагар на кромке поджигает смесь
+  plugPreIgnitionK: 1100,     // тепловой конус / электрод свечи горячее ≈830 °C — калильное зажигание
   // Топливная плёнка (холодный пуск).
   filmDrainPerS: 1.0,         // стекание тяжёлых фракций плёнки в перепуск (сгорает плохо → потеря)
   // Трение: вязкость масла.
@@ -163,6 +164,9 @@ function readThermalInput(id, fallback, min, max) {
 function readThermalSettings() {
   const th = engineThermal;
   th.ambientK = 273.15 + readThermalInput("ambientTemp", 20, -40, 50);
+  // Высота над уровнем моря → атмосферное давление (стандартная атмосфера, тропосфера).
+  th.altitudeM = readThermalInput("altitude", 0, 0, 4500);
+  if (typeof P_AMB_SEA !== "undefined") P_AMB = P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588);
   th.airSpeed = getEffectiveCoolingAirSpeed();
   th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput("thermalAccel", 1, 1, 10);
   th.coldClearanceM = readThermalInput("pistonClearance", 0.045, 0.005, 0.2) * 1e-3;

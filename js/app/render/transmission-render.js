@@ -570,6 +570,7 @@ const HB = {
   leftGrip: [6, 72], rightGrip: [236, 294],
   clutchPivot: { x: 84, y: 37 }, brakePivot: { x: 216, y: 37 },
   killBtn: { x: 111, y: 64, r: 6.5 },   // красная кнопка глушения: между сцеплением и хомутом
+  startBtn: { x: 186, y: 64, r: 6.5 },  // жёлтая кнопка электростартера: справа, у тормоза (сдвигается с правой частью)
   leverLen: 76,
   leverOpen: 0.30, leverTravel: 0.36   // рад: отпущенный рычаг отведён от грипсы, ход до неё
 };
@@ -592,13 +593,14 @@ function toHandlebarLocal(x, y) {
   return { x: (x - o.x) / u, y: (y - o.y) / u };
 }
 
-/** Что на руле под указателем: "kill" | "clutch" | "brake" | "throttle" | null. */
+/** Что на руле под указателем: "kill" | "start" | "clutch" | "brake" | "throttle" | null. */
 function getHandlebarHit(x, y) {
   // На телефоне руль — отдельный слой внизу экрана (mobile-controls.js), на сцене его нет.
   if (isMobileDevice) return null;
   const p = toHandlebarLocal(x, y);
   const full = isFullDrivetrainActive();
   if (Math.hypot(p.x - HB.killBtn.x, p.y - HB.killBtn.y) <= HB.killBtn.r + 5) return "kill";
+  if (isElectricStarterEnabled() && Math.hypot(p.x - HB.startBtn.x, p.y - HB.startBtn.y) <= HB.startBtn.r + 5) return "start";
   if (p.y < 0 || p.y > HB.gripY + 16) return null;
   if (full && p.x >= -2 && p.x <= 98) return "clutch";
   if (full && p.x >= 200 && p.x <= HB.W + 4 && p.y < HB.gripY - HB.gripH * 0.5 - 1) return "brake";
@@ -829,6 +831,7 @@ function drawHandlebar(target) {
   ctx.strokeStyle = throttleHandle.isHolding || throttleHandle.isKeyHolding ? "#ffd27a" : "#c8d2de";
   ctx.lineWidth = 2;
   ctx.stroke();
+  if (isElectricStarterEnabled()) drawHandlebarStartButton(gy, dm - dr, cable);
   if (full) {
     // Тормозной цилиндр с бачком и окошком уровня.
     ctx.beginPath();
@@ -848,6 +851,63 @@ function drawHandlebar(target) {
   }
   ctx.restore();
   ctx.restore();
+}
+
+/**
+ * Пульт стартера на правой стороне руля: корпус-хомут, жёлтая кнопка без фиксации (нажата —
+ * утоплена и подсвечена), провод к реле. dmLocal — сдвиг середины руля в системе правой стороны.
+ */
+function drawHandlebarStartButton(gy, dmLocal, cable) {
+  const ctx = hbDraw.ctx;
+  const sb = HB.startBtn;
+  const pressed = isStarterButtonPressed();
+  ctx.strokeStyle = "rgba(14, 16, 20, 0.95)";
+  ctx.lineWidth = 3;
+  cable(sb.x - 4, sb.y + 6, sb.x - 16, gy + 34, 158 + dmLocal, gy + 42);
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(sb.x - 10, gy - 6, 20, sb.y - gy + 15, 4) : ctx.rect(sb.x - 10, gy - 6, 20, sb.y - gy + 15);
+  ctx.fillStyle = "#23272e";
+  ctx.fill();
+  ctx.strokeStyle = "#0b0d10";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const r = pressed ? sb.r * 0.86 : sb.r;
+  const g = ctx.createRadialGradient(sb.x - r * 0.35, sb.y - r * 0.4, r * 0.1, sb.x, sb.y, r);
+  g.addColorStop(0, pressed ? "#e0b21c" : "#fff3a0");
+  g.addColorStop(0.55, pressed ? "#b8860b" : "#f5c518");
+  g.addColorStop(1, pressed ? "#6e4f05" : "#a87b06");
+  ctx.beginPath();
+  ctx.arc(sb.x, sb.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = "#0b0d10";
+  ctx.stroke();
+  // Значок стартера: круг со стрелкой вращения.
+  ctx.save();
+  ctx.translate(sb.x, sb.y);
+  ctx.strokeStyle = "rgba(40, 28, 0, 0.85)";
+  ctx.fillStyle = "rgba(40, 28, 0, 0.85)";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.48, -Math.PI * 0.15, Math.PI * 1.45);
+  ctx.stroke();
+  const a = -Math.PI * 0.15;
+  const ax = Math.cos(a) * r * 0.48;
+  const ay = Math.sin(a) * r * 0.48;
+  ctx.beginPath();
+  ctx.moveTo(ax + 1.9, ay + 0.4);
+  ctx.lineTo(ax - 1.1, ay - 1.6);
+  ctx.lineTo(ax - 0.6, ay + 1.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  if (pressed) {
+    ctx.beginPath();
+    ctx.arc(sb.x, sb.y, sb.r + 3.5, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255, 210, 60, 0.6)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
 }
 
 // ───────────── кикстартер YZ125 (полная модель) ─────────────

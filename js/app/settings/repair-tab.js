@@ -4,7 +4,7 @@
  * Значок «!» на кнопке вкладки — есть сломанная или сильно изношенная деталь.
  */
 
-const repairTab = { built: false, cards: {}, timer: 0, noticeTimer: null, lastLogLen: -1 };
+const repairTab = { built: false, cards: {}, timer: 0, noticeTimer: null };
 
 function formatWearHours(h) {
   if (h < 1) return `${Math.round(h * 60)} мин`;
@@ -200,6 +200,7 @@ function updateRepairTab(force = false) {
     const lines = [
       `<span class="t-name">Наработка</span><span>${formatWearHours(W.hours)}</span>`,
       `<span class="t-name">Общее состояние</span><span style="color:${getWearColor(worst)}">${brokenN ? `сломано деталей: ${brokenN}` : worst > 0.7 ? "хорошее" : worst > 0.4 ? "требует внимания" : "пора в ремонт"}</span>`,
+      typeof formatCompressionRow === "function" ? formatCompressionRow() : "",
       `<span class="t-name">Двигатель</span><span class="${lock ? "thermal-danger" : stopped ? "" : "thermal-warn"}">${lock ? `заклинен: ${lock}` : stopped ? "заглушен — можно ремонтировать" : "работает — для ремонта заглушите"}</span>`
     ];
     sum.innerHTML = lines.join("");
@@ -210,20 +211,6 @@ function updateRepairTab(force = false) {
   if (wornBtn) wornBtn.disabled = !stopped;
   const accelLbl = document.getElementById("wearAccelValue");
   if (accelLbl) accelLbl.textContent = getWearAccelLabel();
-  if (W.log.length !== repairTab.lastLogLen || force) {
-    repairTab.lastLogLen = W.log.length;
-    const logEl = document.getElementById("repairLog");
-    if (logEl) {
-      logEl.innerHTML = "";
-      const items = W.log.slice(-10).reverse();
-      if (!items.length) logEl.textContent = "Поломок и ремонтов пока не было.";
-      for (const e of items) {
-        const row = document.createElement("div");
-        row.textContent = `${formatWearHours(e.h || 0)} — ${e.text}`;
-        logEl.appendChild(row);
-      }
-    }
-  }
 }
 
 function initRepairTab() {

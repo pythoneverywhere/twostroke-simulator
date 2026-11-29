@@ -20,7 +20,9 @@
  *   - жиклёр ХХ + винт качества (воздух в канал ХХ) — холостой ход и малые открытия;
  *   - винт ХХ — упор золотника (минимальное открытие, см. getIdleThrottleBase в main.js).
  * Базовые сечения откалиброваны так, что при настройках по умолчанию в установившемся
- * потоке смесь ≈ CARB_CALIBRATION_AFR на всех открытиях; изменения настроек смещают её.
+ * потоке смесь ≈ getCarbTargetAfr: 15 на холостом, к полному газу богаче (14.2 в диффузоре,
+ * ≈12.8 в цилиндре);
+ * изменения настроек смещают её.
  *
  * Камера опустошается расходом и пополняется через игольчатый клапан, который прикрывает
  * поплавок по мере подъёма уровня. Закрытый краник: мотор работает, пока в камере есть
@@ -43,8 +45,23 @@ const carbSpec = {
   pilotTrim: 1.0             // канал ХХ: на штатном холостом его поправка к расчётному составу (1 — без поправки)
 };
 
-// Состав, под который откалиброваны базовые сечения (настройки по умолчанию).
+// Состав на холостом и малых открытиях, под который откалиброван канал ХХ (настройки по
+// умолчанию); им же нормируется подача масла со смесью.
 const CARB_CALIBRATION_AFR = 15;
+// Гоночный 2Т на полном газу настраивают богаче стехиометрии: лишний бензин испаряется и
+// охлаждает днище, отодвигает детонацию; мощность богатой смеси максимальна около φ ≈ 1.1–1.15.
+// Это состав в диффузоре; в цилиндре он ещё на ~10% богаче (возврат выброшенной смеси
+// запирающей волной, плёнка), так что запертый заряд на полном газу ≈12.5–13.
+const CARB_WOT_AFR = 14.2;
+
+/**
+ * Расчётный состав в диффузоре (в установившемся потоке) при подъёме золотника throttle 0..1:
+ * 15 на холостом, ≈14.6 на половине подъёма, 14.2 на полном газу.
+ */
+function getCarbTargetAfr(throttle) {
+  const x = clamp01((clamp01(throttle) - 0.05) / 0.95);
+  return CARB_CALIBRATION_AFR - (CARB_CALIBRATION_AFR - CARB_WOT_AFR) * Math.pow(x, 0.7);
+}
 const CARB_DEFAULTS = {
   idleScrewTurns: 0.8,       // под диффузор 38 мм: ≈1700 об/мин на прогретом
   airScrewTurns: 1.5,
@@ -115,6 +132,7 @@ function getNeedleClipFactor(clip) {
  */
 function getCarbJetAreas(throttle, settings) {
   const afr = CARB_CALIBRATION_AFR;
+  const afrNow = getCarbTargetAfr(throttle);
   const c = (engineSpec.cd.throttle * Math.sqrt(RHO_AMB)) / (carbSpec.cdFuel * Math.sqrt(carbSpec.fuelDensity));
   const aIdle = getThrottleArea((CARB_DEFAULTS.idleScrewTurns * IDLE_SCREW_PERCENT_PER_TURN) / 100);
   const aFull = getThrottleArea(1);
@@ -125,12 +143,12 @@ function getCarbJetAreas(throttle, settings) {
   // богаче установочной (обратные выбросы через распылитель, плёнка у среза), поэтому
   // сечение меньше «стационарного».
   const pilotBase = (carbSpec.pilotTrim * c * aIdle) / afr;
-  const mainBase = (carbSpec.mainJetMargin * c * aFull) / afr;
+  const mainBase = (carbSpec.mainJetMargin * c * aFull) / CARB_WOT_AFR;
   // Профиль иглы: зазор, при котором в сумме с каналом ХХ получается расчётный состав.
   // На холостом игла сидит в распылителе (кормит только канал ХХ), к ~3 открытиям ХХ
   // состав выходит на расчётный.
   const idleBlend = clamp01((aTh / aIdle - 1) / 2);
-  const target = ((c * aTh) / afr) * (carbSpec.pilotTrim + (1 - carbSpec.pilotTrim) * idleBlend);
+  const target = ((c * aTh) / afrNow) * (carbSpec.pilotTrim + (1 - carbSpec.pilotTrim) * idleBlend);
   const needed = Math.max(1e-14, target - pilotBase);
   // Игла и главный жиклёр стоят последовательно: 1/A² = 1/A_гл² + 1/A_иглы².
   const inv = 1 / (needed * needed) - 1 / (mainBase * mainBase);
@@ -182,8 +200,8 @@ function toggleFuelTap() {
 
 function getCarbSlideLiftFraction() {
   const thr = Math.max(getThrottle(), getIdleThrottleBase());
-  // Площадь щели ~ квадрат открытия ручки (getThrottleArea); высота щели ≈ √площади.
-  return Math.max(0.04, Math.sqrt(getThrottleArea(thr) / getThrottleArea(1)));
+  // Ручка поднимает золотник линейно; сечение под ним — сегмент круга (getThrottleArea).
+  return Math.max(0.04, clamp01(thr));
 }
 
 function getCarbLayout() {

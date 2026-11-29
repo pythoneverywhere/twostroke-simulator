@@ -6,7 +6,7 @@
  *   правая часть руля: грипса — газ (держать), рычаг над ней — передний тормоз (полная модель);
  *   левая часть: рычаг сцепления (полная модель) — палец у грипсы выжимает полностью,
  *     ведя палец вверх (к концу рычага), сцепление плавно отпускается;
- *   красная кнопка — глушение (держать).
+ *   красная кнопка — глушение (держать), жёлтая (если включён электростартер) — стартер (держать).
  */
 const mobileControlsEl = document.getElementById("mobileControls");
 const handlebarCanvas = document.getElementById("handlebarCanvas");
@@ -22,7 +22,7 @@ const mobileBar = {
   cssW: 0,
   cssH: 0,
   dpr: 1,
-  pointers: new Map(), // pointerId → "throttle" | "clutch" | "brake" | "kill"
+  pointers: new Map(), // pointerId → "throttle" | "clutch" | "brake" | "kill" | "start"
   lastGear: "",
   lastFuel: null
 };
@@ -67,6 +67,8 @@ function getMobileBarHit(p) {
   const full = isFullDrivetrainActive();
   const kb = HB.killBtn;
   if (p.x > 98 && Math.hypot(p.x - kb.x, p.y - kb.y) <= kb.r + 11) return "kill";
+  const sb = HB.startBtn;
+  if (isElectricStarterEnabled() && p.y > HB.gripY - 4 && Math.hypot(p.x - (sb.x + mobileBar.dr), p.y - sb.y) <= sb.r + 11) return "start";
   if (p.x >= 186 + mobileBar.dr) {
     return full && p.y < HB.gripY - HB.gripH * 0.5 - 2 ? "brake" : "throttle";
   }
@@ -83,6 +85,7 @@ function syncMobileBarRoles() {
   const roles = new Set(mobileBar.pointers.values());
   throttleHandle.isHolding = roles.has("throttle");
   killSwitch.pointer = roles.has("kill");
+  electricStarter.buttonPointer = roles.has("start");
   drivetrain.leverPointer = roles.has("clutch");
   if (drivetrain.leverPointer) drivetrain.leverPointerMode = "scale";
   const brake = roles.has("brake");
@@ -102,6 +105,20 @@ function wakeEngineAudio() {
   if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
 }
 
+/**
+ * Долгое удержание пальца (газ, сцепление, кнопки) телефон принимает за выделение текста или
+ * вызов меню — и отвечает вибрацией и лупой. Гасим это на руле, кнопках и сцене: касания
+ * обрабатываются через pointer-события, нативные жесты тут не нужны.
+ */
+function suppressNativeTouchGestures(el) {
+  if (!el) return;
+  el.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  el.addEventListener("selectstart", (e) => e.preventDefault());
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+suppressNativeTouchGestures(mobileControlsEl);
+if (typeof canvas !== "undefined") suppressNativeTouchGestures(canvas);
+
 if (handlebarCanvas) {
   handlebarCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
   handlebarCanvas.addEventListener("pointerdown", (event) => {
@@ -117,7 +134,6 @@ if (handlebarCanvas) {
     }
     mobileBar.pointers.set(event.pointerId, role);
     if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
-    if (navigator.vibrate && role !== "throttle") navigator.vibrate(8);
     syncMobileBarRoles();
   });
   handlebarCanvas.addEventListener("pointermove", (event) => {
@@ -141,7 +157,6 @@ function bindMobileButton(id, onPress) {
   el.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     wakeEngineAudio();
-    if (navigator.vibrate) navigator.vibrate(10);
     onPress();
     el.classList.add("pressed");
   });

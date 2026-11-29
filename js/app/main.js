@@ -297,8 +297,11 @@ function getThrottleHandleSpeed() {
   return 0.35 + (slider / 100) * 8.75;
 }
 
-// Винт холостого хода — упор золотника: 1 оборот ≈ 2.8% открытия.
-const IDLE_SCREW_PERCENT_PER_TURN = 2.8;
+// Винт холостого хода — упор золотника: 1 оборот ≈ 0.5% подъёма (≈0.2 мм у диффузора 38 мм;
+// винт упирается в косой срез золотника, поэтому подъём меньше шага резьбы). Сечение под
+// плоским золотником — сегмент круга (getThrottleArea), на штатных 0.8 оборота ≈1.4 мм² щели
+// плюс подсос мимо золотника.
+const IDLE_SCREW_PERCENT_PER_TURN = 0.5;
 
 function getIdleScrewTurns() {
   const v = Number(idleScrewInput?.value);
@@ -332,16 +335,51 @@ function updateKickStarterDrag(x, y, nowMs) {
   const pressSpeed = deltaPress / dt;
   kickStarter.press = press;
   if (deltaPress > 0.002) {
-    // Kick energy is delivered continuously during the downward stroke.
+    // Нога толкает педаль: ход педали и её скорость передаются валу через храповик (kickDrive).
     const speedNorm = clamp01((pressSpeed - 1.3) / 6.8);
-    const stepPower = KICK_STARTER_MIN_STEP_POWER + speedNorm * 0.42;
-    const baseImpulse = 175 * KICK_STARTER_ACCELERATION_MULTIPLIER;
-    const kickRpmLimiter = clamp01((520 - engine.rpm) / 220);
-    engine.rpm += deltaPress * baseImpulse * stepPower * kickRpmLimiter;
+    addKickStroke(deltaPress * KICK_PEDAL_SWING_RAD, pressSpeed * KICK_PEDAL_SWING_RAD);
     kickStarter.flash = Math.max(kickStarter.flash, 0.16 + speedNorm * 0.65);
   }
   kickStarter.lastPress = press;
   kickStarter.lastMoveTime = nowMs;
+}
+
+/*
+ * Кикстартер как механизм: педаль через сектор и шестерни (≈1 : 10.6) и храповик крутит
+ * коленвал. Полный ход педали ≈1.6 рад (≈92°) — это ≈2.7 оборота вала. Нога давит до ~1000 Н
+ * на плече 0.25 м (≈21 Н·м на валу с КПД 0.9) и не быстрее ~9 рад/с: сильный удар крутит вал
+ * до 700–900 об/мин, а компрессия и трение тормозят — всё это в моменте на валу (gas-model.js).
+ * Храповик передаёт момент только вперёд: завёлся мотор и обогнал педаль — нога «проваливается».
+ */
+const KICK_PEDAL_SWING_RAD = 1.6;
+const KICK_GEAR_RATIO = 10.6;
+const KICK_LEG_TORQUE_MAX = 21;     // Н·м на коленвале
+const KICK_PEDAL_SPEED_MAX = 9;     // рад/с педали
+const KICK_LEG_GAIN = 2.0;          // Н·м на рад/с недогона: нога «держит» скорость педали
+const KICK_STROKE_MAX_S = 0.7;      // дольше нога педаль не давит
+const kickDrive = { budget: 0, omegaT: 0, tLeft: 0 };
+
+/** Добавить ход педали pedalRad (рад) при её скорости pedalSpeed (рад/с). */
+function addKickStroke(pedalRad, pedalSpeed) {
+  const full = KICK_PEDAL_SWING_RAD * KICK_GEAR_RATIO;
+  kickDrive.budget = Math.min(full, kickDrive.budget + Math.max(0, pedalRad) * KICK_GEAR_RATIO);
+  kickDrive.omegaT = Math.min(KICK_PEDAL_SPEED_MAX, Math.max(0, pedalSpeed)) * KICK_GEAR_RATIO;
+  kickDrive.tLeft = KICK_STROKE_MAX_S;
+}
+
+/** Момент ноги на коленвале за физический подшаг, Н·м (omega — рад/с вала). */
+function kickStarterTorque(dt, omega) {
+  if (!(kickDrive.budget > 0) || !(kickDrive.tLeft > 0)) {
+    kickDrive.budget = 0;
+    return 0;
+  }
+  kickDrive.tLeft -= dt;
+  const wT = kickDrive.omegaT;
+  const engaged = omega < wT;
+  // Педаль идёт вместе с валом, пока храповик зацеплен, иначе — со скоростью ноги.
+  kickDrive.budget -= (engaged ? Math.max(0, omega) : wT) * dt;
+  if (!engaged) return 0;
+  return Math.min(KICK_LEG_TORQUE_MAX, KICK_LEG_GAIN * (wT - omega));
 }
 
 function releaseKickStarterHold() {
@@ -1405,6 +1443,11 @@ function drawMixtureParticles() {
 
 
 function drawKickStarter() {
+  // Электростартер включён — кикстартера нет, на его месте мотор стартера.
+  if (typeof isElectricStarterEnabled === "function" && isElectricStarterEnabled()) {
+    drawElectricStarterMotor();
+    return;
+  }
   if (typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive()) {
     drawYzKickStarter();
     return;
@@ -1477,7 +1520,6 @@ function updateStats(angleDeg) {
     // Красная зона — выше предела выносливости шатуна (зависит от хода поршня).
     rpmBar.classList.toggle("hot", typeof engineThermal !== "undefined" && engineThermal.rodLoad > 0.9);
   }
-  if (engineInertiaValueLabel) engineInertiaValueLabel.textContent = `${Math.round(Number(engineInertiaInput?.value || 0))}`;
   const powerKw = Math.max(0, gasModel.avgPower) / 1000;
   setStatText("enginePower", `${powerKw.toFixed(1)} кВт (${(powerKw * 1.36).toFixed(1)} л.с.)`);
   const dims = getEngineDimensions();
@@ -1522,4 +1564,5 @@ function updateStats(angleDeg) {
     ].join("\n"));
   }
   updateThermalReadout();
+  if (typeof updateElectricStarterReadout === "function") updateElectricStarterReadout();
 }

@@ -354,6 +354,24 @@ function setEditorPipeProfile(pts) {
   return true;
 }
 
+/**
+ * Поставить профиль, если резонатор остаётся в пределах поля; иначе вернуть прежний.
+ * (Нарушение, которое было до начала перетаскивания, не блокируем.)
+ */
+function trySetEditorPipeProfile(pts) {
+  const prev = cloneExhaustPipeProfile(geoEditor.pipe);
+  const baseline = geoEditor.dragId ? geoEditor.dragBaselineProblem : getSceneFieldProblem();
+  if (!setEditorPipeProfile(pts)) return false;
+  const problem = getSceneFieldProblem();
+  if (problem && problem !== baseline) {
+    setEditorPipeProfile(prev);
+    geoEditor.lastError = problem;
+    return false;
+  }
+  geoEditor.lastError = problem;
+  return true;
+}
+
 function addPipeProfilePoint() {
   if (!geoEditor.active) return;
   const pts = cloneExhaustPipeProfile(geoEditor.pipe);
@@ -440,7 +458,7 @@ function onPipeProfileTableChange(event) {
     const hi = i < pts.length - 1 ? pts[i + 1].s - L.segMin : L.lenMax;
     pts[i].s = Math.min(hi, Math.max(lo, v));
   }
-  setEditorPipeProfile(pts);
+  trySetEditorPipeProfile(pts);
   renderPipeProfileTable(true);
   updateGeometryInfo();
 }
@@ -495,6 +513,147 @@ function getGeometryProblem() {
   const dEntry = Math.hypot(entry.x - g.crankcaseCx, entry.y - g.crankcaseCy);
   // По умолчанию вход стоит в стенке картера (≈ R + 13 px от центра); дальше — канал оторван.
   if (dEntry > g.crankcaseRx + 40) return "вход перепускного канала слишком далеко от картера";
+  const purge = getPurgeChannelProblem(b);
+  if (purge) return purge;
+  return getSceneFieldProblem();
+}
+
+/** Пересекаются ли отрезки ab и cd (строго, без касания концами). */
+function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/**
+ * Перепускной канал: от картера вверх к изгибу и дальше к окну, без разворотов и петель.
+ * Иначе стенки канала (контур со смещением на полуширину) перехлёстываются и канал
+ * «заворачивается сам в себя».
+ */
+function getPurgeChannelProblem(b) {
+  const g = engineGeom;
+  const pp = g.purgePath;
+  if (!pp || pp.length < 5) return "";
+  const hw = Math.max(4, g.purgeHalfWidth ?? 16);
+  const E = pp[0];
+  const B = pp[2];
+  const H = pp[pp.length - 1];
+  const l1 = Math.hypot(B.x - E.x, B.y - E.y);
+  const l2 = Math.hypot(H.x - B.x, H.y - B.y);
+  if (l1 < 2.5 * hw) return "перепускной канал: участок от картера до изгиба слишком короткий";
+  if (l2 < 2.25 * hw) return "перепускной канал: участок от изгиба до окна слишком короткий";
+  if (B.y > E.y - 20) return "перепускной канал должен подниматься от картера к изгибу";
+  if (H.y > B.y - 10) return "перепускной канал должен подниматься от изгиба к окну";
+  const cosTurn = ((B.x - E.x) * (H.x - B.x) + (B.y - E.y) * (H.y - B.y)) / (l1 * l2);
+  if (cosTurn < Math.cos((95 * Math.PI) / 180)) return "перепускной канал загнут слишком круто";
+  if (H.x < b.boreX - 80) return "выход перепускного канала слишком далеко от окна";
+  // Канал не заходит в картер (кроме входа) и в зеркало цилиндра.
+  const gasR = g.crankcaseRx + 6;
+  for (let i = 1; i < pp.length; i += 1) {
+    const d = Math.hypot(pp[i].x - g.crankcaseCx, pp[i].y - g.crankcaseCy);
+    if (d < gasR + (i >= 2 ? hw : 0)) return "перепускной канал заходит в картер";
+  }
+  const tube = getTubeOutline(pp, hw);
+  if (!tube) return "";
+  const cylBottom = b.boreY + b.boreH;
+  for (const side of [tube.left, tube.right]) {
+    for (let i = 0; i < side.length; i += 2) {
+      if (side[i + 1] <= cylBottom && side[i] > b.boreX + 2) return "перепускной канал заходит в цилиндр";
+    }
+  }
+  // Контур канала вместе с окном — простой многоугольник (стенки не перехлёстываются).
+  const tr = getTransferWindowBounds();
+  const poly = [];
+  for (let i = 0; i < tube.right.length; i += 2) poly.push(tube.right[i], tube.right[i + 1]);
+  poly.push(b.boreX, tr.top, b.boreX, tr.bottom);
+  for (let i = tube.left.length - 2; i >= 0; i -= 2) poly.push(tube.left[i], tube.left[i + 1]);
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i += 1) {
+    const i2 = (i + 1) % n;
+    for (let j = i + 2; j < n; j += 1) {
+      const j2 = (j + 1) % n;
+      if (j2 === i) continue;
+      if (segmentsCross(poly[2 * i], poly[2 * i + 1], poly[2 * i2], poly[2 * i2 + 1],
+        poly[2 * j], poly[2 * j + 1], poly[2 * j2], poly[2 * j2 + 1])) return "стенки перепускного канала перехлёстываются";
+    }
+  }
+  return "";
+}
+
+/**
+ * Точки сцены, которые двигает редактор (цилиндр с головкой и рёбрами, картер, перепуск,
+ * впуск, резонатор), в координатах разреза. pipe — точки трубы помечены отдельно.
+ */
+function collectEditableScenePoints() {
+  const g = engineGeom;
+  const engine = [];
+  const pipe = [];
+  const gx = g.cylinderX;
+  const gy = g.cylinderY;
+  engine.push({ x: gx - 40, y: gy - 50 }, { x: gx + g.cylinderW + 40, y: gy - 50 },
+    { x: gx - 40, y: gy + g.cylinderH }, { x: gx + g.cylinderW + 40, y: gy + g.cylinderH });
+  const rCase = g.crankcaseRx + 30;
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i / 24) * Math.PI * 2;
+    engine.push({ x: g.crankcaseCx + Math.cos(a) * rCase, y: g.crankcaseCy + Math.sin(a) * rCase });
+  }
+  const hw = (g.purgeHalfWidth ?? 16) + 8;
+  for (const pt of g.purgePath || []) engine.push({ x: pt.x - hw, y: pt.y - hw }, { x: pt.x + hw, y: pt.y + hw });
+  if (Number.isFinite(g.intakeTop)) engine.push({ x: g.intakeRight, y: g.intakeTop - 10 }, { x: g.intakeRight, y: g.intakeBottom + 10 });
+  if (typeof buildExhaustPipeRoute === "function") {
+    const R = buildExhaustPipeRoute();
+    const k = getExhaustPxPerMm();
+    for (let i = 0; i < R.n; i += 2) {
+      const r = (0.5 * getExhaustPipeDiameterAt(R.s[i], "expansion") + EXHAUST_PIPE_WALL_MM + 2) * k;
+      pipe.push({ x: R.x[i] - R.ty[i] * r, y: R.y[i] + R.tx[i] * r }, { x: R.x[i] + R.ty[i] * r, y: R.y[i] - R.tx[i] * r });
+    }
+    const j = R.n - 1;
+    if (j >= 0) pipe.push({ x: R.x[j], y: R.y[j] });
+  }
+  return { engine, pipe };
+}
+
+/**
+ * Всё редактируемое должно оставаться в пределах поля (холста), по которому листают и зумят
+ * сцену: и на разрезе в редакторе, и с наклоном цилиндра в полной модели.
+ */
+function getSceneFieldProblem() {
+  if (typeof canvas === "undefined" || !canvas) return "";
+  const W = canvas.width;
+  const H = canvas.height;
+  const m = 8;
+  const { engine, pipe } = collectEditableScenePoints();
+  const tilts = [0];
+  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  if (tilt) tilts.push(tilt);
+  const cx = engineGeom.crankcaseCx;
+  const cy = engineGeom.crankcaseCy;
+  const side = (pts, t) => {
+    const c = Math.cos(t);
+    const sn = Math.sin(t);
+    for (const p of pts) {
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      const x = cx + dx * c - dy * sn;
+      const y = cy + dx * sn + dy * c;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (y < m) return "за верхний край поля";
+      if (y > H - m) return "за нижний край поля";
+      if (x < m) return "за левый край поля";
+      if (x > W - m) return "за правый край поля";
+    }
+    return "";
+  };
+  for (const t of tilts) {
+    const e = side(engine, t);
+    if (e) return `двигатель выходит ${e}`;
+  }
+  for (const t of tilts) {
+    const e = side(pipe, t);
+    if (e) return `резонатор выходит ${e}`;
+  }
   return "";
 }
 
@@ -693,7 +852,7 @@ function handleGeometryEditorPointerDown(event, pos) {
   geoEditor.dragStartPos = { x: pos.x, y: pos.y };
   geoEditor.dragStartPipe = cloneExhaustPipeProfile(geoEditor.pipe);
   geoEditor.dragPipeFrame = h.pipe ? h.pos() : null;
-  geoEditor.dragBaselineProblem = getGeometryProblem();
+  geoEditor.dragBaselineProblem = h.pipe ? getSceneFieldProblem() : getGeometryProblem();
   if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
   return true;
 }
@@ -705,7 +864,7 @@ function handleGeometryEditorPointerMove(event, pos) {
     if (h.pipe) {
       const pts = applyPipeHandleDrag(h.index, geoEditor.dragStartPipe,
         pos.x - geoEditor.dragStartPos.x, pos.y - geoEditor.dragStartPos.y, geoEditor.dragPipeFrame);
-      setEditorPipeProfile(pts);
+      trySetEditorPipeProfile(pts);
       renderPipeProfileTable();
       updateGeometryInfo();
       return true;

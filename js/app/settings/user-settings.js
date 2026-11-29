@@ -96,13 +96,17 @@ function updateCarbSettingLabels() {
   setStatText("mainJetValue", `#${s.mainJet} (Ø${(s.mainJet / 100).toFixed(2)} мм)`);
   const clipHint = s.needleClip < 3 ? "беднее" : s.needleClip > 3 ? "богаче" : "среднее";
   setStatText("needleClipValue", `${s.needleClip} (${clipHint})`);
-  if (engineInertiaValueLabel) engineInertiaValueLabel.textContent = `${Math.round(Number(engineInertiaInput?.value || 0))}`;
   updateThermalSettingLabels();
 }
 
 function updateThermalSettingLabels() {
   const num = (id) => Number(document.getElementById(id)?.value);
   setStatText("ambientTempValue", `${num("ambientTemp")} °C`);
+  {
+    const h = num("altitude") || 0;
+    const kPa = (101.325 * Math.pow(1 - 2.25577e-5 * h, 5.25588)).toFixed(1);
+    setStatText("altitudeValue", `${h} м (${kPa} кПа)`);
+  }
   setStatText("pistonClearanceValue", `${num("pistonClearance").toFixed(3)} мм`);
   setStatText("ringEndGapValue", `${num("ringEndGap").toFixed(2)} мм`);
   setStatText("thermalAccelValue", `×${num("thermalAccel")}`);
@@ -154,11 +158,6 @@ function initUserSettings() {
   bind("bikeStopBtn", () => resetDrivetrainMotion());
   bind("thermalWarmBtn", () => warmUpEngineThermal());
   bind("thermalCoolBtn", () => coolDownEngineThermal());
-  bind("thermalRebuildBtn", () => {
-    if (typeof repairAllEngineWear === "function") {
-      if (!repairAllEngineWear() && typeof showRepairNotice === "function") showRepairNotice("Сначала заглушите двигатель — на ходу мотор не разобрать.");
-    } else rebuildEngineThermal();
-  });
   updateCarbSettingLabels();
 }
 

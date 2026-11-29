@@ -47,6 +47,12 @@ canvas.addEventListener("pointerdown", (event) => {
     killSwitch.pointer = true;
     return;
   }
+  if (barHit === "start") {
+    activePointerId = event.pointerId;
+    if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+    electricStarter.buttonPointer = true;
+    return;
+  }
   if (barHit === "clutch") {
     activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
@@ -68,7 +74,7 @@ canvas.addEventListener("pointerdown", (event) => {
     throttleHandle.isHolding = true;
     return;
   }
-  if (isKickStarterHandleHit(pos.x, pos.y)) {
+  if (!isElectricStarterEnabled() && isKickStarterHandleHit(pos.x, pos.y)) {
     activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     const now = performance.now();
@@ -131,6 +137,7 @@ function releasePointerInteraction() {
   if (kickStarter.isHolding) releaseKickStarterHold();
   drivetrain.leverPointer = false;
   killSwitch.pointer = false;
+  electricStarter.buttonPointer = false;
   if (drivetrain.brakePointer) {
     drivetrain.brakePointer = false;
     drivetrain.brakeHold = false;
@@ -197,19 +204,17 @@ window.addEventListener("keydown", (event) => {
 
 /** Один удар по кику «ногой» (клавиша K, кнопка «Кик» на телефоне): толчок вала, частота ударов — сила. */
 function performQuickKick() {
+  // С электростартером кикстартера нет.
+  if (isElectricStarterEnabled()) return;
   initEngineAudio();
   if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
   const nowMs = performance.now();
   const dt = keyboardKick.lastHitMs > 0 ? Math.max(0.03, (nowMs - keyboardKick.lastHitMs) / 1000) : 0.3;
   keyboardKick.lastHitMs = nowMs;
   const cadence = clamp01((0.26 - dt) / 0.2);
-  const stepPower = KICK_STARTER_MIN_STEP_POWER + cadence * 0.62;
-  // Кикстартер (нога через передачу ≈ 1:3) раскручивает вал до 500–750 об/мин, не больше.
-  const KICK_KEY_MAX_RPM = 750;
-  const kickRpmLimiter = clamp01((KICK_KEY_MAX_RPM - engine.rpm) / 380);
-  if (kickRpmLimiter > 0) {
-    engine.rpm = Math.min(KICK_KEY_MAX_RPM, engine.rpm + 92 * KICK_STARTER_ACCELERATION_MULTIPLIER * stepPower * kickRpmLimiter);
-  }
+  // Полный ход педали; частые удары — злее нога (педаль быстрее): 5.5…8 рад/с, т.е. вал
+  // до ≈550–800 об/мин, если компрессия не затормозит (момент — в gas-model.js).
+  addKickStroke(KICK_PEDAL_SWING_RAD, 5.5 + 2.5 * cadence);
   kickStarter.unfoldHoldT = 1.4;
   kickStarter.unfold = Math.max(kickStarter.unfold || 0, 0.75); // нога откидывает педаль
   kickStarter.press = Math.max(kickStarter.press, 0.26 + cadence * 0.44);
@@ -226,6 +231,14 @@ window.addEventListener("keydown", (event) => {
   }
   if (event.code === "KeyF") {
     toggleFuelTap();
+    return;
+  }
+  if (event.code === "KeyI") {
+    // Кнопка электростартера (держать). Без включённого стартера клавиша ничего не делает.
+    if (!isElectricStarterEnabled()) return;
+    electricStarter.buttonKey = true;
+    initEngineAudio();
+    if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
     return;
   }
   if (event.code === "KeyP") {
@@ -255,6 +268,10 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keyup", (event) => {
+  if (event.code === "KeyI") {
+    electricStarter.buttonKey = false;
+    return;
+  }
   if (event.code === "KeyP") {
     killSwitch.key = false;
     return;
@@ -277,6 +294,7 @@ window.addEventListener("blur", () => {
   drivetrain.leverKeyHold = false;
   drivetrain.brakeHold = false;
   killSwitch.key = false;
+  electricStarter.buttonKey = false;
   releasePointerInteraction();
   mobileGesturePointers.clear();
   desktopPan.active = false;
