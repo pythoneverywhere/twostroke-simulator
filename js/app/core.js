@@ -210,7 +210,8 @@ const throttleHandle = {
   fullAngle: -1.56,
   position: 0,
   isHolding: false,
-  isKeyHolding: false
+  isKeyHolding: false,
+  pointerTarget: null   // телефон: доля открытия по положению пальца (null — удержание = полный газ)
 };
 
 const throttleBaseGeom = {

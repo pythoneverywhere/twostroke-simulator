@@ -3,7 +3,8 @@
  * сценой при листании и зуме), над ним — кнопки «Кик», передачи и краник.
  *
  * Мультитач: каждый палец держит своё — газ правым большим пальцем, сцепление/кик левым.
- *   правая часть руля: грипса — газ (держать), рычаг над ней — передний тормоз (полная модель);
+ *   правая часть руля: грипса — газ: чем ниже палец, тем сильнее открыт (как прокрутка грипсы
+ *     на себя), можно вести палец и газовать плавно; рычаг над ней — передний тормоз (полная модель);
  *   левая часть: рычаг сцепления (полная модель) — палец у грипсы выжимает полностью,
  *     ведя палец вверх (к концу рычага), сцепление плавно отпускается;
  *   красная кнопка — глушение (держать), жёлтая (если включён электростартер) — стартер (держать).
@@ -23,6 +24,7 @@ const mobileBar = {
   cssH: 0,
   dpr: 1,
   pointers: new Map(), // pointerId → "throttle" | "clutch" | "brake" | "kill" | "start"
+  throttleByPointer: new Map(), // pointerId → доля открытия газа
   lastGear: "",
   lastFuel: null
 };
@@ -81,9 +83,31 @@ function getMobileClutchTarget(p) {
   return clamp01((p.y - 18) / (HB.gripY - 6 - 18));
 }
 
+/** Газ пальцем: верх грипсы — холостой, вниз к краю руля — полный газ. */
+const MC_THROTTLE_Y0 = HB.gripY - HB.gripH * 0.5;
+const MC_THROTTLE_Y1 = MC_Y1 - 10;
+function getMobileThrottleTarget(p) {
+  return clamp01((p.y - MC_THROTTLE_Y0) / (MC_THROTTLE_Y1 - MC_THROTTLE_Y0));
+}
+
+/** Несколько пальцев на газе — берём самый глубокий. */
+function updateMobileThrottleTarget() {
+  let t = null;
+  for (const [id, role] of mobileBar.pointers) {
+    if (role !== "throttle") continue;
+    const v = mobileBar.throttleByPointer.get(id) ?? 0;
+    t = t === null ? v : Math.max(t, v);
+  }
+  throttleHandle.pointerTarget = t;
+}
+
 function syncMobileBarRoles() {
   const roles = new Set(mobileBar.pointers.values());
   throttleHandle.isHolding = roles.has("throttle");
+  for (const id of mobileBar.throttleByPointer.keys()) {
+    if (mobileBar.pointers.get(id) !== "throttle") mobileBar.throttleByPointer.delete(id);
+  }
+  updateMobileThrottleTarget();
   killSwitch.pointer = roles.has("kill");
   electricStarter.buttonPointer = roles.has("start");
   drivetrain.leverPointer = roles.has("clutch");
@@ -134,13 +158,19 @@ if (handlebarCanvas) {
     }
     mobileBar.pointers.set(event.pointerId, role);
     if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "throttle") mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
     syncMobileBarRoles();
   });
   handlebarCanvas.addEventListener("pointermove", (event) => {
     const role = mobileBar.pointers.get(event.pointerId);
     if (!role) return;
     event.preventDefault();
-    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(toMobileBarLocal(event));
+    const p = toMobileBarLocal(event);
+    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "throttle") {
+      mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
+      updateMobileThrottleTarget();
+    }
   });
   const up = (event) => {
     if (!mobileBar.pointers.delete(event.pointerId)) return;
@@ -185,6 +215,15 @@ bindMobileButton("mcFuel", () => toggleFuelTap());
     document.addEventListener("pointerdown", (event) => {
       if (!widget.contains(event.target)) widget.classList.remove("open");
     }, true);
+  }
+}
+
+// Окошко оборотов на телефоне — касание раскрывает подробности (мощность, смесь, температура…).
+{
+  const hud = document.getElementById("hud");
+  if (hud && isMobileDevice) {
+    hud.addEventListener("click", () => hud.classList.toggle("open"));
+    hud.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 }
 
@@ -237,7 +276,22 @@ function drawMobileHandlebar() {
   g.textBaseline = "alphabetic";
   g.fillStyle = "rgba(200, 215, 235, 0.55)";
   g.textAlign = "right";
-  g.fillText("ГАЗ ▸", HB.W + dr - 8, MC_Y1 - 6);
+  g.fillText("ГАЗ ▾", HB.W + dr - 8, MC_Y1 - 6);
+  // Шкала газа у правого края: заполнение — открытие, засечка — куда указывает палец.
+  {
+    const x = HB.W + dr - 1.8;
+    const y0 = MC_THROTTLE_Y0;
+    const y1 = MC_THROTTLE_Y1;
+    g.fillStyle = "rgba(200, 215, 235, 0.18)";
+    g.fillRect(x - 1.2, y0, 2.4, y1 - y0);
+    g.fillStyle = "rgba(255, 210, 122, 0.85)";
+    g.fillRect(x - 1.2, y0, 2.4, (y1 - y0) * clamp01(throttleHandle.position));
+    const pt = throttleHandle.pointerTarget;
+    if (throttleHandle.isHolding && Number.isFinite(pt)) {
+      g.fillStyle = "#ffd27a";
+      g.fillRect(x - 3, y0 + (y1 - y0) * pt - 0.6, 6, 1.2);
+    }
+  }
   if (full) {
     g.textAlign = "left";
     g.fillText("◂ СЦЕПЛЕНИЕ", 8, MC_Y1 - 6);

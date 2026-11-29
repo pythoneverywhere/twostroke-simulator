@@ -407,7 +407,13 @@ function isKickPedalFolded() {
 
 function updateThrottleHandle(dt) {
   const speed = getThrottleHandleSpeed();
-  const target = (throttleHandle.isHolding || throttleHandle.isKeyHolding) ? 1 : getIdleThrottleBase();
+  const idle = getIdleThrottleBase();
+  let target = idle;
+  if (throttleHandle.isKeyHolding) target = 1;
+  else if (throttleHandle.isHolding) {
+    const p = throttleHandle.pointerTarget;
+    target = Number.isFinite(p) ? Math.max(idle, p) : 1;
+  }
   const dir = target > throttleHandle.position ? 1 : -1;
   const delta = speed * dt * dir;
   if (dir > 0) throttleHandle.position = Math.min(target, throttleHandle.position + delta);

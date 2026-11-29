@@ -843,6 +843,40 @@ body.mobile-device .hud-rows {
   display: none;
 }
 
+/* Телефон: касание окошка оборотов раскрывает те же данные, что на ПК; повторное — сворачивает. */
+body.mobile-device .hud {
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.mobile-device .hud-rpm::after {
+  content: "▾";
+  margin-left: auto;
+  padding-left: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+body.mobile-device .hud.open {
+  z-index: 80;
+  max-width: min(72vw, 280px);
+}
+
+body.mobile-device .hud.open .hud-rpm::after {
+  content: "▴";
+}
+
+body.mobile-device .hud.open .hud-bar {
+  margin: 6px 0 7px;
+}
+
+body.mobile-device .hud.open .hud-rows {
+  display: grid;
+  font-size: 11.5px;
+}
+
 body.mobile-device .menu-btn {
   top: calc(10px + env(safe-area-inset-top, 0px));
 }
