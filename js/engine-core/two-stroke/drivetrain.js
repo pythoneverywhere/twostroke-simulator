@@ -8,7 +8,6 @@ import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../layout/yz
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "drivetrainSpec", { get: () => drivetrainSpec, configurable: true, enumerable: true });
 Object.defineProperty(REG, "drivetrain", { get: () => drivetrain, configurable: true, enumerable: true });
-REG.isSimplifiedEngineModel = isSimplifiedEngineModel;
 REG.isFullDrivetrainActive = isFullDrivetrainActive;
 REG.getTotalDriveRatio = getTotalDriveRatio;
 REG.getGearLabel = getGearLabel;
@@ -25,7 +24,6 @@ REG.describeDrivetrain = describeDrivetrain;
  * мокрого многодискового сцепления, шестиступенчатая коробка постоянного зацепления,
  * цепь 13/48 на заднее колесо, мотоцикл с гонщиком.
  *
- * Работает только в полной модели двигателя (галочка «Упрощённая модель двигателя» снята).
  * Шаг вызывается из gasModelPhysicsStep на каждом физическом подшаге (10–25 мкс) вместо
  * свободного разгона коленвала.
  *
@@ -114,13 +112,12 @@ const drivetrain = {
   frame: null
 };
 
-/** Упрощённой модели у 2Т больше нет: мотор всегда полный YZ125 (у 4Т — своя подмена в fs-mode.js). */
-function isSimplifiedEngineModel() {
-  return false;
-}
-
+/**
+ * Полная трансмиссия (сцепление, КПП, мотоцикл). У 2Т — всегда: упрощённой модели мотора больше
+ * нет. 4Т (пока без КПП) подменяет функцию в реестре (fs-mode.js, уйдёт в Э8), поэтому вызывать — через REG.
+ */
 function isFullDrivetrainActive() {
-  return !REG.isSimplifiedEngineModel();
+  return true;
 }
 
 function readDrivetrainNumber(v, fallback, min, max) {
@@ -162,7 +159,6 @@ function getGearLabel(g = drivetrain.gear) {
 const GEAR_SEQUENCE = [0, 1, 2, 3, 4, 5, 6];
 
 function requestGearShift(dir) {
-  if (!REG.isFullDrivetrainActive()) return;
   const cur = drivetrain.shiftTimer > 0 ? drivetrain.targetGear : drivetrain.gear;
   const idx = GEAR_SEQUENCE.indexOf(cur);
   const next = GEAR_SEQUENCE[Math.max(0, Math.min(GEAR_SEQUENCE.length - 1, idx + dir))];
@@ -377,9 +373,8 @@ function endDrivetrainFrame(dt) {
   if (typeof addThermalHeat === "function" && f.slipEnergy > 0) addThermalHeat("crank", 0.15 * f.slipEnergy);
 }
 
-/** Обдув рёбер, м/с: в полной модели — скорость мотоцикла, в упрощённой (мотор на стенде) — нет. */
+/** Обдув рёбер, м/с: скорость мотоцикла. */
 function getEffectiveCoolingAirSpeed() {
-  if (!REG.isFullDrivetrainActive()) return 0;
   return Math.max(0, drivetrain.v);
 }
 
@@ -401,4 +396,4 @@ globalThis.TwostrokeModules.drivetrain = drivetrain;
 Object.defineProperty(REG, "drivetrainSpec", { value: drivetrainSpec, writable: false, configurable: true, enumerable: true });
 Object.defineProperty(REG, "drivetrain", { value: drivetrain, writable: false, configurable: true, enumerable: true });
 
-export { GEAR_SEQUENCE, beginDrivetrainFrame, describeDrivetrain, drivetrain, drivetrainCrankStep, drivetrainSpec, endDrivetrainFrame, getClutchEngagement, getClutchFrictionFactor, getClutchLeverSpeed, getCurrentGearRatio, getEffectiveCoolingAirSpeed, getGearLabel, getRiderMassKg, getTotalDriveRatio, isFullDrivetrainActive, isSimplifiedEngineModel, readDrivetrainNumber, requestGearShift, resetDrivetrainMotion, updateClutchLever };
+export { GEAR_SEQUENCE, beginDrivetrainFrame, describeDrivetrain, drivetrain, drivetrainCrankStep, drivetrainSpec, endDrivetrainFrame, getClutchEngagement, getClutchFrictionFactor, getClutchLeverSpeed, getCurrentGearRatio, getEffectiveCoolingAirSpeed, getGearLabel, getRiderMassKg, getTotalDriveRatio, isFullDrivetrainActive, readDrivetrainNumber, requestGearShift, resetDrivetrainMotion, updateClutchLever };

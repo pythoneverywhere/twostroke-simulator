@@ -211,7 +211,7 @@ function applyConfigGeometry(geomSection, pipeSection) {
 function applyConfig(cfg) {
   const s = cfg.sections || {};
   const notes = [];
-  // Сначала настройки мотора (в т.ч. «Упрощённая модель»), затем геометрия — она перезапускает физику.
+  // Сначала настройки мотора (в т.ч. «Упрощённая физика»), затем геометрия — она перезапускает физику.
   try {
     applyEngineSettings(applyConfigToSettings(getEngineSettings(), s));
   } catch (err) {

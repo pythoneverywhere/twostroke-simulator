@@ -118,7 +118,6 @@ function getStarterMotorR() {
 
 /** Блокировка стартера: на передаче — только с выжатым сцеплением. */
 function isStarterInterlocked() {
-  if (typeof REG.isFullDrivetrainActive !== "function" || !REG.isFullDrivetrainActive()) return false;
   const d = REG.drivetrain;
   const inGear = d.gear !== 0 || d.shiftTimer > 0;
   return inGear && d.lever < 0.75;

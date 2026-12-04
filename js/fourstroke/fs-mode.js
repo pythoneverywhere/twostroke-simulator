@@ -533,6 +533,8 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
   const W = REG; // реестр подменяемых функций 2Т (js/engine-core/registry.ts)
   W.isElectricStarterEnabled = electricStart;
   W.isFullDrivetrainActive = () => false;          // у 4Т пока только упрощённая модель: без КПП, сцепления и тормоза
+  // (по нему же общий обработчик настроек 2Т — updateThermalSettingLabels — держит класс simplified-engine:
+  //  иначе при любом изменении ползунка в HUD на кадр выскакивают передача и скорость)
   W.getIdleThrottleBase = () => 0;                 // холостые держит винт байпаса, не упор заслонки
   W.engineLocalFromWorld = (x, y) => ({ x, y });   // 4Т рисуется без наклона 2Т
   // Кикстартер — механика 2Т (перетаскивание рычага, удар по K, храповик kickDrive), геометрия — рычаг 4Т.
@@ -572,9 +574,6 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
     const tt = $("fsTapToggle");
     if (tt.checked !== st.carb.tapOpen) tt.checked = st.carb.tapOpen;
   };
-  // Модель 2Т «упрощённая» для 4Т всегда: иначе общий обработчик настроек 2Т (updateThermalSettingLabels)
-  // при любом изменении ползунка снимает класс simplified-engine — в HUD на кадр выскакивают передача и скорость.
-  W.isSimplifiedEngineModel = () => true;
   W.updateRepairTab = () => {
     // подпись ползунка «Ускорение износа» обновляла функция 2Т, которую мы подменили
     const acc = Math.pow(10, clamp(num("wearAccel"), 0, 30) / 10);

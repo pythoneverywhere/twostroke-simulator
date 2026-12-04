@@ -591,8 +591,8 @@ function stepEngineWear(dt) {
       breakWearPart("plug", "треснул изолятор от детонации", { shard: true });
     }
   }
-  // Сцепление: энергия пробуксовки (только полная модель).
-  if (typeof REG.drivetrain !== "undefined" && REG.isFullDrivetrainActive()) {
+  // Сцепление: энергия пробуксовки.
+  if (typeof REG.drivetrain !== "undefined") {
     const slipJ = Math.max(0, REG.drivetrain.slipPower || 0) * dt;
     const hot = 1 + Math.max(0, (REG.drivetrain.clutchT || 293) - 430) / 40;
     inc("clutch", "wear", (slipJ / 45e6) * hot * W.accel);

@@ -52,7 +52,7 @@ function saveUserSettingsFromInputs() {
 // Поля карбюратора 2Т (кнопка «По умолчанию» в разделе карбюратора).
 const CARB_INPUT_IDS = ["idleScrew", "airScrew", "pilotJet", "mainJet", "mainAirJet", "needleClip", "needleD", "needleTaper", "cutaway", "floatHeight", "powerJet"];
 
-/** На телефоне по умолчанию — упрощённые физика и модель двигателя (слабее процессор, меньше экран). */
+/** На телефоне по умолчанию — упрощённая физика (крупнее шаг расчёта: слабее процессор). */
 const MOBILE_DEFAULT_CHECKED = ["simplifiedPhysics"];
 
 function applyMobileDefaults() {
@@ -117,7 +117,8 @@ function updateThermalSettingLabels() {
   setStatText("thermalAccelValue", `×${num("thermalAccel")}`);
   setStatText("clutchSpeedValue", `${num("clutchSpeed")}`);
   setStatText("riderMassValue", `${num("riderMass")} кг`);
-  document.body.classList.toggle("simplified-engine", REG.isSimplifiedEngineModel());
+  // Без КПП (4Т, подмена в fs-mode.js) — спрятать передачу/скорость в HUD.
+  document.body.classList.toggle("simplified-engine", !REG.isFullDrivetrainActive());
   const limOn = Boolean(document.getElementById("revLimiterOn")?.checked);
   setStatText("revLimiterRpmValue", `${num("revLimiterRpm")} об/мин${limOn ? "" : " (выключен)"}`);
 }

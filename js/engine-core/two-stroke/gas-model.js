@@ -463,14 +463,9 @@ function getRevLimiterRpm() {
   return Number.isFinite(v) ? v : engineSpec.revLimiterDefaultRpm;
 }
 
-/**
- * Инерция на оси коленвала для шага газовой модели. В полной модели корзину сцепления
- * добавляет drivetrain.js; в упрощённой (мотор без трансмиссии) — добавляем её здесь.
- */
+/** Инерция на оси коленвала для шага газовой модели (корзину сцепления добавляет drivetrain.js). */
 function getEngineInertiaKgM2() {
-  const full = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
-  const basket = !full && typeof REG.drivetrainSpec !== "undefined" ? REG.drivetrainSpec.basketInertia / (REG.drivetrainSpec.primary * REG.drivetrainSpec.primary) : 0;
-  return engineBuild.crankInertiaKgM2 + basket;
+  return engineBuild.crankInertiaKgM2;
 }
 
 function getExhaustPortWidthM() {
@@ -1778,7 +1773,7 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
     filmEvapRate: getFilmEvapRate(),
     preIgnitionRad: getPreIgnitionRad(),
     hohenbergSpeed: getHohenbergSpeedFactor((gasModel.strokeM * gasModel.omega) / Math.PI), // средняя скорость поршня 2·S·n
-    drivetrain: REG.isFullDrivetrainActive(),
+    drivetrain: true, // трансмиссия у 2Т есть всегда (упрощённой модели мотора больше нет)
     starter: typeof REG.beginElectricStarterFrame === "function" ? REG.beginElectricStarterFrame() : null
   };
   if (frameParams.drivetrain) REG.beginDrivetrainFrame(dt);
