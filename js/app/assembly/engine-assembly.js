@@ -19,6 +19,7 @@ import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 import { getCylinderTiltRad } from "../render/transmission-render.js";
 import { getExhaustPipeBounds } from "../physics/flow-field.js";
 import { getMobileControlsHeight } from "../input/mobile-controls.js";
+import { screenAllows } from "../../ui/screens/screen-state.ts";
 
 
 
@@ -356,6 +357,81 @@ function restoreCrankAngleFromBench() {
     freeRod.w = 0;
     freeRod.prevTotal = null;
   }
+}
+
+// ───────────────────────────── уход с верстака посреди операции ─────────────────────────────
+//
+// Разборка — только на верстаке (Э1.9), но мотор один на все экраны. Ушли с верстака, пока деталь
+// снимается или ставится («Разобрать всё» и т.п.): операция и очередь замораживаются, мотор — в
+// состоянии «до операции» (снимаемая деталь стоит, ставимая ещё не стоит), так и сохраняется.
+// Вернулись — операция доигрывается с того же места анимации, потом очередь (анимации разборки —
+// всегда, CLAUDE.md). Если за это время что-то мешает (вал крутится, деталь уже не встаёт), операция
+// и очередь отменяются с сообщением. Перетаскивание с верстака отменяется: деталь остаётся на коврике.
+// Заморозка — только в памяти: после перезагрузки мотор в сохранённом состоянии «до операции».
+
+/** Замороженная операция и очередь: { op: { id, dir, u, fast, fromPose } | null, queue } или null. */
+let frozenAssembly = null;
+
+function freezeAssemblyOps() {
+  engineAssembly.drag = null;
+  const op = engineAssembly.op;
+  if (!op && !engineAssembly.queue.length) return;
+  frozenAssembly = {
+    op: op ? { id: op.id, dir: op.dir, u: getOpTime(op), fast: op.dur !== op.def.dur, fromPose: op.fromPose } : null,
+    queue: engineAssembly.queue.slice()
+  };
+  engineAssembly.queue = [];
+  if (op) {
+    engineAssembly.op = null;
+    // Флаг «стоит» ставится в начале операции — возвращаем как было до неё.
+    engineAssembly.installed[op.id] = op.dir === "remove";
+    onAssemblyChanged();
+  }
+}
+
+function resumeAssemblyOps() {
+  const f = frozenAssembly;
+  frozenAssembly = null;
+  if (!f) return;
+  if (f.op) {
+    const { id, dir } = f.op;
+    const why = getCommonBlocker() || (dir === "remove"
+      ? (isPartInstalled(id) ? getRemoveBlocker(id) : "уже снято")
+      : (!isPartInstalled(id) ? getInstallBlocker(id) || getBuildErrorFor(id) : "уже стоит"));
+    if (why) {
+      showAssemblyMessage(`${ASM_BY_ID[id].name}: операция отменена — ${why}`, true);
+      return;
+    }
+    const opts = { fast: f.op.fast, fromPose: f.op.fromPose };
+    const ok = dir === "remove" ? removeAssemblyPart(id, true, opts) : installAssemblyPart(id, true, opts);
+    if (!ok) return;
+    // Анимация — с того места, где остановились.
+    const op = engineAssembly.op;
+    op.t0 = performance.now() - f.op.u * op.dur * 1000;
+  }
+  engineAssembly.queue = f.queue;
+}
+
+/** Для smoke (TwostrokeDebug.assembly): что стоит, что идёт, что заморожено, рисовался ли верстак. */
+const assemblyDebugCounters = { benchFrames: 0 };
+function getAssemblyDebugState() {
+  const op = engineAssembly.op;
+  const f = frozenAssembly;
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(ASSEMBLY_STORAGE_KEY) || "null");
+  } catch {
+    saved = null;
+  }
+  return {
+    installed: Object.fromEntries(ASM_PARTS.map((p) => [p.id, isPartInstalled(p.id)])),
+    present: Object.fromEntries(ASM_PARTS.map((p) => [p.id, isPartPhysicallyPresent(p.id)])),
+    saved: saved && saved.installed ? { ...saved.installed } : null,
+    op: op ? { id: op.id, dir: op.dir, u: getOpTime(op) } : null,
+    queue: engineAssembly.queue.map((q) => q.id),
+    frozen: f ? { op: f.op ? { id: f.op.id, dir: f.op.dir, u: f.op.u } : null, queue: f.queue.map((q) => q.id) } : null,
+    benchFrames: assemblyDebugCounters.benchFrames
+  };
 }
 
 function startAssemblySequence(dir) {
@@ -1392,10 +1468,14 @@ function drawOpenCaseOverlay(g) {
 /** Детали не в двигателе: на верстаке, в полёте, в руке. */
 function drawAssemblyOverlay() {
   if (!isAssemblyEnabled()) return;
+  // Верстак (стол, детали в полёте, подписи) — только на экране разборки (Э1.9). На стенде мотор
+  // рисуется как есть: снятых деталей на нём нет, а операции при уходе с верстака заморожены.
+  if (!screenAllows("assembly")) return;
   stepAssembly();
   syncAssemblyUiProgress();
   if (engineAssembly.mode) drawEngineHoverHighlight();
   if (isBenchVisible()) {
+    assemblyDebugCounters.benchFrames += 1;
     const L = getBenchLayout();
     drawBenchFrame(L);
     const op = engineAssembly.op;
@@ -1874,4 +1954,4 @@ function initEngineAssembly() {
 
 initEngineAssembly();
 
-export { ASM_ASSEMBLY_ORDER, ASM_BY_ID, ASM_DISASSEMBLY_ORDER, ASM_PARTS, ASM_QUEUE_SPEED, ASM_TOWARD_VIEWER, ASSEMBLY_STORAGE_KEY, applyPose, areCaseBoltsVisible, composeChildPose, computeAssemblyHover, drawAsmPartInEngine, drawAssemblyFasteners, drawAssemblyOverlay, drawAssemblyPartLocal, drawAssemblyTooltip, drawBenchFrame, drawBenchShadow, drawDragGhost, drawEngineHoverHighlight, drawExhaustSpring, drawOpCaption, drawOpenCaseOverlay, drawPartAtPose, drawPistonPinFasteners, drawSpinningBolt, drawSpinningNut, easeInOut, engineAssembly, getAsmEngineLocalPose, getBboxAnchor, getBenchHit, getBenchLayout, getBenchPose, getCommonBlocker, getDragPose, getEnginePartAt, getFastenerNoun, getFastenerProgress, getHomeLocalPose, getHomeWorldPose, getInstallBlocker, getOpStage, getOpStageText, getOpTime, getOpU, getPartFasteners, getPartLocalBBox, getPartPath, getPartPoseState, getPartRowState, getPipeSprings, getPistonRefY, getRemoveBlocker, getRemovedPartNames, getRodConstraint, getViewScale, getVisCrankAngle, handleAssemblyPointerDown, handleAssemblyPointerMove, handleAssemblyPointerUp, initEngineAssembly, installAssemblyPart, isAsmFastenerOn, isAssemblyEnabled, isAssemblyPartInPlace, isBenchVisible, isDragNearHome, isEngineAssemblyIntact, isEngineGasPathClosed, isEngineTurning, isHomeInEngine, isPartAnimating, isPartInstalled, isPartPhysicallyPresent, isPointOnExhaustPipe, lerpPose, loadEngineAssembly, offsetPose, onAssemblyChanged, onEnginePartsReplaced, pointToSegmentDist, poseToLocal, poseToWorld, removeAssemblyPart, restoreCrankAngleFromBench, rotVec, sanitizeAssemblyState, saveEngineAssembly, screenToWorld, setAssemblyMode, showAssemblyMessage, startAssemblyOp, startAssemblySequence, stepAssembly, syncAssemblyUiProgress, updateAssemblyUi, worldToScreen };
+export { ASM_ASSEMBLY_ORDER, ASM_BY_ID, ASM_DISASSEMBLY_ORDER, ASM_PARTS, ASM_QUEUE_SPEED, ASM_TOWARD_VIEWER, ASSEMBLY_STORAGE_KEY, applyPose, areCaseBoltsVisible, composeChildPose, computeAssemblyHover, drawAsmPartInEngine, drawAssemblyFasteners, drawAssemblyOverlay, drawAssemblyPartLocal, drawAssemblyTooltip, drawBenchFrame, drawBenchShadow, drawDragGhost, drawEngineHoverHighlight, drawExhaustSpring, drawOpCaption, drawOpenCaseOverlay, drawPartAtPose, drawPistonPinFasteners, drawSpinningBolt, drawSpinningNut, easeInOut, engineAssembly, freezeAssemblyOps, getAsmEngineLocalPose, getAssemblyDebugState, getBboxAnchor, getBenchHit, getBenchLayout, getBenchPose, getCommonBlocker, getDragPose, getEnginePartAt, getFastenerNoun, getFastenerProgress, getHomeLocalPose, getHomeWorldPose, getInstallBlocker, getOpStage, getOpStageText, getOpTime, getOpU, getPartFasteners, getPartLocalBBox, getPartPath, getPartPoseState, getPartRowState, getPipeSprings, getPistonRefY, getRemoveBlocker, getRemovedPartNames, getRodConstraint, getViewScale, getVisCrankAngle, handleAssemblyPointerDown, handleAssemblyPointerMove, handleAssemblyPointerUp, initEngineAssembly, installAssemblyPart, isAsmFastenerOn, isAssemblyEnabled, isAssemblyPartInPlace, isBenchVisible, isDragNearHome, isEngineAssemblyIntact, isEngineGasPathClosed, isEngineTurning, isHomeInEngine, isPartAnimating, isPartInstalled, isPartPhysicallyPresent, isPointOnExhaustPipe, lerpPose, loadEngineAssembly, offsetPose, onAssemblyChanged, onEnginePartsReplaced, pointToSegmentDist, poseToLocal, poseToWorld, removeAssemblyPart, restoreCrankAngleFromBench, resumeAssemblyOps, rotVec, sanitizeAssemblyState, saveEngineAssembly, screenToWorld, setAssemblyMode, showAssemblyMessage, startAssemblyOp, startAssemblySequence, stepAssembly, syncAssemblyUiProgress, updateAssemblyUi, worldToScreen };

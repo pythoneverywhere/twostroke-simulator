@@ -77,17 +77,20 @@ import "./app/bootstrap/orchestrator.js";
 import "./app/ui/tutorial.js";
 import { engineCore } from "./app/physics/update-step.js";
 import { isExteriorView } from "./app/render/exterior-render.js";
+import { getAssemblyDebugState } from "./app/assembly/engine-assembly.js";
 
 // Отладка из консоли браузера и smoke (ядро о window не знает):
 //   TwostrokeDebug.engineCore — ядро 2Т сцены (readOutputs/readSettings/readWear…);
 //   TwostrokeDebug.createWorkerEngineCore() — отдельное ядро 2Т в Web Worker (проверки, будущие боты);
 //   TwostrokeDebug.isExteriorView() — включён ли вид снаружи (уйдёт вместе с видом в Э2.13);
+//   TwostrokeDebug.assembly() — разборка: что стоит, что сохранено, операция/очередь (и замороженные), кадры верстака;
 //   TwostrokeRegistry — реестр REG: функции 2Т, которые подменяет 4Т (до Э8).
 // Модули выше уже выполнены в порядке списка: именованные импорты ниже порядок не меняют.
 window.TwostrokeDebug = {
   engineCore,
   createWorkerEngineCore: () => import("./engine-core/two-stroke/two-stroke-worker-browser.ts").then((m) => m.createBrowserWorkerCore()),
-  isExteriorView
+  isExteriorView,
+  assembly: getAssemblyDebugState
 };
 window.TwostrokeRegistry = REG;
 

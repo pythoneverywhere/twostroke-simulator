@@ -313,6 +313,121 @@ for (const kind of ["2t", "4t"]) {
   if (errors.length) failed = true;
   await page.close();
 }
+// Э1.9: разборка — только на верстаке, мотор один на все экраны. Снял на верстаке трубу, свечу и ГБЦ →
+// на стенде они сняты (верстак не рисуется), кик крутит вал, а компрессии нет; собрал → компрессия есть.
+// Ушёл с верстака посреди «Разобрать всё» → операция и очередь заморожены, мотор и сохранение — «до
+// операции», на стенде ничего не двигается; вернулся → доигрывается с того же места.
+{
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("asm-seeded")) return;
+    sessionStorage.setItem("asm-seeded", "1");
+    localStorage.clear();
+    localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} }));
+  });
+  const expect = (label, ok) => { if (!ok) errors.push("разборка: " + label); };
+  const step = async (label, fn) => {
+    try { await fn(); } catch (e) { errors.push(`разборка, ${label}: ${e.message.split("\n")[0]}`); }
+  };
+  const asm = () => page.evaluate(() => window.TwostrokeDebug.assembly());
+  const nav = (id) => page.click(`#screenNav [data-go="${id}"]`, { timeout: 3000 }).then(() => page.waitForTimeout(300));
+  const rpm = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readOutputs().rpm);
+  const idle = async () => { for (let i = 0; i < 60 && ((await asm()).op || (await asm()).queue.length); i++) await page.waitForTimeout(250); };
+  const hold = async (k, ms) => { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); };
+  // Кик на стенде: наибольшее давление в цилиндре и угол, на который провернулся вал.
+  const kickProbe = async () => {
+    const probe = page.evaluate(async () => {
+      const core = window.TwostrokeDebug.engineCore;
+      const a0 = core.readOutputs().totalAngleRad;
+      let pMax = 0;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 2600) {
+        pMax = Math.max(pMax, core.readOutputs().pCylPa);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { pMax, turned: core.readOutputs().totalAngleRad - a0 };
+    });
+    for (let i = 0; i < 4; i++) { await hold("k", 80); await page.waitForTimeout(450); }
+    return probe;
+  };
+  const stopEngine = async () => { for (let i = 0; i < 20 && (await rpm()) > 30; i++) await hold("i", 300); await page.waitForTimeout(500); };
+  await page.goto("http://localhost:5181/index.html?engine=2t#/workbench");
+  await page.waitForTimeout(1500);
+  await step("снять на верстаке", async () => {
+    for (const id of ["pipe", "plug", "head"]) {
+      await page.click(`.asm-row[data-id="${id}"] .asm-act`, { timeout: 3000 });
+      await idle();
+    }
+    const a = await asm();
+    expect("на верстаке не сняты труба, свеча, ГБЦ", !a.installed.pipe && !a.installed.plug && !a.installed.head);
+    const f0 = a.benchFrames; await page.waitForTimeout(300);
+    expect("на верстаке не рисуется стол со снятыми деталями", (await asm()).benchFrames > f0);
+  });
+  let open;
+  await step("на стенде — снято", async () => {
+    await nav("dyno");
+    const a = await asm();
+    expect("на стенде ГБЦ стоит", !a.installed.head && !a.present.head && !a.installed.plug && !a.installed.pipe);
+    expect("сохранено не то, что на моторе", a.saved && a.saved.head === false && a.saved.plug === false && a.saved.pipe === false);
+    await page.waitForTimeout(300);
+    expect("на стенде рисуется верстак", (await asm()).benchFrames === a.benchFrames);
+    expect("на стенде видна панель разборки", !(await page.isVisible(".assembly-bar")) && !(await page.isVisible("#assemblyToggle")));
+    open = await kickProbe();
+    expect(`без ГБЦ кик не провернул вал (${open.turned.toFixed(1)} рад)`, open.turned > 3);
+    expect(`без ГБЦ в цилиндре компрессия (${(open.pMax / 1e5).toFixed(2)} бар)`, open.pMax < 1.5e5);
+    await stopEngine();
+  });
+  await step("обратно на верстак — собрать", async () => {
+    await nav("workbench");
+    const a = await asm();
+    expect("на верстаке ГБЦ стоит", !a.installed.head);
+    await page.click('.assembly-bar [data-asm="install"]', { timeout: 3000 });
+    await idle();
+    const b = await asm();
+    expect("«Собрать всё» не собрало", Object.values(b.installed).every(Boolean));
+  });
+  await step("собранный — компрессия", async () => {
+    await nav("dyno");
+    const closed = await kickProbe();
+    expect(`с ГБЦ нет компрессии (${(closed.pMax / 1e5).toFixed(2)} бар)`, closed.pMax > 4e5);
+    console.log(`разборка: кик на стенде — без ГБЦ ${(open.pMax / 1e5).toFixed(2)} бар, вал ${open.turned.toFixed(1)} рад; собранный — ${(closed.pMax / 1e5).toFixed(2)} бар`);
+    await stopEngine();
+  });
+  await step("заморозка «Разобрать всё»", async () => {
+    await nav("workbench");
+    await page.click('.assembly-bar [data-asm="remove"]', { timeout: 3000 });
+    await page.waitForTimeout(40);
+    const a = await asm();
+    expect(`«Разобрать всё» не идёт (${JSON.stringify(a.op)})`, a.op && a.op.id === "pipe" && a.op.u > 0 && a.op.u < 1 && a.queue.length > 0);
+    await nav("dyno");
+    const b = await asm();
+    expect("на стенде операция не заморожена", !b.op && b.queue.length === 0 && b.frozen && b.frozen.op && b.frozen.op.id === "pipe" && b.frozen.queue.length === a.queue.length);
+    expect("на стенде труба не «до операции»", b.installed.pipe && b.present.pipe);
+    expect("сохранено не «до операции»", b.saved && b.saved.pipe !== false);
+    await page.waitForTimeout(1500);
+    const c = await asm();
+    expect("на стенде разборка продолжилась", JSON.stringify(c.installed) === JSON.stringify(b.installed) && JSON.stringify(c.frozen) === JSON.stringify(b.frozen));
+    // Сразу после перехода, без ожидания: быстрая операция «Разобрать всё» длится доли секунды.
+    await page.click('#screenNav [data-go="workbench"]', { timeout: 3000 });
+    const d = await asm();
+    expect(`на верстаке операция не продолжилась с того же места (${b.frozen.op.u.toFixed(2)} → ${d.op && d.op.u.toFixed(2)})`, d.op && d.op.id === "pipe" && d.op.u >= b.frozen.op.u - 1e-9 && d.op.u < b.frozen.op.u + 0.3 && !d.frozen);
+    expect("очередь не вернулась", d.queue.length === b.frozen.queue.length);
+    console.log(`разборка: «Разобрать всё» заморожено на «${b.frozen.op.id}» u=${b.frozen.op.u.toFixed(2)}, в очереди ${b.frozen.queue.length}; на стенде 1.5 с — без изменений; на верстаке продолжено с u=${d.op ? d.op.u.toFixed(2) : "—"}`);
+    await page.waitForTimeout(2500);
+    const e = await asm();
+    expect("очередь не доигрывается", !e.installed.pipe && !e.installed.plug);
+    await idle();
+    const f = await asm();
+    expect("«Разобрать всё» не дошло до конца", Object.values(f.installed).every((v) => !v));
+  });
+  console.log(`разборка (Э1.9): снял на верстаке → снято на стенде, без верстака на стенде, кик без ГБЦ / с ГБЦ, заморозка «Разобрать всё» и продолжение — ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
 // Э1.9: экран «Гараж» — бывшая вкладка «Конфиги». Сохранить → запись в profile.configs; «Применить» → настройки
 // ядра; ссылка #cfg=… открывает гараж и добавляет конфиг; у 4Т — пометка вместо конфигов.
 {
