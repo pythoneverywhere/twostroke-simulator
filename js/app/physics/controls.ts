@@ -1,4 +1,4 @@
-import { coreInput } from "../../engine-core/env.ts";
+import { coreRider, coreTune } from "../../engine-core/env.ts";
 import { REG } from "../registry.ts";
 import { CHAMBER_RATIO_AVG_WINDOW_MS, engine, kickStarter, throttleHandle } from "./engine-state.ts";
 
@@ -11,7 +11,7 @@ REG.getIdleThrottleBase = getIdleThrottleBase;
 const IDLE_SCREW_PERCENT_PER_TURN = 0.5;
 
 function getIdleScrewTurns() {
-  const v = Number(coreInput("idleScrew")?.value);
+  const v = coreTune().carb.idleScrewTurns;
   return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : REG.CARB_DEFAULTS.idleScrewTurns;
 }
 
@@ -80,7 +80,7 @@ function recordChamberRatioSample(airFuelRatio: number, sampleTimeMs: number): v
 }
 
 function getThrottleHandleSpeed(): number {
-  const slider = Math.max(0, Math.min(100, Number(coreInput("throttle")?.value)));
+  const slider = Math.max(0, Math.min(100, coreRider().throttleRate));
   return 0.35 + (slider / 100) * 8.75;
 }
 

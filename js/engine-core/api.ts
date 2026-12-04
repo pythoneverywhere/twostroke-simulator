@@ -5,20 +5,15 @@
  *
  * Здесь только типы и чистые данные: файл не знает ни о DOM, ни о модулях физики.
  */
-import type { CoreInputValues } from "./env.ts";
 import type { Selection } from "./parts/part-types.ts";
 import type { RiderInputs, RiderInputRecord } from "./rider-inputs.ts";
+import type { Ambient, EngineConfigPatch, EngineSettings, EngineTune, RiderSetup, SimSettings } from "./tune/engine-tune.ts";
 
 /** Что стоит на моторе: деталь каталога на каждом месте (из неё сборщик считает EngineBuild). */
 export interface EngineBuildSpec {
   selection: Partial<Selection>;
 }
 
-/**
- * Настройки мотора. Пока (до Э1.5) — значения полей панели `{ id: value }`, как
- * TWO_STROKE_DEFAULT_INPUTS; в Э1.5 их заменит объект EngineTune.
- */
-export type EngineTune = CoreInputValues;
 
 /** Состояние одной изнашиваемой детали (wear.js). */
 export interface WearPartSnapshot {
@@ -117,14 +112,29 @@ export type EngineEvent =
   | { tick: number; kind: "rodBroken" }
   | { tick: number; kind: "backfire"; count: number };
 
-/** Необязательное при init: зерно генератора физики (общее у клиента и сервера). */
+/**
+ * Необязательное при init: зерно генератора физики (общее у клиента и сервера); условия,
+ * водитель и настройки симуляции (не переданы — остаются текущие; в начале — по умолчанию).
+ */
 export interface EngineInitOptions {
   seed?: number;
+  ambient?: Ambient;
+  rider?: RiderSetup;
+  sim?: SimSettings;
 }
 
 export interface EngineCore {
   platform: "yz125" | "yz250f" | "scooter50" | string;
+  /** tune: null — оставить текущую настройку (в начале — по умолчанию). */
   init(build: EngineBuildSpec | null, tune: EngineTune | null, wear: WearSnapshot | null, opts?: EngineInitOptions): void;
+  /**
+   * Сменить настройки на ходу (присланные объекты — целиком; проверяются, ошибка — исключение).
+   * Действует с ближайшего тика; во время записи ввода попадает в запись с номером тика.
+   * Во время заезда (Э4) не вызывается: настройка — только до старта.
+   */
+  configure(patch: EngineConfigPatch): void;
+  /** Текущие настройки (копия). */
+  readSettings(): EngineSettings;
   /** Кадр длительностью dt реального времени, с: внутри — тики 1/240 с. Ввод — на границе первого тика. */
   step(dt: number, inputs?: RiderInputs | null): void;
   readOutputs(): EngineOutputs;
@@ -139,4 +149,4 @@ export interface EngineCore {
   stopInputRecording(): RiderInputRecord;
 }
 
-export type { RiderInputs, RiderInputRecord };
+export type { Ambient, EngineConfigPatch, EngineSettings, EngineTune, RiderInputs, RiderInputRecord, RiderSetup, SimSettings };

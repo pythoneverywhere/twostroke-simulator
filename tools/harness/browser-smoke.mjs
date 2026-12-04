@@ -6,7 +6,8 @@ import { chromium } from "playwright-core";
 import { createServer, preview } from "vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { engineSettingsFromLegacyStorage } from "../../js/engine-core/tune/legacy.ts";
 import { workerProbe, maxOutputDeviation } from "./worker-probe.mjs";
 import { workerCore } from "./core-driver.mjs";
 
@@ -146,6 +147,51 @@ for (const kind of ["2t", "4t"]) {
   await go("dyno");
   await page.waitForTimeout(800);
   console.log(`${kind}: об/мин после газа ${Math.round(rpm)}, вкладок ${tabs.length}, экраны проверены, ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+// Э1.5: настройки мотора в браузере — старые сохранения (user-settings.v2, ignition-map.v2) →
+// EngineSettings в ядре; ползунок пишет в ядро; конфиг v1 кодом TSC1.; сброс карты; перезагрузка.
+{
+  const fx = JSON.parse(readFileSync(path.join(ROOT, "tools/harness/fixtures/tune-legacy.json"), "utf8"));
+  const want = engineSettingsFromLegacyStorage(fx.legacyStorage["twostroke.user-settings.v2"], fx.legacyStorage["twostroke.ignition-map.v2"]);
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript((fx) => {
+    if (sessionStorage.getItem("tune-seeded")) return; // перезагрузка — с тем, что сохранила страница
+    sessionStorage.setItem("tune-seeded", "1");
+    localStorage.clear();
+    localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} }));
+    for (const [k, v] of Object.entries(fx.legacyStorage)) localStorage.setItem(k, JSON.stringify(v));
+  }, fx);
+  const expect = (label, ok) => { if (!ok) errors.push("настройки: " + label); };
+  const settings = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readSettings());
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
+  await page.waitForTimeout(1500);
+  expect("старые сохранения → ядро", same(await settings(), want));
+  expect("новый ключ записан", same(await page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.engine-settings.v1"))), want));
+  expect("поле главного жиклёра", (await page.inputValue("#mainJet")) === String(fx.panel.mainJet));
+  await page.evaluate(() => { const el = document.getElementById("mainJet"); el.value = "200"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect("ползунок → ядро", (await settings()).tune.carb.mainJet === 200);
+  expect("подпись ползунка", (await page.textContent("#mainJetValue")).includes("#200"));
+  const notes = await page.evaluate(async (code) => window.TwostrokeModules.configs.applyConfig(await window.TwostrokeModules.configs.decodeConfigText(code)), fx.configCode);
+  expect(`конфиг v1 без замечаний (${notes})`, notes.length === 0);
+  expect("конфиг v1 (код TSC1.) → ядро", same(await settings(), want));
+  expect("громкость из конфига", (await page.inputValue("#masterVolume")) === "80");
+  await page.evaluate(() => document.getElementById("ignitionMapResetBtn").click());
+  const afterReset = await settings();
+  expect("сброс карты зажигания", same(afterReset.tune.ignition.mapDeg, [8, 18, 14, 10, 12, 14, 12, 12, 15, 15, 15, 16, 18]));
+  await page.evaluate(() => { const el = document.getElementById("timeScale"); el.value = "40"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect("скорость времени → ядро", (await settings()).sim.timeScale === 40);
+  await page.reload();
+  await page.waitForTimeout(1500);
+  // Скорость времени, как и до Э1.5, после перезагрузки — из разметки (×1).
+  expect("после перезагрузки — сохранённое", same(await settings(), afterReset));
+  console.log(`настройки мотора (Э1.5): миграция старых сохранений, ползунок → ядро, конфиг v1 по коду, сброс карты, перезагрузка — ошибок ${errors.length}`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

@@ -1,0 +1,166 @@
+{
+  "//": "Э1.5: старые форматы настроек и выход ядра, снятый кодом ДО EngineTune (коммит bd1f492). Сценарий — tools/harness/tune-check.mjs (runScenario). Не перезаписывать: это доказательство миграции бит в бит.",
+  "recordedWith": "bd1f492",
+  "seed": 7,
+  "panel": {
+    "idleScrew": 1,
+    "airScrew": 1.5,
+    "pilotJet": 68,
+    "mainJet": 184,
+    "mainAirJet": 190,
+    "needleClip": 3,
+    "needleD": 2.73,
+    "needleTaper": 1.3,
+    "cutaway": 6.5,
+    "floatHeight": 5.75,
+    "powerJet": 90,
+    "revLimiterOn": true,
+    "revLimiterRpm": 11500,
+    "pistonClearance": 0.06,
+    "ringEndGap": 0.3,
+    "electricStarter": false,
+    "ambientTemp": 28,
+    "altitude": 500,
+    "riderMass": 80,
+    "throttle": 60,
+    "clutchSpeed": 40,
+    "thermalAccel": 2,
+    "wearAccel": 5,
+    "timeScale": 100,
+    "simplifiedPhysics": false
+  },
+  "ignitionMap": [
+    8,
+    16,
+    14,
+    11,
+    12,
+    15,
+    13,
+    13,
+    16,
+    16,
+    17,
+    17,
+    19
+  ],
+  "legacyStorage": {
+    "twostroke.user-settings.v2": {
+      "idleScrew": 1,
+      "airScrew": 1.5,
+      "pilotJet": 68,
+      "mainJet": 184,
+      "mainAirJet": 190,
+      "needleClip": 3,
+      "needleD": 2.73,
+      "needleTaper": 1.3,
+      "cutaway": 6.5,
+      "floatHeight": 5.75,
+      "powerJet": 90,
+      "revLimiterOn": true,
+      "revLimiterRpm": 11500,
+      "pistonClearance": 0.06,
+      "ringEndGap": 0.3,
+      "electricStarter": false,
+      "ambientTemp": 28,
+      "altitude": 500,
+      "riderMass": 80,
+      "throttle": 60,
+      "clutchSpeed": 40,
+      "thermalAccel": 2,
+      "wearAccel": 5,
+      "timeScale": 100,
+      "simplifiedPhysics": false,
+      "masterVolume": 80,
+      "_rev": 5
+    },
+    "twostroke.ignition-map.v2": [
+      8,
+      16,
+      14,
+      11,
+      12,
+      15,
+      13,
+      13,
+      16,
+      16,
+      17,
+      17,
+      19
+    ]
+  },
+  "configV1": {
+    "format": "twostroke.config",
+    "version": 1,
+    "id": "fixture-1",
+    "name": "Фикстура Э1.5",
+    "createdAt": "2026-12-04T12:00:00.000Z",
+    "sections": {
+      "carb": {
+        "idleScrew": 1,
+        "airScrew": 1.5,
+        "pilotJet": 68,
+        "mainJet": 184,
+        "mainAirJet": 190,
+        "needleClip": 3,
+        "needleD": 2.73,
+        "needleTaper": 1.3,
+        "cutaway": 6.5,
+        "floatHeight": 5.75,
+        "powerJet": 90
+      },
+      "ignition": {
+        "revLimiterOn": true,
+        "revLimiterRpm": 11500,
+        "map": [
+          8,
+          16,
+          14,
+          11,
+          12,
+          15,
+          13,
+          13,
+          16,
+          16,
+          17,
+          17,
+          19
+        ]
+      },
+      "engine": {
+        "pistonClearance": 0.06,
+        "ringEndGap": 0.3,
+        "ironLiner": false
+      },
+      "model": {
+        "riderMass": 80
+      },
+      "environment": {
+        "ambientTemp": 28,
+        "altitude": 500,
+        "thermalAccel": 2
+      },
+      "controls": {
+        "throttle": 60,
+        "clutchSpeed": 40,
+        "masterVolume": 80
+      },
+      "physics": {
+        "simplifiedPhysics": false
+      }
+    }
+  },
+  "configCode": "TSC1.TVLLihsxEPyV0GftII3tsa2b2YSEsCEha3JIyEGradtN9Bg0bZvFDOTxK7ku5BjyFeM_CpJxCDSIqpaqqiWdYBOTNwwa-Bh7TvELVjaGDW1BwAFTTzGAVgKC8Qgaxp_j7_HP-dv5-_nH-ev469n4pKoZCLAJDWO7ylK1rJsbVd_I6VrVWkotZSWl_AgCerRMMfSgT2BNesgrtQ7vbcJjMTKUrqCaCejIRX6NDLpZCPCGQgFqMb2gFaULsZQCAmLr8NZRB3pyhc9B19X8H1ybDlMWnwiwezZH8wi6yVYbFw2_QtruGPSsmmf3eMSL_lIOAmgbiMuNnCDh4Y48Maa3ATSnPYr_uPedB63UTMocswP9aSFUI9RUKCVULdRMqEmpptS81PLzIADDlgJmi456juHWoUkmWAQtK9kISBS2L0L7MsvKPAalGO4o5LE2xvU4CPCxRVdiUovpjel70AtZ1A95u8fAuW38A2HgNfoOdL0QYBwT71sEXbLzDpM3bmVtlqsHATYGTtGVF-RdiswOQTdSgHV7trv7DrEFPS2D94zpQ3T7_HeKfbd77MmWwz35ztGGsH13JS_ph-Ev",
+  "sampleCount": 45,
+  "sha256": "697151bf4d4cc948891d7a8d3a8094112a27985352cb3216246d5e73b787a60a",
+  "last": {
+    "tick": 3544,
+    "rpm": 5056.715559652407,
+    "powerW": 668.8868441596558,
+    "torqueNm": 1.2628550128687175,
+    "trappedAfr": 7.503395892990015,
+    "headK": 447.40936581268727
+  }
+}

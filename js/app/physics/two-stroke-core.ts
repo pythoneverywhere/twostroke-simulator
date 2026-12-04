@@ -9,11 +9,10 @@
  * Файл лежит в app/physics, рядом с модулями, которые оборачивает: js/engine-core не
  * импортирует из js/app (ТЗ 3.1). Перенос физики в core/ — ТЗ 3.2.
  */
-import type { DrivetrainLoad, EngineBuildSpec, EngineCore, EngineEvent, EngineInitOptions, EngineOutputs, EngineTune, WearSnapshot } from "../../engine-core/api.ts";
+import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineCore, EngineEvent, EngineInitOptions, EngineOutputs, EngineSettings, EngineTune, WearSnapshot } from "../../engine-core/api.ts";
 import { defaultRiderControls, takeControlChanges } from "../../engine-core/rider-inputs.ts";
 import type { RiderControls, RiderInputEntry, RiderInputRecord, RiderInputs } from "../../engine-core/rider-inputs.ts";
-import { coreStorage, useInputValues } from "../../engine-core/env.ts";
-import { TWO_STROKE_DEFAULT_INPUTS } from "../../engine-core/two-stroke-defaults.ts";
+import { coreStorage, getCoreSettings, setCoreSettings } from "../../engine-core/env.ts";
 import { engineSelection, setEnginePart } from "../../engine-core/parts/engine-build.ts";
 import type { SlotId } from "../../engine-core/parts/part-types.ts";
 import { PhysicsRng } from "../../physics-rng.ts";
@@ -81,6 +80,17 @@ function createTwoStrokeCore(): EngineCore {
   let lastBackfires = gm.crankBurn.events || 0;
   let recording: { prev: RiderControls; startTick: number; entries: RiderInputEntry[] } | null = null;
 
+  /** Смена настроек: сразу (между шагами — это граница тика) и в запись, с номером тика. */
+  function applyConfigure(patch: EngineConfigPatch): void {
+    const p = setCoreSettings(patch);
+    if (!recording || !(p.tune || p.ambient || p.rider || p.sim)) return;
+    const copy = JSON.parse(JSON.stringify(p)) as EngineConfigPatch;
+    const tick = physicsClock.ticks;
+    const last = recording.entries[recording.entries.length - 1];
+    if (last && last.tick === tick) last.configure = { ...last.configure, ...copy };
+    else recording.entries.push({ tick, configure: copy });
+  }
+
   function applyInputs(inputs: RiderInputs | null | undefined): void {
     if (!inputs) return;
     // Органы управления: пишутся целиком (как их держит водитель), в запись — только изменения.
@@ -129,7 +139,12 @@ function createTwoStrokeCore(): EngineCore {
   const core: EngineCore = {
     platform: "yz125",
     init(build: EngineBuildSpec | null, tune: EngineTune | null, wear: WearSnapshot | null, opts: EngineInitOptions = {}): void {
-      if (tune) useInputValues({ ...TWO_STROKE_DEFAULT_INPUTS, ...tune });
+      const patch: EngineConfigPatch = {};
+      if (tune) patch.tune = tune;
+      if (opts.ambient) patch.ambient = opts.ambient;
+      if (opts.rider) patch.rider = opts.rider;
+      if (opts.sim) patch.sim = opts.sim;
+      setCoreSettings(patch);
       if (build && build.selection) {
         for (const [slot, id] of Object.entries(build.selection)) {
           if (!id || engineSelection[slot as SlotId] === id) continue;
@@ -143,6 +158,12 @@ function createTwoStrokeCore(): EngineCore {
       if (opts.seed != null) PhysicsRng.seed(opts.seed);
       simClock = 0;
       events = [];
+    },
+    configure(patch: EngineConfigPatch): void {
+      applyConfigure(patch);
+    },
+    readSettings(): EngineSettings {
+      return getCoreSettings();
     },
     step(dt: number, inputs?: RiderInputs | null): void {
       // Модельные часы кадра — как в orchestrator.js: начало шага, затем + dt.
@@ -203,8 +224,8 @@ function createTwoStrokeCore(): EngineCore {
     },
     startInputRecording(): void {
       recording = { prev: { ...controls }, startTick: physicsClock.ticks, entries: [] };
-      // Начальное состояние органов управления — первой записью.
-      recording.entries.push({ tick: physicsClock.ticks, controls: { ...controls } });
+      // Начальные настройки и органы управления — первой записью: повтор начинается с них.
+      recording.entries.push({ tick: physicsClock.ticks, configure: getCoreSettings(), controls: { ...controls } });
     },
     stopInputRecording(): RiderInputRecord {
       const r = recording;

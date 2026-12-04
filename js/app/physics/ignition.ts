@@ -1,57 +1,23 @@
 import { engine } from "./engine-state.ts";
 import { REG } from "../registry.ts";
-import { coreStorage } from "../../engine-core/env.ts";
-
-Object.defineProperty(REG, "ignitionMap", { get: () => ignitionMap, set: (v) => { ignitionMap = v; }, configurable: true, enumerable: true });
+import { coreTune } from "../../engine-core/env.ts";
+import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg } from "../../engine-core/tune/engine-tune.ts";
 
 /**
  * Карта зажигания: опережение (° до ВМТ) по оборотам, линейная интерполяция между точками.
- * Редактируется перетаскиванием точек на графике, хранится в localStorage.
+ * Карта — часть настройки мотора (EngineTune.ignition.mapDeg, ТЗ Э1.5): её меняет ядро
+ * (init / configure), а редактор на графике — через ядро. Сетка оборотов, карта по умолчанию и
+ * пределы — engine-core/tune/engine-tune.ts.
  */
-// v2: новая модель горения и диапазон −20…50°; карты v1 подобраны под старую модель.
-const IGNITION_MAP_STORAGE_KEY = "twostroke.ignition-map.v2";
+Object.defineProperty(REG, "ignitionMap", { get: () => getIgnitionMap(), configurable: true, enumerable: true });
 
-const IGNITION_MAP_RPM = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000];
-
-// По умолчанию — снято с модели на стенде (максимум момента с запасом 3–5° до детонации):
-// прокрутка кикстартером — 8° (раньше — обратный удар), холостой ход ≈15° (разбавленный
-// заряд горит медленно), 2–3 тыс. под нагрузкой — 10–14° (детонация на малых оборотах),
-// средние — 12–14°, верх — 15–18° (угол сгорания растёт с оборотами).
-const DEFAULT_IGNITION_MAP = [8, 18, 14, 10, 12, 14, 12, 12, 15, 15, 15, 16, 18];
-
-// Отрицательный угол — искра ПОСЛЕ ВМТ (так глубоко запаздывать никто не настраивает,
-// но мотор должен честно показать, что из этого выходит).
-const IGNITION_MAP_MIN_DEG = -20;
-
-const IGNITION_MAP_MAX_DEG = 50;
-
-let ignitionMap = loadIgnitionMap();
-
-function loadIgnitionMap() {
-  try {
-    const raw = JSON.parse(coreStorage.getItem(IGNITION_MAP_STORAGE_KEY) || "null");
-    if (Array.isArray(raw) && raw.length === IGNITION_MAP_RPM.length && raw.every(v => Number.isFinite(Number(v)))) {
-      return raw.map(v => clampIgnitionDeg(Number(v)));
-    }
-  } catch {
-    // повреждённая запись — берём карту по умолчанию
-  }
-  return DEFAULT_IGNITION_MAP.slice();
-}
-
-function saveIgnitionMap() {
-  try {
-    coreStorage.setItem(IGNITION_MAP_STORAGE_KEY, JSON.stringify(ignitionMap));
-  } catch {
-    // хранилище недоступно
-  }
-}
-
-function clampIgnitionDeg(v: number): number {
-  return Math.max(IGNITION_MAP_MIN_DEG, Math.min(IGNITION_MAP_MAX_DEG, v));
+/** Текущая карта (не менять на месте: новая карта — через EngineCore.configure). */
+function getIgnitionMap(): readonly number[] {
+  return coreTune().ignition.mapDeg;
 }
 
 function getIgnitionAdvanceAtRpm(rpm: number): number {
+  const ignitionMap = coreTune().ignition.mapDeg;
   const r = Math.max(0, rpm);
   const last = IGNITION_MAP_RPM.length - 1;
   if (r >= IGNITION_MAP_RPM[last]) return ignitionMap[last];
@@ -71,4 +37,4 @@ function getIgnitionAdvanceDeg() {
   return getIgnitionAdvanceAtRpm(engine.rpm);
 }
 
-export { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, IGNITION_MAP_STORAGE_KEY, clampIgnitionDeg, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, ignitionMap, loadIgnitionMap, saveIgnitionMap };
+export { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, getIgnitionMap };

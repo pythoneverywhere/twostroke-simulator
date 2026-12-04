@@ -14,11 +14,17 @@ function handle(core: EngineCore, req: CoreRequest): unknown {
     case "step": {
       const out: EngineOutputs[] = [];
       for (const f of req.frames) {
+        if (f.configure) core.configure(f.configure);
         core.step(f.dt, f.inputs);
         if (req.collect) out.push(core.readOutputs());
       }
       return req.collect ? out : core.readOutputs();
     }
+    case "configure":
+      core.configure(req.patch);
+      return null;
+    case "readSettings":
+      return core.readSettings();
     case "readOutputs":
       return core.readOutputs();
     case "readWear":

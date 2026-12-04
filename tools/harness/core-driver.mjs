@@ -17,10 +17,15 @@ async function directCore() {
     mode: "direct",
     init: async (...a) => core.init(...a),
     stepFrames: async (frames) => {
-      for (const f of frames) core.step(f.dt, f.inputs);
+      for (const f of frames) {
+        if (f.configure) core.configure(f.configure);
+        core.step(f.dt, f.inputs);
+      }
       return core.readOutputs();
     },
-    stepFramesCollect: async (frames) => frames.map((f) => (core.step(f.dt, f.inputs), core.readOutputs())),
+    stepFramesCollect: async (frames) => frames.map((f) => (f.configure && core.configure(f.configure), core.step(f.dt, f.inputs), core.readOutputs())),
+    configure: async (patch) => core.configure(patch),
+    readSettings: async () => core.readSettings(),
     readOutputs: async () => core.readOutputs(),
     readWear: async () => core.readWear(),
     readEvents: async () => core.readEvents(),
@@ -48,9 +53,9 @@ export async function workerCore() {
  * Открыть ядро и водителя над ним. mode: "direct" | "worker".
  * frameDtSec — кадр экрана; ввод (setInputs / action) уходит в ядро с ближайшим кадром.
  */
-export async function openCore({ mode = "direct", frameDtSec = 1 / Number(process.env.FRAME_HZ || 60), build = null, tune = null, wear = null, seed } = {}) {
+export async function openCore({ mode = "direct", frameDtSec = 1 / Number(process.env.FRAME_HZ || 60), build = null, tune = null, wear = null, seed, ambient, rider, sim } = {}) {
   const core = mode === "worker" ? await workerCore() : await directCore();
-  await core.init(build, tune, wear, seed != null ? { seed } : {});
+  await core.init(build, tune, wear, { ...(seed != null ? { seed } : {}), ...(ambient ? { ambient } : {}), ...(rider ? { rider } : {}), ...(sim ? { sim } : {}) });
   let nowMs = 1000;
   let lastTime = nowMs;
   let pending = null;

@@ -7,8 +7,10 @@
  *    тянет палец»; в RiderInputs передаётся целиком или частью (только изменения);
  *  - разовые действия (RiderAction) — ход педали кика, переключение передачи, краник.
  * Ядро применяет и то и другое на границе тика физики: в начале step(), до первого тика.
+ * Смена настроек (EngineCore.configure) тоже пишется в запись — иначе повтор разойдётся.
  * В записи каждое изменение помечено номером тика, перед которым оно применено.
  */
+import type { EngineConfigPatch } from "./tune/engine-tune.ts";
 
 /** Удерживаемые органы управления. Значения по умолчанию — defaultRiderControls(). */
 export interface RiderControls {
@@ -48,9 +50,13 @@ export interface RiderInputs {
   actions?: RiderAction[];
 }
 
-/** Одна запись: что применено перед тиком tick. */
+/**
+ * Одна запись: что применено перед тиком tick. configure — смена настроек (EngineCore.configure),
+ * применена перед тем же тиком раньше ввода водителя.
+ */
 export interface RiderInputEntry {
   tick: number;
+  configure?: EngineConfigPatch;
   controls?: Partial<RiderControls>;
   actions?: RiderAction[];
 }
@@ -98,9 +104,10 @@ export function takeControlChanges(prev: RiderControls, next: Partial<RiderContr
   return out;
 }
 
-/** Кадр для повтора: длительность и ввод на его границе. */
+/** Кадр для повтора: длительность, смена настроек и ввод на его границе (configure — раньше step). */
 export interface ReplayFrame {
   dt: number;
+  configure?: EngineConfigPatch;
   inputs?: RiderInputs;
 }
 
@@ -121,9 +128,12 @@ export function replayFrames(record: RiderInputRecord, tickSec: number, ticksPer
     const e = byTick.get(t);
     const f: ReplayFrame = { dt: n * tickSec };
     if (e) {
-      f.inputs = {};
-      if (e.controls) f.inputs.controls = e.controls;
-      if (e.actions) f.inputs.actions = e.actions;
+      if (e.configure) f.configure = e.configure;
+      if (e.controls || e.actions) {
+        f.inputs = {};
+        if (e.controls) f.inputs.controls = e.controls;
+        if (e.actions) f.inputs.actions = e.actions;
+      }
     }
     frames.push(f);
     t += n;

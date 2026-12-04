@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
 import { engineSound } from "../../engine-core/sound-sink.ts";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreInput, coreStorage } from "../../engine-core/env.ts";
+import { coreStorage, coreTune } from "../../engine-core/env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.isElectricStarterEnabled = isElectricStarterEnabled;
@@ -93,8 +93,7 @@ const electricStarter = {
 };
 
 function isElectricStarterEnabled() {
-  const el = coreInput("electricStarter");
-  return Boolean(el && el.checked);
+  return coreTune().electricStarter;
 }
 
 function isStarterButtonPressed() {

@@ -3,7 +3,7 @@ import { engineSound } from "../../engine-core/sound-sink.ts";
 import { THERMAL_T_REF, updateThermalClearances } from "./thermal.js";
 import { engine } from "./engine-state.ts";
 import { PhysicsRng } from "../../physics-rng.ts";
-import { coreInput, coreStorage } from "../../engine-core/env.ts";
+import { coreSim, coreStorage } from "../../engine-core/env.ts";
 import { engineBuild } from "../../engine-core/parts/engine-build.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
@@ -168,8 +168,7 @@ function syncWearToThermal() {
 }
 
 function readWearAccel() {
-  const el = coreInput("wearAccel");
-  const v = Number(el?.value);
+  const v = coreSim().wearAccel;
   // Ползунок 0…30 → ×1…×1000 (логарифмически).
   return Number.isFinite(v) ? Math.pow(10, Math.max(0, Math.min(30, v)) / 10) : 1;
 }

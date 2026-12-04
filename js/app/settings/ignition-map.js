@@ -1,7 +1,8 @@
 import { REG } from "../registry.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
 import { engine } from "../physics/engine-state.ts";
-import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, IGNITION_MAP_STORAGE_KEY, clampIgnitionDeg, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, ignitionMap, loadIgnitionMap, saveIgnitionMap } from "../physics/ignition.ts";
+import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, getIgnitionMap } from "../physics/ignition.ts";
+import { setIgnitionMap } from "../../ui/settings/engine-settings.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
@@ -18,9 +19,15 @@ const ignitionMapUi = {
 
 
 function resetIgnitionMap() {
-  REG.ignitionMap = DEFAULT_IGNITION_MAP.slice();
-  saveIgnitionMap();
+  setIgnitionMap(DEFAULT_IGNITION_MAP);
   drawIgnitionMap();
+}
+
+/** Перетащили точку карты: новая карта — в настройку мотора (EngineTune), сохранение — по отпусканию. */
+function moveIgnitionMapPoint(idx, deg) {
+  const map = getIgnitionMap().slice();
+  map[idx] = deg;
+  setIgnitionMap(map, { persist: false });
 }
 
 // ───────────── график ─────────────
@@ -67,6 +74,7 @@ function getIgnitionMapPointerPos(event) {
 
 function findIgnitionMapPoint(pos) {
   // Ближайшая по горизонтали точка: столбцы широкие, попасть легко и пальцем.
+  const ignitionMap = getIgnitionMap();
   let best = -1;
   let bestD = Infinity;
   for (let i = 0; i < IGNITION_MAP_RPM.length; i += 1) {
@@ -86,6 +94,7 @@ function drawIgnitionMap() {
   const { canvas: c, ctx: g } = ignitionMapUi;
   if (!c || !g) return;
   const L = getIgnitionMapLayout();
+  const ignitionMap = getIgnitionMap();
   g.clearRect(0, 0, L.w, L.h);
   g.fillStyle = "#0f1724";
   g.fillRect(0, 0, L.w, L.h);
@@ -202,13 +211,13 @@ function initIgnitionMapControls() {
     ignitionMapUi.dragIndex = idx;
     ignitionMapUi.pointerId = event.pointerId;
     if (c.setPointerCapture) c.setPointerCapture(event.pointerId);
-    ignitionMap[idx] = ignitionMapDegFromPx(pos.y);
+    moveIgnitionMapPoint(idx, ignitionMapDegFromPx(pos.y));
     drawIgnitionMap();
   });
   c.addEventListener("pointermove", (event) => {
     const pos = getIgnitionMapPointerPos(event);
     if (ignitionMapUi.dragIndex >= 0 && event.pointerId === ignitionMapUi.pointerId) {
-      ignitionMap[ignitionMapUi.dragIndex] = ignitionMapDegFromPx(pos.y);
+      moveIgnitionMapPoint(ignitionMapUi.dragIndex, ignitionMapDegFromPx(pos.y));
     } else {
       ignitionMapUi.hoverIndex = findIgnitionMapPoint(pos);
     }
@@ -218,7 +227,7 @@ function initIgnitionMapControls() {
     if (ignitionMapUi.dragIndex < 0 || event.pointerId !== ignitionMapUi.pointerId) return;
     ignitionMapUi.dragIndex = -1;
     ignitionMapUi.pointerId = null;
-    saveIgnitionMap();
+    setIgnitionMap(getIgnitionMap());
     drawIgnitionMap();
   };
   c.addEventListener("pointerup", endDrag);
@@ -250,4 +259,4 @@ globalThis.TwostrokeModules.ignitionMap = {
   initIgnitionMapControls
 };
 
-export { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, IGNITION_MAP_STORAGE_KEY, clampIgnitionDeg, drawIgnitionMap, findIgnitionMapPoint, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, getIgnitionMapLayout, getIgnitionMapPointerPos, ignitionMap, ignitionMapDegFromPx, ignitionMapToPx, ignitionMapUi, initIgnitionMapControls, isIgnitionMapVisible, loadIgnitionMap, resetIgnitionMap, saveIgnitionMap, updateIgnitionMapView };
+export { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg, drawIgnitionMap, findIgnitionMapPoint, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, getIgnitionMapLayout, getIgnitionMapPointerPos, ignitionMapDegFromPx, ignitionMapToPx, ignitionMapUi, initIgnitionMapControls, isIgnitionMapVisible, moveIgnitionMapPoint, resetIgnitionMap, updateIgnitionMapView };

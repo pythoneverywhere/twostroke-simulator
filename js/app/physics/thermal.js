@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreInput } from "../../engine-core/env.ts";
+import { coreAmbient, coreSim, coreTune } from "../../engine-core/env.ts";
 import { engineBuild, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
 import { MATERIALS } from "../../engine-core/parts/catalog-2t.ts";
 
@@ -161,23 +161,21 @@ function makeThermalAccumulator() {
   return { head: 0, barrel: 0, crown: 0, skirt: 0, ring: 0, crank: 0, pipe: 0 };
 }
 
-function readThermalInput(id, fallback, min, max) {
-  const el = coreInput(id);
-  const v = Number(el?.value);
+function readThermalInput(v, fallback, min, max) {
   return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
 
-/** Настройки из панели «Температура и поршень» (раз в кадр). */
+/** Условия (Ambient), ускорение нагрева (SimSettings), зазоры при сборке (EngineTune) — раз в кадр. */
 function readThermalSettings() {
   const th = engineThermal;
-  th.ambientK = 273.15 + readThermalInput("ambientTemp", 20, -40, 50);
+  th.ambientK = 273.15 + readThermalInput(coreAmbient().tempC, 20, -40, 50);
   // Высота над уровнем моря → атмосферное давление (стандартная атмосфера, тропосфера).
-  th.altitudeM = readThermalInput("altitude", 0, 0, 4500);
+  th.altitudeM = readThermalInput(coreAmbient().altitudeM, 0, 0, 4500);
   if (typeof REG.P_AMB_SEA !== "undefined") REG.P_AMB = REG.P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588);
   th.airSpeed = REG.getEffectiveCoolingAirSpeed();
-  th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput("thermalAccel", 1, 1, 10);
-  th.coldClearanceM = readThermalInput("pistonClearance", 0.045, 0.005, 0.2) * 1e-3;
-  th.ringGapColdM = readThermalInput("ringEndGap", 0.2, 0.02, 1.0) * 1e-3;
+  th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput(coreSim().thermalAccel, 1, 1, 10);
+  th.coldClearanceM = readThermalInput(coreTune().assembly.pistonClearanceMm, 0.045, 0.005, 0.2) * 1e-3;
+  th.ringGapColdM = readThermalInput(coreTune().assembly.ringEndGapMm, 0.2, 0.02, 1.0) * 1e-3;
   // Гильза — деталь цилиндра (каталог), а не настройка.
   th.ironLiner = engineBuild.liner === "iron";
 }

@@ -2,7 +2,7 @@ import { REG } from "../registry.ts";
 import { addThermalHeat, getOilViscosityFactor } from "./thermal.js";
 import { getWearClutchFactor } from "./wear.js";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreInput } from "../../engine-core/env.ts";
+import { coreRider } from "../../engine-core/env.ts";
 import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../../engine-core/layout/yz125-layout.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
@@ -123,13 +123,12 @@ function isFullDrivetrainActive() {
   return !REG.isSimplifiedEngineModel();
 }
 
-function readDrivetrainNumber(id, fallback, min, max) {
-  const v = Number(coreInput(id)?.value);
+function readDrivetrainNumber(v, fallback, min, max) {
   return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
 
 function getRiderMassKg() {
-  return readDrivetrainNumber("riderMass", drivetrainSpec.defaultRiderKg, 0, 140);
+  return readDrivetrainNumber(coreRider().massKg, drivetrainSpec.defaultRiderKg, 0, 140);
 }
 
 /**
@@ -137,7 +136,7 @@ function getRiderMassKg() {
  * ползунок 0..100 → 0.3…9 (полный ход за 3.3…0.11 с), квадратично — точнее на малых скоростях.
  */
 function getClutchLeverSpeed() {
-  const s = readDrivetrainNumber("clutchSpeed", 50, 0, 100) / 100;
+  const s = readDrivetrainNumber(coreRider().clutchRate, 50, 0, 100) / 100;
   return 0.3 + s * s * 8.7;
 }
 

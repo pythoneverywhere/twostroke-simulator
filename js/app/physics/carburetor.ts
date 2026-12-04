@@ -1,5 +1,5 @@
 import { REG } from "../registry.ts";
-import { coreInput } from "../../engine-core/env.ts";
+import { coreTune } from "../../engine-core/env.ts";
 import { engineGeom } from "./engine-state.ts";
 import { getThrottle } from "./controls.ts";
 import { clamp01 } from "./engine-geometry.ts";
@@ -67,27 +67,27 @@ export interface CarbState extends ModelState {
 const carbState: CarbState = Object.assign(createCarbState(), { bellFuel: 0, lineFlowPhase: 0, airFlowPhase: 0 });
 const carbSpec = PWK38S;
 
-function readCarbInput(input: { value: string } | null, fallback: number, min: number, max: number): number {
-  const v = Number(input?.value);
-  return Number.isFinite(v) && input?.value !== "" ? Math.max(min, Math.min(max, v)) : fallback;
+function readCarbInput(v: number, fallback: number, min: number, max: number): number {
+  return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
 
-/** Текущие настройки карбюратора из панели. */
+/** Текущие настройки карбюратора (EngineTune.carb), в пределах, которые допускает модель. */
 function getCarbSettings(): CarbSettings {
   const D = CARB_DEFAULTS;
-  const air = readCarbInput(coreInput("airScrew"), D.airScrewTurns, 0, 6);
+  const t = coreTune().carb;
+  const air = readCarbInput(t.airScrewTurns, D.airScrewTurns, 0, 6);
   return {
     airScrewTurns: air,
     airScrew: air,
-    pilotJet: readCarbInput(coreInput("pilotJet"), D.pilotJet, 20, 120),
-    mainJet: readCarbInput(coreInput("mainJet"), D.mainJet, 100, 260),
-    mainAirJet: readCarbInput(coreInput("mainAirJet"), D.mainAirJet, 50, 300),
-    needleClip: Math.round(readCarbInput(coreInput("needleClip"), D.needleClip, 1, 5)),
-    needleD: readCarbInput(coreInput("needleD"), D.needleD, 2.6, 2.85),
-    needleTaper: readCarbInput(coreInput("needleTaper"), D.needleTaper, 0.3, 2),
-    cutaway: readCarbInput(coreInput("cutaway"), D.cutaway, 3, 9),
-    floatHeight: readCarbInput(coreInput("floatHeight"), D.floatHeight, 2, 10),
-    powerJet: readCarbInput(coreInput("powerJet"), D.powerJet, 0, 150)
+    pilotJet: readCarbInput(t.pilotJet, D.pilotJet, 20, 120),
+    mainJet: readCarbInput(t.mainJet, D.mainJet, 100, 260),
+    mainAirJet: readCarbInput(t.mainAirJet, D.mainAirJet, 50, 300),
+    needleClip: Math.round(readCarbInput(t.needleClip, D.needleClip, 1, 5)),
+    needleD: readCarbInput(t.needleDMm, D.needleD, 2.6, 2.85),
+    needleTaper: readCarbInput(t.needleTaperDeg, D.needleTaper, 0.3, 2),
+    cutaway: readCarbInput(t.cutaway, D.cutaway, 3, 9),
+    floatHeight: readCarbInput(t.floatHeightMm, D.floatHeight, 2, 10),
+    powerJet: readCarbInput(t.powerJet, D.powerJet, 0, 150)
   };
 }
 

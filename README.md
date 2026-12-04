@@ -57,8 +57,9 @@
 - **TypeScript**: `.ts`-модули проверяются в строгом режиме (`npm run typecheck`), `.js` пока без проверки. В TS
   переведены ядро и небольшие модули физики; остальные — по мере переписывания (`tools/refactor/to-ts.mjs`).
 - **Ядро физики 2Т без DOM** — `js/engine-core/two-stroke.js` (список модулей). Настройки и хранилище — через
-  `js/engine-core/env.ts` (в браузере — поля панели и localStorage, без браузера — объект и память; набор
-  настроек 2Т — `two-stroke-defaults.ts`), звук — через `sound-sink.ts`. Шаг кадра — `stepEnginePhysics`
+  `js/engine-core/env.ts`: настройки — объекты `EngineTune` / `Ambient` / `RiderSetup` / `SimSettings`
+  (`js/engine-core/tune/`, JSON с версией и миграциями старых сохранений; меняются через `EngineCore.init` /
+  `configure`, поля панели пишут в них), хранилище — localStorage или память; звук — через `sound-sink.ts`. Шаг кадра — `stepEnginePhysics`
   (`js/app/physics/physics-step.ts`); приложение рисует поверх него поле давления и частицы. Ядро запускается в
   чистом Node (`tools/harness/headless-loader.mjs`) и считает бит в бит как приложение.
 - **Фиксированный шаг физики**: тики по 1/240 с реального времени (модельного — × замедление), остаток кадра

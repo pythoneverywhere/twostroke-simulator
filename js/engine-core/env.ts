@@ -1,66 +1,44 @@
 /**
  * Окружение ядра физики: откуда физика берёт настройки и где хранит своё состояние.
  *
- * В браузере (по умолчанию) настройки — это поля панели (`document.getElementById`), хранилище —
- * localStorage: поведение то же, что и до выделения ядра. Без браузера (стенд в Node, сервер,
- * проверка заездов) настройки задаются объектом `{ id: значение }` — как value / checked полей
- * панели, — а хранилище живёт в памяти. Физика обращается только сюда, а не к DOM.
+ * Настройки — объекты EngineSettings (tune/engine-tune.ts): регулировки мотора, условия,
+ * водитель, симуляция. Физика читает их здесь (coreTune() и др.), DOM не трогает; меняет их
+ * EngineCore (init / configure), а в приложении — поля интерфейса через ядро (ТЗ Э1.5).
+ * Хранилище — localStorage в браузере, память без него (стенд в Node, сервер, Worker).
  */
+import { defaultEngineSettings } from "./tune/legacy.ts";
+import { migrateConfigPatch } from "./tune/engine-tune.ts";
+import type { Ambient, EngineConfigPatch, EngineSettings, EngineTune, RiderSetup, SimSettings } from "./tune/engine-tune.ts";
 
-/** То, что физика читает у поля настройки (подмножество HTMLInputElement). */
-export interface CoreInputField {
-  value: string;
-  checked: boolean;
+/** Текущие настройки ядра. До первой установки — по умолчанию (= поля index.html при запуске). */
+const settings: EngineSettings = defaultEngineSettings();
+
+function coreTune(): EngineTune {
+  return settings.tune;
+}
+function coreAmbient(): Ambient {
+  return settings.ambient;
+}
+function coreRider(): RiderSetup {
+  return settings.rider;
+}
+function coreSim(): SimSettings {
+  return settings.sim;
 }
 
-/** Значение настройки: строка/число → value, булево → checked, null — такого поля нет. */
-export type CoreInputValue = string | number | boolean | null;
-export type CoreInputValues = Record<string, CoreInputValue>;
-
-const hasDom = typeof document !== "undefined" && typeof document.getElementById === "function";
-
-/** Набор настроек без браузера: id → поле (null — поля нет). null вместо Map — читать из DOM. */
-let inputs: Map<string, CoreInputField | null> | null = null;
-let strictInputs = true;
-
-/**
- * Перевести ядро на настройки из объекта (без DOM).
- * strict: обращение к неизвестному id — ошибка (чтобы не пропустить настройку, влияющую на физику).
- */
-function useInputValues(values: CoreInputValues, { strict = true }: { strict?: boolean } = {}): void {
-  inputs = new Map();
-  strictInputs = strict;
-  for (const [id, v] of Object.entries(values)) setInputValue(id, v);
+/** Заменить присланные объекты (проверенные копии). Возвращает проверенное изменение. */
+function setCoreSettings(patch: EngineConfigPatch): EngineConfigPatch {
+  const p = migrateConfigPatch(patch);
+  if (p.tune) settings.tune = p.tune;
+  if (p.ambient) settings.ambient = p.ambient;
+  if (p.rider) settings.rider = p.rider;
+  if (p.sim) settings.sim = p.sim;
+  return p;
 }
 
-/** Поменять одну настройку (без DOM). */
-function setInputValue(id: string, v: CoreInputValue): void {
-  if (!inputs) inputs = new Map();
-  if (v === null) {
-    inputs.set(id, null); // поля нет — как getElementById → null
-    return;
-  }
-  const el = inputs.get(id) || { value: "", checked: false };
-  if (typeof v === "boolean") el.checked = v;
-  else el.value = String(v);
-  inputs.set(id, el);
-}
-
-/** Какие настройки физика запрашивала (для сверки набора настроек без браузера). */
-const requestedIds = new Set<string>();
-function getRequestedInputIds(): string[] {
-  return [...requestedIds].sort();
-}
-
-/** Поле настройки по id: { value, checked } (в браузере — сам элемент) или null, если его нет. */
-function coreInput(id: string): CoreInputField | null {
-  requestedIds.add(id);
-  if (inputs) {
-    const el = inputs.get(id);
-    if (el === undefined && strictInputs) throw new Error(`Ядро физики: нет настройки «${id}»`);
-    return el || null;
-  }
-  return hasDom ? (document.getElementById(id) as HTMLInputElement | null) : null;
+/** Копия текущих настроек. */
+function getCoreSettings(): EngineSettings {
+  return JSON.parse(JSON.stringify(settings)) as EngineSettings;
 }
 
 const memoryStore = new Map<string, string>();
@@ -97,4 +75,4 @@ function getEngineKind(): "2t" | "4t" {
   return kind === "4t" ? "4t" : "2t";
 }
 
-export { coreInput, coreStorage, getEngineKind, getRequestedInputIds, setInputValue, useInputValues };
+export { coreAmbient, coreRider, coreSim, coreStorage, coreTune, getCoreSettings, getEngineKind, setCoreSettings };

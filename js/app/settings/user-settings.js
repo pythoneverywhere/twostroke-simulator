@@ -5,10 +5,14 @@ import { getIdleScrewTurns, getThrottle } from "../physics/controls.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
 import { carbSpec, carbState, getBowlFuelLevelM } from "../physics/carburetor.ts";
 import { areaToJetNumber, floatCloseLevel, needleDiameterAt } from "../../engine-core/carb-model.ts";
+import { isEngineSettingsField, restoreEngineSettings, syncEngineSettingsFromFields } from "../../ui/settings/engine-settings.ts";
 
 /**
  * Сохранение настроек панели между запусками (localStorage) и подписи значений ползунков.
- * Сохраняются все поля с атрибутом data-persist.
+ * Поля, которые читает физика (карбюратор, зажигание, условия, водитель, симуляция), хранятся в
+ * EngineSettings (ui/settings/engine-settings.ts, ТЗ Э1.5); здесь — остальные поля с атрибутом
+ * data-persist (громкость и т.п.). Старые значения полей мотора в этом ключе остаются: из них
+ * один раз собираются EngineSettings (engine-core/tune/legacy.ts — там и ревизии _rev 2…5).
  */
 // v2: новые значения по умолчанию (подобраны на стенде) — старые сохранения v1 не читаются.
 const USER_SETTINGS_STORAGE_KEY = "twostroke.user-settings.v2";
@@ -32,10 +36,12 @@ function writeUserSettings(settings) {
 }
 
 function getPersistedInputs() {
-  return Array.from(document.querySelectorAll("input[data-persist]"));
+  return Array.from(document.querySelectorAll("input[data-persist]")).filter((el) => !isEngineSettingsField(el.id));
 }
 
+/** Поля → EngineSettings (ядро) и поля интерфейса → хранилище. Вызывать после изменения полей. */
 function saveUserSettingsFromInputs() {
+  syncEngineSettingsFromFields();
   const settings = readUserSettings();
   for (const input of getPersistedInputs()) {
     settings[input.id] = input.type === "checkbox" ? input.checked : Number(input.value);
@@ -43,11 +49,7 @@ function saveUserSettingsFromInputs() {
   writeUserSettings(settings);
 }
 
-// Миграции сохранённых настроек без сброса остальных значений.
-const USER_SETTINGS_REVISION = 5;
-
-// Поля карбюратора 2Т; при переходе на физическую модель (rev 5) их прежние значения не переносятся:
-// номера жиклёров прежней модели к реальным деталям PWK38S отношения не имели.
+// Поля карбюратора 2Т (кнопка «По умолчанию» в разделе карбюратора).
 const CARB_INPUT_IDS = ["idleScrew", "airScrew", "pilotJet", "mainJet", "mainAirJet", "needleClip", "needleD", "needleTaper", "cutaway", "floatHeight", "powerJet"];
 
 /** На телефоне по умолчанию — упрощённые физика и модель двигателя (слабее процессор, меньше экран). */
@@ -64,29 +66,10 @@ function applyMobileDefaults() {
   }
 }
 
-function migrateUserSettings(settings) {
-  const rev = Number(settings._rev) || 2;
-  if (rev < 3) {
-    // Ускорение тепловых процессов: по умолчанию теперь ×1 (реальное время), максимум ×10.
-    delete settings.thermalAccel;
-    // «Скорость отпускания сцепления» заменена скоростью рычага в обе стороны (смысл другой — не переносим).
-    delete settings.clutchReleaseSpeed;
-  }
-  if (rev < 4 && isMobileDevice) {
-    // Новые значения по умолчанию для телефона — прежний сохранённый выбор (с ПК-умолчаний) не переносим.
-    for (const id of MOBILE_DEFAULT_CHECKED) delete settings[id];
-  }
-  if (rev < 5) {
-    for (const id of CARB_INPUT_IDS) if (id !== "idleScrew") delete settings[id];
-  }
-  settings._rev = USER_SETTINGS_REVISION;
-  return settings;
-}
-
 function restoreUserSettingsToInputs() {
   applyMobileDefaults();
-  const settings = migrateUserSettings(readUserSettings());
-  writeUserSettings(settings);
+  restoreEngineSettings({ mobile: isMobileDevice });
+  const settings = readUserSettings();
   for (const input of getPersistedInputs()) {
     if (!(input.id in settings)) continue;
     const v = settings[input.id];
@@ -147,8 +130,8 @@ function resetCarbSettings() {
     const el = document.getElementById(id);
     if (el) el.value = String(val[id]);
   }
-  updateCarbSettingLabels();
   saveUserSettingsFromInputs();
+  updateCarbSettingLabels();
 }
 
 /** Сброс полей раздела к значениям из разметки (атрибуты value / checked). */
@@ -158,13 +141,14 @@ function resetInputsToMarkupDefaults(container) {
     if (input.type === "checkbox") input.checked = input.defaultChecked;
     else input.value = input.defaultValue;
   }
-  updateCarbSettingLabels();
   saveUserSettingsFromInputs();
+  updateCarbSettingLabels();
 }
 
 function initUserSettings() {
   restoreUserSettingsToInputs();
-  for (const input of getPersistedInputs()) {
+  // Поля EngineSettings пишут в объект сами (engine-settings.ts, до этих слушателей).
+  for (const input of document.querySelectorAll("input[data-persist]")) {
     input.addEventListener(input.type === "checkbox" ? "change" : "input", () => {
       updateCarbSettingLabels();
       saveUserSettingsFromInputs();
@@ -223,4 +207,4 @@ globalThis.TwostrokeModules.userSettings = {
   resetCarbSettings
 };
 
-export { MOBILE_DEFAULT_CHECKED, USER_SETTINGS_REVISION, USER_SETTINGS_STORAGE_KEY, applyMobileDefaults, formatTurns, getPersistedInputs, initUserSettings, migrateUserSettings, readUserSettings, resetCarbSettings, resetInputsToMarkupDefaults, restoreUserSettingsToInputs, saveUserSettingsFromInputs, updateCarbSettingLabels, updateThermalSettingLabels, writeUserSettings };
+export { MOBILE_DEFAULT_CHECKED, USER_SETTINGS_STORAGE_KEY, applyMobileDefaults, formatTurns, getPersistedInputs, initUserSettings, readUserSettings, resetCarbSettings, resetInputsToMarkupDefaults, restoreUserSettingsToInputs, saveUserSettingsFromInputs, updateCarbSettingLabels, updateThermalSettingLabels, writeUserSettings };

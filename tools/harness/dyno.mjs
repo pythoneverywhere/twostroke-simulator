@@ -4,10 +4,12 @@
 //
 //   node tools/harness/dyno.mjs [2t|4t] [--headless | --worker] [--from 3000] [--to 12000] [--step 500] [--json файл]
 //                                [--parts crank=crank-light,reed=reed-6-carbon]   (детали каталога, 2Т)
+//                                [--simplified]   (2Т, --headless/--worker: упрощённая модель, SimSettings)
 //
 // Эффективный момент = индикаторный − трение (то, что поглощает тормоз стенда).
 import { loadLegacySim } from "./legacy-loader.mjs";
 import { writeFileSync } from "node:fs";
+import { defaultSimSettings } from "../../js/engine-core/tune/legacy.ts";
 
 const RHO_AMB = 101325 / (287.05 * 293.15);
 
@@ -36,12 +38,13 @@ const ENGINES = {
  * Развёртка. settleSec — сколько держать точку до замера (волны в трубе, тепловое
  * состояние камеры), measureSec — окно усреднения.
  */
-export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0.5, measureSec = 0.5, seed = 7, throttle = 1, headless = false, worker = false, frameDtSec, parts = null } = {}) {
+export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0.5, measureSec = 0.5, seed = 7, throttle = 1, headless = false, worker = false, frameDtSec, parts = null, simplified = false } = {}) {
   const E = ENGINES[kind];
   if ((headless || worker) && kind !== "2t") throw new Error("без браузера пока только ядро 2Т");
   const fopt = frameDtSec ? { frameDtSec } : {};
   // Без браузера — только через EngineCore: в этом процессе (headless) или в потоке (worker).
-  if (headless || worker) return runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, mode: worker ? "worker" : "direct", ...fopt });
+  if (headless || worker) return runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, simplified, mode: worker ? "worker" : "direct", ...fopt });
+  if (simplified) throw new Error("--simplified — только с --headless или --worker (ядро через EngineCore)");
   const sim = await loadLegacySim({ query: E.query, seed, ...fopt });
   if (parts && kind === "2t") {
     // Детали из каталога ставятся до прогрева (как на заглушенном моторе).
@@ -74,11 +77,12 @@ export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0
 }
 
 /** Стенд 2Т через EngineCore: тормоз — connectLoad({ kind: "brake" }), газ — ввод водителя. */
-async function runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, mode, frameDtSec }) {
+async function runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, mode, frameDtSec, simplified = false }) {
   const E = ENGINES["2t"];
   const { openCore } = await import("./core-driver.mjs");
   // Детали из каталога ставятся до прогрева (как на заглушенном моторе).
-  const drv = await openCore({ mode, build: parts ? { selection: parts } : null, ...(frameDtSec ? { frameDtSec } : {}) });
+  const sim = simplified ? { ...defaultSimSettings(), simplifiedPhysics: true } : undefined;
+  const drv = await openCore({ mode, build: parts ? { selection: parts } : null, sim, ...(frameDtSec ? { frameDtSec } : {}) });
   const { core } = drv;
   await drv.run(0.5); // поплавковая камера
   await core.warmUp();
@@ -98,7 +102,7 @@ async function runDynoCore({ from, to, step, settleSec, measureSec, throttle, pa
   }
   const primaryCR = (await core.readOutputs()).crankcaseCompressionRatio;
   await drv.close();
-  return { kind: "2t", Vd, points, errors: drv.errors.slice(), parts, primaryCR, via: mode === "worker" ? "EngineCore в worker_threads" : "EngineCore в процессе" };
+  return { kind: "2t", Vd, points, errors: drv.errors.slice(), parts, primaryCR, via: (mode === "worker" ? "EngineCore в worker_threads" : "EngineCore в процессе") + (simplified ? ", упрощённая модель" : "") };
 }
 
 /** Точка стенда по приращениям накопительных счётчиков за окно измерения. */
@@ -156,6 +160,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     step: opt("step") ? Number(opt("step")) : 500,
     headless: args.includes("--headless"),
     worker: args.includes("--worker"),
+    simplified: args.includes("--simplified"),
     parts: opt("parts") ? Object.fromEntries(opt("parts").split(",").map((kv) => kv.split("="))) : null
   });
   console.log(formatDyno(res));

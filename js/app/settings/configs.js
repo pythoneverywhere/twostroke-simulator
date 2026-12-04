@@ -1,10 +1,12 @@
 import { REG } from "../registry.ts";
 import { isMobileDevice } from "../core.js";
 import { saveUserSettingsFromInputs, updateCarbSettingLabels } from "./user-settings.js";
+import { applyEngineSettings, getEngineSettings } from "../../ui/settings/engine-settings.ts";
+import { CONFIG_CODE_PREFIX_DEFLATE, CONFIG_CODE_PREFIX_PLAIN, CONFIG_FORMAT, CONFIG_HASH_KEY, CONFIG_VERSION, applyConfigToSettings, decodeConfigText as decodeConfigCode, encodeConfigCode, migrateConfig } from "../../engine-core/tune/config-format.ts";
+import { defaultEngineSettings } from "../../engine-core/tune/legacy.ts";
 import { drawIgnitionMap } from "./ignition-map.js";
 import { EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";
 import { exitGeometryEditor, getGeometryProblem, resetSimulationForGeometry, updateGeometryInfo } from "../editor/geometry-editor.js";
-import { IGNITION_MAP_RPM, clampIgnitionDeg, saveIgnitionMap } from "../physics/ignition.ts";
 import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
 import { EngineModel } from "../../engine-model.js";
 import { engine } from "../physics/engine-state.ts";
@@ -15,28 +17,26 @@ import { SLOT_IDS } from "../../engine-core/parts/catalog-2t.ts";
 /**
  * Конфиги: именованные снимки настроек (вкладка «Конфиги»).
  * При сохранении пользователь выбирает разделы — всё, только геометрию, только карбюратор и т.д.
- * Конфиг применяется на месте (без перезагрузки): ползунки получают значения, карта зажигания
- * перерисовывается, геометрия и резонатор пересобираются тем же путём, что и «Сохранить» в редакторе.
+ * Конфиг применяется на месте (без перезагрузки): настройки мотора (EngineSettings) уходят в ядро
+ * и в поля, карта зажигания перерисовывается, геометрия и резонатор пересобираются тем же путём,
+ * что и «Сохранить» в редакторе.
+ * Формат (версия 2) и код для обмена — engine-core/tune/config-format.ts; конфиги версии 1 (поля
+ * панели по id) переводятся в v2 при чтении — из списка, ссылки, кода и файла.
  * Поделиться — ссылка/код (JSON → deflate → base64url) или файл .json; импорт — из ссылки, кода или файла.
  */
 const CONFIGS_STORAGE_KEY = "twostroke.configs.v1";
-const CONFIG_FORMAT = "twostroke.config";
-const CONFIG_VERSION = 1;
-const CONFIG_CODE_PREFIX_DEFLATE = "TSC1.";
-const CONFIG_CODE_PREFIX_PLAIN = "TSC0.";
-const CONFIG_HASH_KEY = "cfg=";
 
-// Разделы конфига. inputs — поля панели (data-persist), special — данные вне ползунков.
+// Разделы конфига: какие куски EngineSettings в них входят (capture); special — данные вне настроек мотора.
 const CONFIG_SECTIONS = [
   { id: "geometry", label: "Геометрия двигателя", hint: "цилиндр, ход, шатун, окна, каналы, картер", special: true },
   { id: "pipe", label: "Резонатор", hint: "профиль выхлопной трубы", special: true },
-  { id: "carb", label: "Карбюратор", hint: "винты, жиклёры, игла, срез, поплавок", inputs: ["idleScrew", "airScrew", "pilotJet", "mainJet", "mainAirJet", "needleClip", "needleD", "needleTaper", "cutaway", "floatHeight", "powerJet"] },
-  { id: "ignition", label: "Зажигание", hint: "карта опережения, отсечка", inputs: ["revLimiterOn", "revLimiterRpm"], special: true },
-  { id: "engine", label: "Детали двигателя", hint: "детали из каталога, зазоры", inputs: ["pistonClearance", "ringEndGap"], special: true },
-  { id: "model", label: "Мотоцикл", hint: "масса гонщика", inputs: ["riderMass"] },
-  { id: "environment", label: "Температура", hint: "воздух, высота, ускорение нагрева", inputs: ["ambientTemp", "altitude", "thermalAccel"] },
-  { id: "controls", label: "Управление и звук", hint: "газ, сцепление, громкость", inputs: ["throttle", "clutchSpeed", "masterVolume"] },
-  { id: "physics", label: "Физика", hint: "упрощённая физика", inputs: ["simplifiedPhysics"] }
+  { id: "carb", label: "Карбюратор", hint: "винты, жиклёры, игла, срез, поплавок", capture: (s) => ({ tune: { carb: s.tune.carb } }) },
+  { id: "ignition", label: "Зажигание", hint: "карта опережения, отсечка", capture: (s) => ({ tune: { ignition: s.tune.ignition } }) },
+  { id: "engine", label: "Детали двигателя", hint: "детали из каталога, зазоры", special: true, capture: (s) => ({ tune: { assembly: s.tune.assembly } }) },
+  { id: "model", label: "Мотоцикл", hint: "масса гонщика", capture: (s) => ({ rider: { massKg: s.rider.massKg } }) },
+  { id: "environment", label: "Температура", hint: "воздух, высота, ускорение нагрева", capture: (s) => ({ ambient: { tempC: s.ambient.tempC, altitudeM: s.ambient.altitudeM }, sim: { thermalAccel: s.sim.thermalAccel } }) },
+  { id: "controls", label: "Управление и звук", hint: "газ, сцепление, громкость", capture: (s) => ({ rider: { throttleRate: s.rider.throttleRate, clutchRate: s.rider.clutchRate } }) },
+  { id: "physics", label: "Физика", hint: "упрощённая физика", capture: (s) => ({ sim: { simplifiedPhysics: s.sim.simplifiedPhysics } }) }
 ];
 
 const CONFIG_PRESETS = {
@@ -50,10 +50,21 @@ const configUi = { status: null, statusTimer: 0 };
 
 // ───────────── хранилище ─────────────
 
+/** Список конфигов; версии 1 переводятся в v2 (в хранилище — при следующей записи списка). */
 function readConfigs() {
   try {
     const raw = JSON.parse(localStorage.getItem(CONFIGS_STORAGE_KEY) || "null");
-    return Array.isArray(raw) ? raw.filter(isValidConfig) : [];
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const c of raw) {
+      try {
+        const cfg = migrateConfig(c);
+        if (isValidConfig(cfg)) out.push(cfg);
+      } catch {
+        // не конфиг — пропускаем
+      }
+    }
+    return out;
   } catch {
     return [];
   }
@@ -89,33 +100,20 @@ function uniqueConfigName(name, list, exceptId) {
 
 // ───────────── снимок текущих настроек ─────────────
 
-function readInputValue(id) {
-  const el = document.getElementById(id);
-  if (!el) return undefined;
-  if (el.type === "checkbox") return el.checked;
-  const n = Number(el.value);
-  return Number.isFinite(n) ? n : undefined;
-}
-
 function captureConfigSection(id) {
   const def = CONFIG_SECTIONS.find(s => s.id === id);
   if (!def) return null;
-  const out = {};
-  if (def.inputs) {
-    for (const inputId of def.inputs) {
-      const v = readInputValue(inputId);
-      if (v !== undefined) out[inputId] = v;
-    }
-  }
+  const out = def.capture ? JSON.parse(JSON.stringify(def.capture(getEngineSettings()))) : {};
   if (id === "geometry") {
     // Применённая геометрия (несохранённые правки открытого редактора не попадают).
     out.raw = cloneRawGeometry(geoEditor.appliedRaw);
   } else if (id === "pipe") {
     out.points = cloneExhaustPipeProfile(geoEditor.appliedPipe || EXHAUST_PIPE_PROFILES.expansion);
-  } else if (id === "ignition") {
-    out.map = REG.ignitionMap.slice();
   } else if (id === "engine") {
     out.parts = { ...engineSelection };
+  } else if (id === "controls") {
+    const vol = Number(document.getElementById("masterVolume")?.value);
+    if (Number.isFinite(vol)) out.ui = { masterVolume: vol };
   }
   return out;
 }
@@ -138,28 +136,13 @@ function captureConfig(name, sectionIds) {
 
 // ───────────── применение ─────────────
 
-function applyConfigInputs(values) {
-  for (const [id, v] of Object.entries(values)) {
-    const el = document.getElementById(id);
-    if (!el || !el.hasAttribute("data-persist")) continue;
-    if (el.type === "checkbox") {
-      if (typeof v !== "boolean") continue;
-      el.checked = v;
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    } else if (Number.isFinite(Number(v))) {
-      el.value = String(v);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-  }
-}
-
-function applyConfigIgnitionMap(map) {
-  if (!Array.isArray(map) || map.length !== IGNITION_MAP_RPM.length) return false;
-  if (!map.every(v => Number.isFinite(Number(v)))) return false;
-  REG.ignitionMap = map.map(v => clampIgnitionDeg(Number(v)));
-  saveIgnitionMap();
-  drawIgnitionMap();
-  return true;
+/** Громкость из конфига — в поле (настройка интерфейса, не мотора). */
+function applyConfigUi(ui) {
+  const v = Number(ui && ui.masterVolume);
+  const el = document.getElementById("masterVolume");
+  if (!el || !Number.isFinite(v)) return;
+  el.value = String(v);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /** Конфиги до каталога деталей: галочка «чугунная гильза» = такой цилиндр и поршень со вставками. */
@@ -218,11 +201,14 @@ function applyConfigGeometry(geomSection, pipeSection) {
 function applyConfig(cfg) {
   const s = cfg.sections || {};
   const notes = [];
-  // Сначала ползунки (в т.ч. «Упрощённая модель»), затем геометрия — она перезапускает физику.
-  for (const def of CONFIG_SECTIONS) {
-    if (def.inputs && s[def.id]) applyConfigInputs(s[def.id]);
+  // Сначала настройки мотора (в т.ч. «Упрощённая модель»), затем геометрия — она перезапускает физику.
+  try {
+    applyEngineSettings(applyConfigToSettings(getEngineSettings(), s));
+  } catch (err) {
+    notes.push(`настройки мотора не применены (${err && err.message ? err.message : err})`);
   }
-  if (s.ignition && s.ignition.map && !applyConfigIgnitionMap(s.ignition.map)) notes.push("карта зажигания повреждена — пропущена");
+  if (s.controls && s.controls.ui) applyConfigUi(s.controls.ui);
+  drawIgnitionMap();
   const parts = s.engine && (s.engine.parts || getLegacyConfigParts(s.engine));
   if (parts) {
     const note = applyConfigParts(parts);
@@ -236,89 +222,34 @@ function applyConfig(cfg) {
       notes.push(`геометрия не применена (${err && err.message ? err.message : err})`);
     }
   }
-  if (typeof updateCarbSettingLabels === "function") updateCarbSettingLabels();
-  if (typeof saveUserSettingsFromInputs === "function") saveUserSettingsFromInputs();
+  saveUserSettingsFromInputs();
+  updateCarbSettingLabels();
   return notes;
 }
 
 // ───────────── код для обмена ─────────────
-
-function bytesToBase64Url(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function base64UrlToBytes(s) {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-async function pipeThroughStream(bytes, stream) {
-  const res = new Response(new Blob([bytes]).stream().pipeThrough(stream));
-  return new Uint8Array(await res.arrayBuffer());
-}
 
 /** Конфиг для передачи — без локального id. */
 function getShareableConfig(cfg) {
   return { format: CONFIG_FORMAT, version: CONFIG_VERSION, name: cfg.name, createdAt: cfg.createdAt, sections: cfg.sections };
 }
 
-async function encodeConfigCode(cfg) {
-  const bytes = new TextEncoder().encode(JSON.stringify(getShareableConfig(cfg)));
-  if (typeof CompressionStream === "function") {
-    try {
-      return CONFIG_CODE_PREFIX_DEFLATE + bytesToBase64Url(await pipeThroughStream(bytes, new CompressionStream("deflate-raw")));
-    } catch {
-      // без сжатия
-    }
-  }
-  return CONFIG_CODE_PREFIX_PLAIN + bytesToBase64Url(bytes);
-}
-
-/** Принимает ссылку, код или JSON. Возвращает конфиг или бросает ошибку с понятным текстом. */
+/** Принимает ссылку, код или JSON. Возвращает конфиг (v2) или бросает ошибку с понятным текстом. */
 async function decodeConfigText(text) {
-  let t = String(text || "").trim();
-  if (!t) throw new Error("пусто");
-  const hashAt = t.indexOf(`#${CONFIG_HASH_KEY}`);
-  if (hashAt >= 0) t = t.slice(hashAt + 1 + CONFIG_HASH_KEY.length);
-  t = t.replace(/\s+/g, "");
-  let json;
-  if (t.startsWith("{")) {
-    json = String(text).trim();
-  } else if (t.startsWith(CONFIG_CODE_PREFIX_DEFLATE)) {
-    if (typeof DecompressionStream !== "function") throw new Error("браузер не умеет распаковывать код");
-    const bytes = await pipeThroughStream(base64UrlToBytes(t.slice(CONFIG_CODE_PREFIX_DEFLATE.length)), new DecompressionStream("deflate-raw"));
-    json = new TextDecoder().decode(bytes);
-  } else if (t.startsWith(CONFIG_CODE_PREFIX_PLAIN)) {
-    json = new TextDecoder().decode(base64UrlToBytes(t.slice(CONFIG_CODE_PREFIX_PLAIN.length)));
-  } else {
-    throw new Error("это не код конфига");
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    throw new Error("код повреждён");
-  }
-  return sanitizeImportedConfig(parsed);
+  return sanitizeImportedConfig(await decodeConfigCode(text));
 }
 
 function sanitizeImportedConfig(raw) {
-  if (!raw || typeof raw !== "object" || raw.format !== CONFIG_FORMAT) throw new Error("это не конфиг двигателя");
-  if (Number(raw.version) > CONFIG_VERSION) throw new Error("конфиг из более новой версии симулятора");
+  const cfg = migrateConfig(raw);
   const sections = {};
   for (const def of CONFIG_SECTIONS) {
-    const src = raw.sections && raw.sections[def.id];
+    const src = cfg.sections[def.id];
     if (!src || typeof src !== "object") continue;
     const out = {};
-    for (const id of def.inputs || []) {
-      const v = src[id];
-      if (typeof v === "boolean" || Number.isFinite(v)) out[id] = v;
+    for (const g of ["tune", "ambient", "rider", "sim"]) {
+      if (src[g] && typeof src[g] === "object") out[g] = src[g];
     }
+    if (def.id === "controls" && src.ui && Number.isFinite(Number(src.ui.masterVolume))) out.ui = { masterVolume: Number(src.ui.masterVolume) };
     if (def.id === "geometry" && src.raw && typeof src.raw === "object") out.raw = globalThis.GeometrySharedConfig.normalizeGeometry(src.raw);
     if (def.id === "pipe") {
       const pts = normalizeExhaustPipeProfile(src.points);
@@ -328,15 +259,17 @@ function sanitizeImportedConfig(raw) {
       const parts = src.parts && typeof src.parts === "object" ? src.parts : getLegacyConfigParts(src);
       if (parts) out.parts = normalizeSelection(parts);
     }
-    if (def.id === "ignition" && Array.isArray(src.map) && src.map.length === IGNITION_MAP_RPM.length
-      && src.map.every(v => Number.isFinite(Number(v)))) {
-      out.map = src.map.map(v => clampIgnitionDeg(Number(v)));
-    }
     if (Object.keys(out).length) sections[def.id] = out;
   }
   if (!Object.keys(sections).length) throw new Error("в конфиге нет настроек");
-  const name = String(raw.name || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Полученный конфиг";
-  const createdAt = typeof raw.createdAt === "string" && !Number.isNaN(Date.parse(raw.createdAt)) ? raw.createdAt : new Date().toISOString();
+  // Куски настроек мотора должны ложиться на EngineSettings (типы, длина карты): иначе — ошибка.
+  try {
+    applyConfigToSettings(defaultEngineSettings(), sections);
+  } catch (err) {
+    throw new Error(`конфиг повреждён: ${err && err.message ? err.message : err}`);
+  }
+  const name = String(cfg.name || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Полученный конфиг";
+  const createdAt = typeof cfg.createdAt === "string" && !Number.isNaN(Date.parse(cfg.createdAt)) ? cfg.createdAt : new Date().toISOString();
   return { format: CONFIG_FORMAT, version: CONFIG_VERSION, id: makeConfigId(), name, createdAt, sections };
 }
 
@@ -686,4 +619,4 @@ globalThis.TwostrokeModules.configs = {
   decodeConfigText
 };
 
-export { CONFIGS_STORAGE_KEY, CONFIG_CODE_PREFIX_DEFLATE, CONFIG_CODE_PREFIX_PLAIN, CONFIG_FORMAT, CONFIG_HASH_KEY, CONFIG_PRESETS, CONFIG_SECTIONS, CONFIG_VERSION, addImportedConfig, applyConfig, applyConfigGeometry, applyConfigIgnitionMap, applyConfigInputs, base64UrlToBytes, bytesToBase64Url, captureConfig, captureConfigSection, configUi, copyText, decodeConfigText, encodeConfigCode, findConfig, formatConfigDate, getSelectedConfigSections, getShareableConfig, importConfigFromLocationHash, initConfigsPane, isShareableLocation, isValidConfig, makeButton, makeConfigId, onApplyConfig, onDeleteConfig, onDownloadConfig, onImportConfigFile, onImportConfigText, onOverwriteConfig, onRenameConfig, onSaveConfig, onShareConfig, pipeThroughStream, readConfigs, readInputValue, renderConfigList, renderConfigSectionPicker, sanitizeImportedConfig, setConfigStatus, setSelectedConfigSections, syncConfigPresetButtons, uniqueConfigName, writeConfigs };
+export { CONFIGS_STORAGE_KEY, CONFIG_CODE_PREFIX_DEFLATE, CONFIG_CODE_PREFIX_PLAIN, CONFIG_FORMAT, CONFIG_HASH_KEY, CONFIG_PRESETS, CONFIG_SECTIONS, CONFIG_VERSION, addImportedConfig, applyConfig, applyConfigGeometry, applyConfigUi, captureConfig, captureConfigSection, configUi, copyText, decodeConfigText, encodeConfigCode, findConfig, formatConfigDate, getSelectedConfigSections, getShareableConfig, importConfigFromLocationHash, initConfigsPane, isShareableLocation, isValidConfig, makeButton, makeConfigId, onApplyConfig, onDeleteConfig, onDownloadConfig, onImportConfigFile, onImportConfigText, onOverwriteConfig, onRenameConfig, onSaveConfig, onShareConfig, readConfigs, renderConfigList, renderConfigSectionPicker, sanitizeImportedConfig, setConfigStatus, setSelectedConfigSections, syncConfigPresetButtons, uniqueConfigName, writeConfigs };

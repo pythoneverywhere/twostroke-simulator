@@ -3,12 +3,14 @@
  * Сообщения — простые данные (structured clone), ответ на запрос — с тем же id.
  * Шаги идут пачкой кадров (step), чтобы не гонять по сообщению на кадр.
  */
-import type { DrivetrainLoad, EngineBuildSpec, EngineInitOptions, EngineTune, WearSnapshot } from "../api.ts";
+import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineInitOptions, EngineTune, WearSnapshot } from "../api.ts";
 import type { ReplayFrame } from "../rider-inputs.ts";
 
 export type CoreRequest =
   | { id: number; op: "init"; build: EngineBuildSpec | null; tune: EngineTune | null; wear: WearSnapshot | null; opts?: EngineInitOptions }
-  /** Кадры по порядку; collect — вернуть выход после каждого кадра (иначе — только после последнего). */
+  | { id: number; op: "configure"; patch: EngineConfigPatch }
+  | { id: number; op: "readSettings" }
+  /** Кадры по порядку (configure кадра — до его шага); collect — вернуть выход после каждого кадра (иначе — только после последнего). */
   | { id: number; op: "step"; frames: ReplayFrame[]; collect?: boolean }
   | { id: number; op: "readOutputs" }
   | { id: number; op: "readWear" }

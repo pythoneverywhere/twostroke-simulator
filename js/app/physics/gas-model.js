@@ -11,7 +11,7 @@ import { getThrottle, kickStarterTorque, recordChamberRatioSample } from "./cont
 import { getIgnitionAdvanceDeg } from "./ignition.ts";
 import { EngineModel } from "../../engine-model.js";
 import { PhysicsRng } from "../../physics-rng.ts";
-import { coreInput } from "../../engine-core/env.ts";
+import { coreSim, coreTune } from "../../engine-core/env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "P_AMB_SEA", { get: () => P_AMB_SEA, configurable: true, enumerable: true });
@@ -159,8 +159,7 @@ const PHYS_DT_MAX_SIMPLIFIED = PHYS_DT_MAX;
 const PHYS_DT_STOPPED_SIMPLIFIED = 1e-4;
 
 function isSimplifiedPhysics() {
-  const el = coreInput("simplifiedPhysics");
-  return Boolean(el && el.checked);
+  return coreSim().simplifiedPhysics;
 }
 
 /** Целевой шаг физики, с, при угловой скорости omega (рад/с). */
@@ -454,9 +453,9 @@ function getCrankcaseMinVolumeM3(dims) {
 
 /** Порог ограничителя CDI, об/мин, или Infinity, если ограничитель выключен. */
 function getRevLimiterRpm() {
-  const on = coreInput("revLimiterOn");
-  if (!on || !on.checked) return Infinity;
-  const v = Number(coreInput("revLimiterRpm")?.value);
+  const ign = coreTune().ignition;
+  if (!ign.revLimiterOn) return Infinity;
+  const v = ign.revLimiterRpm;
   return Number.isFinite(v) ? v : engineSpec.revLimiterDefaultRpm;
 }
 
@@ -1852,8 +1851,7 @@ function getPreIgnitionRad() {
 }
 
 function getTimeScale() {
-  const input = coreInput("timeScale");
-  const v = input ? Number(input.value) : 100;
+  const v = coreSim().timeScale;
   if (!Number.isFinite(v)) return 1;
   // 100 → реальное время, 50 → ×0.1, 0 → ×0.01 (логарифмическая шкала).
   return 0.01 * Math.pow(10, Math.max(0, Math.min(100, v)) / 50);

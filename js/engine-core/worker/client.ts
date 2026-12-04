@@ -3,7 +3,7 @@
  * асинхронно (через границу потока синхронно нельзя). Транспорт (Web Worker / worker_threads)
  * передаёт создатель — этот файл не знает ни о DOM, ни о Node.
  */
-import type { DrivetrainLoad, EngineBuildSpec, EngineEvent, EngineInitOptions, EngineOutputs, EngineTune, WearSnapshot } from "../api.ts";
+import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineEvent, EngineInitOptions, EngineOutputs, EngineSettings, EngineTune, WearSnapshot } from "../api.ts";
 import type { ReplayFrame, RiderInputRecord, RiderInputs } from "../rider-inputs.ts";
 import type { CoreRequest, CoreResponse, MessageEndpoint } from "./protocol.ts";
 
@@ -50,6 +50,12 @@ export class WorkerEngineCore {
 
   init(build: EngineBuildSpec | null, tune: EngineTune | null, wear: WearSnapshot | null, opts?: EngineInitOptions): Promise<void> {
     return this.call({ op: "init", build, tune, wear, opts });
+  }
+  configure(patch: EngineConfigPatch): Promise<void> {
+    return this.call({ op: "configure", patch });
+  }
+  readSettings(): Promise<EngineSettings> {
+    return this.call({ op: "readSettings" });
   }
   /** Один кадр. Возвращает выход после него. */
   step(dt: number, inputs?: RiderInputs | null): Promise<EngineOutputs> {
