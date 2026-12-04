@@ -4,6 +4,7 @@ import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { carbSectionAnchors, drawCarbSection } from "./carb-section.js";
+import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 
 /**
  * Карбюратор 2Т (Keihin PWK38S) в разрезе: бак, краник, шланг — в пикселях сцены; сам карбюратор —
@@ -17,8 +18,8 @@ function drawCarburetor() {
   const { T, B, H, slideX1, tank, tap } = lay;
   const edge = "#9aa8ba";
   const fuelCol = "#e0b341";
-  const timeScale = Math.max(0.01, REG.getTimeScale());
-  const airMdot = REG.gasModel.frame && REG.gasModel.frame.dt > 0 ? REG.gasModel.frame.throttle.a / REG.gasModel.frame.dt : 0;
+  const timeScale = Math.max(0.01, getTimeScale());
+  const airMdot = gasModel.frame && gasModel.frame.dt > 0 ? gasModel.frame.throttle.a / gasModel.frame.dt : 0;
   carbState.lineFlowPhase = ((carbState.lineFlowPhase || 0) + carbState.inflow * 6000 * realDt * timeScale) % 14;
   const k = H / (carbSpec.boreM * 1000);          // px на мм
   const midY = (T + B) / 2;

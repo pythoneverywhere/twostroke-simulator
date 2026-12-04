@@ -3,7 +3,8 @@ import { PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, ctx, mixtureParticleRadius, mix
 import { buildUnifiedGrayPath, getPistonSolidBounds, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
-import { P_AMB } from "../../engine-core/two-stroke/gas-model.js";
+import { AFR_STOICH, P_AMB, gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { getCylinderSectionGeom, getPistonCrownTopY } from "../../engine-core/two-stroke/cylinder-section.js";
 
 function applyParticleRadius() {
   setMixtureParticleRadius(2.0);
@@ -20,9 +21,9 @@ function applyParticleRadius() {
 let pressureLayer = null;
 
 function drawPressureField() {
-  if (!REG.gasModel.initialized || !REG.gasModel.vol) return;
+  if (!gasModel.initialized || !gasModel.vol) return;
   if (!unifiedGrayPath) setUnifiedGrayPath(buildUnifiedGrayPath());
-  const vol = REG.gasModel.vol;
+  const vol = gasModel.vol;
   const colorOf = (p) => {
     const g = p / P_AMB - 1;
     if (Math.abs(g) < 0.006) return null;
@@ -98,7 +99,7 @@ function drawPressureField() {
   fillHere(cExhaust);
   // Окно выпуска занимает дугу зеркала: в проекции оно начинается внутри цилиндра (x = ось + R·cos α).
   {
-    const exw = REG.getCylinderSectionGeom().exhaust;
+    const exw = getCylinderSectionGeom().exhaust;
     clipGray(rect(exw.winX0, exw.top, boreRight, exw.bottom));
     fillHere(cExhaust);
   }
@@ -121,7 +122,7 @@ function drawPressureField() {
   g.moveTo(ps.left, pistonY);
   for (let i = 1; i <= 12; i += 1) {
     const x = ps.left + ((ps.right - ps.left) * i) / 12;
-    g.lineTo(x, REG.getPistonCrownTopY(x, pistonY));
+    g.lineTo(x, getPistonCrownTopY(x, pistonY));
   }
   g.lineTo(ps.right, ps.bottom);
   g.quadraticCurveTo((ps.left + ps.right) * 0.5, ps.bottom - 2 * ps.concavity, ps.left, ps.bottom);
@@ -154,11 +155,11 @@ function drawPressureField() {
 function getRegionMixturePhi() {
   const phis = [1, 1, 1, 1, 1];
   const keys = REG.flowField && REG.flowField.regionVolumeKey;
-  if (!keys || !REG.gasModel || !REG.gasModel.vol) return phis;
+  if (!keys || !gasModel || !gasModel.vol) return phis;
   for (let r = 1; r <= 4; r += 1) {
-    const v = REG.gasModel.vol[keys[r]];
+    const v = gasModel.vol[keys[r]];
     if (!v || v.a <= 1e-12) continue;
-    phis[r] = Math.max(0, (REG.AFR_STOICH * v.f) / v.a);
+    phis[r] = Math.max(0, (AFR_STOICH * v.f) / v.a);
   }
   return phis;
 }

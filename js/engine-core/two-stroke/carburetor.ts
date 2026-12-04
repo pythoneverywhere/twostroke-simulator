@@ -7,10 +7,7 @@ import { PWK38S, areaToJetNumber, bowlLevel, carbStep, createCarbState, fillBowl
 import { P_AMB } from "./gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "CARB_DEFAULTS", { get: () => CARB_DEFAULTS, configurable: true, enumerable: true });
-REG.getCarbSettings = getCarbSettings;
 REG.toggleFuelTap = toggleFuelTap;
-REG.getCarbLayout = getCarbLayout;
 REG.isFuelTapHit = isFuelTapHit;
 
 
@@ -205,6 +202,5 @@ const modulesHost = globalThis as unknown as { TwostrokeModules?: Record<string,
 modulesHost.TwostrokeModules = modulesHost.TwostrokeModules || {};
 modulesHost.TwostrokeModules.carburetor = { carbSpec, carbState, CARB_DEFAULTS, getCarbSettings, toggleFuelTap: REG.toggleFuelTap, setFuelTapOpen };
 
-Object.defineProperty(REG, "CARB_DEFAULTS", { value: CARB_DEFAULTS, writable: false, configurable: true, enumerable: true });
 
 export { CARB_CALIBRATION_AFR, CARB_DEFAULTS, addBellFuel, carbSpec, carbState, getBowlFuelLevelM, getCarbLayout, getCarbSettings, getCarbSlideDownstreamX, getCarbSlideGap, getCarbSlideLiftFraction, initCarburetor, isFuelTapHit, jetAreaToNumber, readCarbInput, setFuelTapOpen, stepCarburetor, toggleFuelTap };

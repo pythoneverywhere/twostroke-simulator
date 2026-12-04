@@ -1,7 +1,8 @@
 import { REG } from "../../engine-core/registry.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
-import { WEAR_PARTS, canRepairEngine, engineWear, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../../engine-core/two-stroke/wear.js";
+import { WEAR_PARTS, canRepairEngine, engineWear, getWearClearanceExtraM, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearRingGapExtraM, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../../engine-core/two-stroke/wear.js";
 import { formatCompressionRow } from "../render/thermal-render.js";
+import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.updateRepairTab = updateRepairTab;
@@ -37,7 +38,7 @@ function showRepairNotice(text) {
 function describeWearPart(id) {
   const W = engineWear;
   const s = W.parts[id];
-  const th = REG.engineThermal;
+  const th = engineThermal;
   const pct = (v) => `${Math.round(v * 100)}%`;
   if (s.broken) return { text: `СЛОМАНО${s.cause ? `: ${s.cause}` : ""}`, effect: getBrokenEffectText(id, s) };
   switch (id) {
@@ -46,11 +47,11 @@ function describeWearPart(id) {
       if (s.scuff > 0.01) bits.push(`задиры ${pct(s.scuff)}`);
       if (s.damage > 0.01) bits.push(`трещины ${pct(s.damage)}`);
       if (th.holed > 0.01) bits.push(`прогар ${pct(th.holed)}`);
-      const clr = (th.coldClearanceM + REG.getWearClearanceExtraM()) * 1e3;
+      const clr = (th.coldClearanceM + getWearClearanceExtraM()) * 1e3;
       return { text: bits.join(", "), effect: `Холодный зазор ${clr.toFixed(3)} мм${s.wear > 0.5 ? " — стучит при перекладке" : ""}` };
     }
     case "ring": {
-      const gap = (th.ringGapColdM + REG.getWearRingGapExtraM()) * 1e3;
+      const gap = (th.ringGapColdM + getWearRingGapExtraM()) * 1e3;
       return { text: `износ ${pct(s.wear)}${s.damage > 0.01 ? `, перегрузки ${pct(s.damage)}` : ""}`, effect: `Зазор в замке ${gap.toFixed(2)} мм (норма 0.2–0.4, предел ~0.8)` };
     }
     case "cylinder":

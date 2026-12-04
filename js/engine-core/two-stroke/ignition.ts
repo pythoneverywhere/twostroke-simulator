@@ -1,5 +1,4 @@
 import { engine } from "./engine-state.ts";
-import { REG } from "../registry.ts";
 import { coreTune } from "../env.ts";
 import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg } from "../tune/engine-tune.ts";
 
@@ -9,7 +8,6 @@ import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNIT
  * (init / configure), а редактор на графике — через ядро. Сетка оборотов, карта по умолчанию и
  * пределы — engine-core/tune/engine-tune.ts.
  */
-Object.defineProperty(REG, "ignitionMap", { get: () => getIgnitionMap(), configurable: true, enumerable: true });
 
 /** Текущая карта (не менять на месте: новая карта — через EngineCore.configure). */
 function getIgnitionMap(): readonly number[] {

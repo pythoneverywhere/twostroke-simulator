@@ -2,13 +2,15 @@ import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, setUnifiedGrayPath, unifiedGrayPath } from "../core.js";
 import { buildUnifiedGrayPath, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
-import { getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
+import { engineThermal, getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { coolingWindState, getThermalWallZones } from "./thermal-render.js";
 import { castingColor, drawBoltHead, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX } from "./engine-body-render.js";
 import { clipToCastingPart, getCrankcaseOuterR } from "./engine-parts-render.js";
 import { TRANSMISSION_LAYOUT_MM, circlePoints, convexHull, getUnifiedCaseColor, getUnifiedCaseLugs, isInsideConvexPoly, tracePolys, undoEngineTiltTransform } from "./transmission-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { drawCarbExteriorMm } from "./carb-section.js";
+import { getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
+import { getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.isExteriorView = isExteriorView;
@@ -102,7 +104,7 @@ function drawExteriorSilhouette(g, f, T) {
   ctx.strokeStyle = EXT_OUTLINE;
   ctx.lineWidth = f.w * 2 + 2.5;
   ctx.stroke(path);
-  const zones = typeof getThermalWallZones === "function" && typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized
+  const zones = typeof getThermalWallZones === "function" && engineThermal.initialized
     ? getThermalWallZones(g)
     : [{ clip: { x0: -W, y0: -H, x1: 2 * W, y1: 2 * H }, T: T.crank }];
   for (const z of zones) {
@@ -430,7 +432,7 @@ function drawFinPlate(x0, x1, y, Tf, root) {
   // Тень под ребром на теле цилиндра.
   ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
   ctx.fillRect(x0 + 2, y + h / 2, x1 - x0 - 4, 1.6);
-  if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
+  if (engineThermal.initialized) {
     const { rgb, glow } = getHotMetalColor(Tf);
     if (glow > 0.01) {
       ctx.save();
@@ -537,7 +539,7 @@ function drawPlugCapExterior() {
 
 /** Лепестковый блок на картере, резиновый патрубок с хомутами, корпус карбюратора. */
 function drawIntakeExterior(f, T) {
-  const lay = REG.getCarbLayout();
+  const lay = getCarbLayout();
   const reed = getReedCageGeometry();
   const midY = (lay.T + lay.B) * 0.5;
   const bodyX1 = lay.slideX1 + lay.outMm * lay.pxPerMm;
@@ -610,7 +612,7 @@ function traceExhaustPipeStrip(a, b) {
   const sideA = [];
   const sideB = [];
   for (let i = 0; i < R.n; i += 1) {
-    const r = (0.5 * REG.getExhaustPipeDiameterAt(R.s[i]) + wall) * k;
+    const r = (0.5 * getExhaustPipeDiameterAt(R.s[i]) + wall) * k;
     sideA.push([R.x[i] - R.ty[i] * r * a, R.y[i] + R.tx[i] * r * a]);
     sideB.push([R.x[i] - R.ty[i] * r * b, R.y[i] + R.tx[i] * r * b]);
   }

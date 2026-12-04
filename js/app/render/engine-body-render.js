@@ -2,7 +2,7 @@ import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, getKickStarterPivotPosition } from "../core.js";
 import { getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
-import { getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
+import { engineThermal, getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { getThermalWallZones } from "./thermal-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getTransferWindowBounds } from "../../engine-core/two-stroke/engine-geometry.ts";
@@ -37,16 +37,16 @@ const CASTING = {
 };
 
 function castingColor(T, k = 1) {
-  const rgb = typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized ? getHotMetalColor(T).rgb : [122, 138, 154];
+  const rgb = engineThermal.initialized ? getHotMetalColor(T).rgb : [122, 138, 154];
   return rgbCss([rgb[0] * k, rgb[1] * k, rgb[2] * k]);
 }
 
 function getCastTemps() {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) {
+  if (!engineThermal.initialized) {
     const a = 293;
     return { head: a, barrel: a, crank: a, pipe: a };
   }
-  return REG.engineThermal.T;
+  return engineThermal.T;
 }
 
 /** Самая левая точка полостей (стенка цилиндра или перепускной канал) на высоте y. */
@@ -174,7 +174,7 @@ function drawCastingFin(fin) {
 }
 
 function drawCastingFinGlow(fin) {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
+  if (!engineThermal.initialized) return;
   const { rgb, glow } = getHotMetalColor(fin.T);
   if (glow <= 0.01) return;
   ctx.beginPath();
@@ -355,7 +355,7 @@ function drawEngineCasting(g, fins) {
   ctx.stroke();
   // Полная модель: картер коленвала и коробка — одна отливка, наружной кромки между ними нет.
   if (unified && typeof REG.drawUnifiedCaseSeam === "function") REG.drawUnifiedCaseSeam();
-  const zones = typeof getThermalWallZones === "function" && typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized
+  const zones = typeof getThermalWallZones === "function" && engineThermal.initialized
     ? getThermalWallZones(g)
     : [{ clip: { x0: -W, y0: -H, x1: 2 * W, y1: 2 * H }, T: 293 }];
   for (const z of zones) {
@@ -416,7 +416,7 @@ function drawEngineCasting(g, fins) {
   ctx.stroke();
 
   // Гильза цилиндра: чугунная видна тёмной полосой по зеркалу (никасил — покрытие, не видно).
-  const iron = typeof REG.engineThermal !== "undefined" && REG.engineThermal.ironLiner;
+  const iron = engineThermal.ironLiner;
   if (iron) {
     const linerW = 4.5;
     const top = g.boreY + 10;

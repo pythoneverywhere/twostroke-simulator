@@ -188,14 +188,6 @@ const REG_ALLOWED_GROUPS = [
     "handleGeometryEditorPointerUp", "isElectricStarterEnabled", "isFuelTapHit", "isFullDrivetrainActive", "isGeometryEditorActive", "recoverSimulation", "requestGearShift", "runAudioStep",
     "runSimulationStep", "toggleFuelTap", "updateIgnitionMapView", "updateMobileButtons", "updateRepairTab", "updateStats"
   ]],
-  ["ссылка «вперёд» на модуль физики — Э1.9: прямой import", [
-    "AFR_STOICH", "beginDrivetrainFrame", "beginElectricStarterFrame", "CARB_DEFAULTS", "coolDownEngineThermal", "describeDrivetrain", "drivetrain", "drivetrainCrankStep",
-    "drivetrainSpec", "electricStarterAfterSubstep", "electricStarterSubstep", "endDrivetrainFrame", "endElectricStarterFrame", "engineSpec", "engineThermal", "exhaustPipe",
-    "gasModel", "getAssemblyPhysics", "getCarbLayout", "getCarbSettings", "getCylinderSectionGeom", "getEffectiveCoolingAirSpeed", "getEngineDimensions", "getExhaustPipeDiameterAt",
-    "getGearLabel", "getPistonCrownTopY", "getThrottleArea", "getTimeScale", "getTotalDriveRatio", "getWearBearingFmepPa", "getWearClearanceExtraM", "getWearRingGapExtraM",
-    "getWearRingLeakExtraM2", "ignitionMap", "initExhaustPipe", "isAssemblyEnabled", "isExhaustPipeRemoved", "isPartInstalled", "isPartPhysicallyPresent", "P_AMB_SEA",
-    "prepareGasModel", "resetDrivetrainMotion", "resetExhaustPipeFrameVelocity", "RHO_AMB", "stepExhaustPipe", "syncExhaustDuctVolume", "updateExhaustPipeAverages", "warmUpEngineThermal"
-  ]],
   ["ссылка «вперёд» на модуль приложения — Э1.9: прямой import", [
     "applyPose", "areCaseBoltsVisible", "buildCastingFins", "buildExhaustPipeRoute", "carbSpec", "CASTING", "describeEngineCondition", "describeThermalCondition",
     "drawAsmPartInEngine", "drawAssemblyFasteners", "drawAssemblyOverlay", "drawCastingFinGlow", "drawCrankAndRod", "drawElectricStarterMotor", "drawEngineBodyLayer", "drawEngineBodyStack",

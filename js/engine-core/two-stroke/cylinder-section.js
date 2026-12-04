@@ -1,11 +1,9 @@
-import { REG } from "../registry.ts";
 import { engineGeom } from "./engine-state.ts";
 import { EXHAUST_PORT_HALF_WIDTH, getGeometryMmPerPx } from "./engine-geometry.ts";
 import { GeometrySharedConfig } from "../geometry/geometry-shared-config.js";
+import { gasModel } from "./gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.getCylinderSectionGeom = getCylinderSectionGeom;
-REG.getPistonCrownTopY = getPistonCrownTopY;
 
 /**
  * Геометрия разреза цилиндра 2Т в одном месте (по мотивам Yamaha YZ125):
@@ -197,11 +195,12 @@ function buildSectionGeom() {
   };
 }
 
+/** @returns {ReturnType<typeof buildSectionGeom>} кэш пересчитывается при смене геометрии */
 function getCylinderSectionGeom() {
   const g = engineGeom;
   const key = [
     g.cylinderX, g.cylinderY, g.cylinderW, g.cylinderH, g.pistonMinY, g.rightSpurW, g.rightSpurH,
-    g.rightSpurOffsetY, g.exhaustFlare, typeof REG.gasModel !== "undefined" ? REG.gasModel.mPerPx : 0
+    g.rightSpurOffsetY, g.exhaustFlare, gasModel.mPerPx
   ].join("|");
   if (key !== sectionCache.key || !sectionCache.geom) {
     sectionCache.geom = buildSectionGeom();

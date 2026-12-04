@@ -1,6 +1,7 @@
 import { applyDesktopViewTransform, applyMobileViewTransform, canvas as canvasEl, canvasWrap as canvasWrapEl, closeMobileMenu, desktopView, getWorldFromClient, isMobileDevice, kickStarterBaseGeom, mobileView, throttleBaseGeom } from "../../app/core.js";
 import { REG } from "../../engine-core/registry.ts";
 import { engineGeom, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
+import { getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
 
 const canvas = canvasEl as HTMLCanvasElement;
 const canvasWrap = canvasWrapEl as HTMLElement;
@@ -96,8 +97,8 @@ function getSceneWorldBounds() {
     const pieces = REG.getCasePieces(REG.getTransmissionLayout());
     for (const poly of pieces.gearbox) for (const p of poly) addLocal(p.x, p.y);
   }
-  if (typeof REG.getCarbLayout === "function") {
-    const lay = REG.getCarbLayout();
+  {
+    const lay = getCarbLayout();
     // Бак с карбюратором рисуются без наклона.
     pts.push({ x: lay.tank.x0 - 10, y: lay.tank.y0 - 10 }, { x: lay.bowl.x1, y: lay.bowl.y1 + 10 });
   }

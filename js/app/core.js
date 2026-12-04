@@ -1,6 +1,6 @@
-import { REG } from "../engine-core/registry.ts";
 import { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, throttleHandle } from "../engine-core/two-stroke/engine-state.ts";
 import { EngineModel } from "../engine-core/geometry/engine-model.js";
+import { getTimeScale } from "../engine-core/two-stroke/gas-model.js";
 
 const canvas = document.getElementById("simCanvas");
 const ctx = canvas.getContext("2d");
@@ -254,7 +254,7 @@ function applyMixtureSettingsFromInputs() {
     }
   }
   if (timeScaleValueLabel) {
-    const scale = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
+    const scale = getTimeScale();
     timeScaleValueLabel.textContent = scale > 0.99 ? "реальное время" : `×${scale < 0.1 ? scale.toFixed(3) : scale.toFixed(2)}`;
   }
 }

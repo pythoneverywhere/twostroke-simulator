@@ -1,7 +1,7 @@
-import { REG } from "../registry.ts";
 import { CHAMBER_TOP_LEFT_CORNER_RADIUS, engine, engineGeom } from "./engine-state.ts";
 import { GeometrySharedConfig } from "../geometry/geometry-shared-config.js";
 import { EngineModel } from "../geometry/engine-model.js";
+import { getCylinderSectionGeom } from "./cylinder-section.js";
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -102,7 +102,7 @@ function getTransferPortLayout() {
   const Rmm = R * mmPx;
   // Выпуск: главное окно ±45° по окружности и дополнительные окна за перемычками
   // (cylinder-section.js) — перепускные окна A начинаются за ними.
-  const exHalfDeg = REG.getCylinderSectionGeom().exhaust.endAzDeg;
+  const exHalfDeg = getCylinderSectionGeom().exhaust.endAzDeg;
   const bridgeDeg = (TRANSFER_BRIDGE_MM / Rmm) * (180 / Math.PI);
   const g = engineGeom;
   const arcDeg = (w: number): number => (Math.max(0, w) / Rmm) * (180 / Math.PI);

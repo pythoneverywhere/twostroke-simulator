@@ -4,10 +4,11 @@ import { canvas, ctx, getKickStarterPivotPosition, isMobileDevice, staticWalls }
 import { getPistonY, getTransferPortLayout } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { engine, engineGeom, kickStarter } from "../../engine-core/two-stroke/engine-state.ts";
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
 function drawReedValve() {
   const g = getReedCageGeometry();
-  const lift = Math.max(0, Math.min(1, REG.gasModel.reed.x)) * g.maxLiftPx;
+  const lift = Math.max(0, Math.min(1, gasModel.reed.x)) * g.maxLiftPx;
   const seatLen = Math.hypot(g.length, g.halfH);
   // Лепесток короче седла: конец не доходит до носа, чтобы было куда открываться.
   const petalLen = seatLen * 0.9;
@@ -130,7 +131,7 @@ function drawSideTransferPorts(skirtBottomY) {
   const layout = getTransferPortLayout();
   const boreLeft = engineGeom.cylinderX + 16;
   const boreRight = boreLeft + engineGeom.cylinderW - 32;
-  const ducts = REG.gasModel.initialized ? REG.gasModel.trDucts : [];
+  const ducts = gasModel.initialized ? gasModel.trDucts : [];
   const pistonY = getPistonY();
   ctx.save();
   for (let i = 0; i < layout.ports.length; i += 1) {

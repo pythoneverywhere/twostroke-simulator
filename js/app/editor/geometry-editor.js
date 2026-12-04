@@ -4,13 +4,14 @@ import { applyExhaustDuctGeometry, getTubeOutline } from "../geometry/section-ge
 import { drawBackground, drawEngine, drawReedValve } from "../render/section-render.js";
 import { setStatText } from "../../ui/hud/stats.ts";
 import { drawCarburetor } from "../render/carburetor-render.js";
-import { getPistonKinematics, getScavengeSpec } from "../../engine-core/two-stroke/gas-model.js";
-import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { gasModel, getEngineDimensions, getPistonKinematics, getScavengeSpec, prepareGasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, exhaustPipe, getExhaustPipeDiameterAt, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { engine, engineGeom, kickStarter, refreshChamberCornerRadii } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { cloneRawGeometry, geoEditor, isGeometryEditorActive } from "./editor-state.js";
 import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { riderControls } from "../../ui/input/rider-input.ts";
+import { resetDrivetrainMotion } from "../../engine-core/two-stroke/drivetrain.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
@@ -602,7 +603,7 @@ function collectEditableScenePoints() {
     const R = REG.buildExhaustPipeRoute();
     const k = REG.getExhaustPxPerMm();
     for (let i = 0; i < R.n; i += 2) {
-      const r = (0.5 * REG.getExhaustPipeDiameterAt(R.s[i], "expansion") + REG.EXHAUST_PIPE_WALL_MM + 2) * k;
+      const r = (0.5 * getExhaustPipeDiameterAt(R.s[i], "expansion") + REG.EXHAUST_PIPE_WALL_MM + 2) * k;
       pipe.push({ x: R.x[i] - R.ty[i] * r, y: R.y[i] + R.tx[i] * r }, { x: R.x[i] + R.ty[i] * r, y: R.y[i] - R.tx[i] * r });
     }
     const j = R.n - 1;
@@ -698,22 +699,22 @@ function resetSimulationState() {
   engine.crankAngle = 0;
   engine.totalAngle = 0;
   engine.chamberRatioSamples.length = 0;
-  REG.gasModel.initialized = false;
-  REG.gasModel.omega = 0;
-  REG.gasModel.avgPower = 0;
-  REG.gasModel.avgTorque = 0;
-  if (typeof REG.exhaustPipe !== "undefined") REG.exhaustPipe.initialized = false;
+  gasModel.initialized = false;
+  gasModel.omega = 0;
+  gasModel.avgPower = 0;
+  gasModel.avgTorque = 0;
+  exhaustPipe.initialized = false;
   if (typeof REG.exhaustPipeRoute !== "undefined") REG.exhaustPipeRoute.key = "";
   if (typeof REG.exhaustSmoke !== "undefined") REG.exhaustSmoke.puffs.length = 0;
-  if (typeof REG.resetDrivetrainMotion === "function") REG.resetDrivetrainMotion();
+  resetDrivetrainMotion();
   if (typeof combustionAudioQueue !== "undefined") combustionAudioQueue.length = 0;
   // Ядро — сразу в рабочем состоянии под новую геометрию (предварительно, до первого тика).
   // Не вышло (геометрия негодная) — громко в консоль; модель создаст первый тик, его ошибку
   // поймает и покажет шаг кадра.
   try {
-    if (typeof REG.prepareGasModel === "function") REG.prepareGasModel();
+    prepareGasModel();
   } catch (err) {
-    REG.gasModel.initialized = false;
+    gasModel.initialized = false;
     console.error("Газовая модель под новую геометрию не создана:", err);
   }
 }
@@ -728,7 +729,7 @@ function enterGeometryEditor() {
   geoEditor.hoverId = null;
   // Двигатель останавливается: редактирование идёт на неподвижном механизме.
   engine.rpm = 0;
-  REG.gasModel.omega = 0;
+  gasModel.omega = 0;
   riderControls.throttleHold = false;
   riderControls.throttleKey = false;
   combustionAudioQueue.length = 0;
@@ -826,7 +827,7 @@ function getPortTimingSummary() {
 function updateGeometryInfo() {
   const el = document.getElementById("geometryInfo");
   if (!el) return;
-  const d = REG.getEngineDimensions();
+  const d = getEngineDimensions();
   const t = getPortTimingSummary();
   const lines = [
     `Кубатура: <b>${(d.displacement * 1e6).toFixed(1)} см³</b>`,
@@ -1082,7 +1083,7 @@ function drawEditorExhaustPipe() {
   const R = REG.buildExhaustPipeRoute();
   const k = REG.getExhaustPxPerMm();
   const wall = REG.EXHAUST_PIPE_WALL_MM;
-  const dAt = (s) => REG.getExhaustPipeDiameterAt(s, "expansion");
+  const dAt = (s) => getExhaustPipeDiameterAt(s, "expansion");
   ctx.save();
   ctx.lineJoin = "round";
   REG.traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s) + wall);

@@ -3,6 +3,7 @@ import { ctx, getKickStarterPivotPosition } from "../core.js";
 import { electricStarter } from "../../engine-core/two-stroke/electric-starter.js";
 import { drawBoltHead } from "./engine-body-render.js";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawElectricStarterMotor = drawElectricStarterMotor;
@@ -207,7 +208,7 @@ function getElectricStarterPosition() {
     return { x: kg.pivot.x, y: kg.pivot.y, k: REG.getTransmissionLayout().k, cableDir: -1 };
   }
   const p = getKickStarterPivotPosition();
-  const k = 1 / Math.max(1e-6, (REG.gasModel.mPerPx || 0.00035) * 1000);
+  const k = 1 / Math.max(1e-6, (gasModel.mPerPx || 0.00035) * 1000);
   return { x: p.x - 6, y: p.y - 2, k, cableDir: 1 };
 }
 

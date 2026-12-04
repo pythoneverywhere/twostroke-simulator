@@ -1,6 +1,9 @@
 import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
+import { exhaustPipe, getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "exhaustSmoke", { get: () => exhaustSmoke, configurable: true, enumerable: true });
@@ -73,7 +76,7 @@ function getSmokeSprites() {
 /** Срез стингера в мире: точка и направление оси. */
 function getStingerExitWorld() {
   // Резонатор снят (engine-assembly.js): выхлоп бьёт прямо из фланца цилиндра.
-  if (REG.exhaustPipe.removed && typeof REG.getExhaustPipeBounds === "function") {
+  if (exhaustPipe.removed && typeof REG.getExhaustPipeBounds === "function") {
     const b = REG.getExhaustPipeBounds();
     const w = worldFromEngineLocal(b.exitX, 0.5 * (b.top + b.bottom));
     const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
@@ -91,19 +94,19 @@ function getStingerExitWorld() {
     y: w.y,
     tx: e.tx * c - e.ty * s,
     ty: e.tx * s + e.ty * c,
-    rPx: 0.5 * REG.getExhaustPipeDiameterAt(R.lengthMm) * REG.getExhaustPxPerMm()
+    rPx: 0.5 * getExhaustPipeDiameterAt(R.lengthMm) * REG.getExhaustPxPerMm()
   };
 }
 
 function updateExhaustSmoke(realDt) {
-  if (typeof REG.exhaustPipe === "undefined" || !REG.exhaustPipe.initialized) return;
+  if (!exhaustPipe.initialized) return;
   const S = exhaustSmoke;
-  const sm = REG.exhaustPipe.smoke;
-  const ts = Math.max(0.01, Math.min(1, REG.getTimeScale()));
+  const sm = exhaustPipe.smoke;
+  const ts = Math.max(0.01, Math.min(1, getTimeScale()));
   const speedK = Math.sqrt(ts);
-  const Ta = REG.engineThermal.ambientK;
+  const Ta = engineThermal.ambientK;
   // Ветер относительно мотора: встречный поток (скорость мотоцикла) — назад (−x).
-  const windPx = -Math.min(520, 16 * Math.max(0, REG.engineThermal.airSpeed)) * speedK;
+  const windPx = -Math.min(520, 16 * Math.max(0, engineThermal.airSpeed)) * speedK;
 
   // Рождение клубов по вышедшей массе.
   if (sm.m > 0) {
@@ -117,8 +120,8 @@ function updateExhaustSmoke(realDt) {
     S.carry -= n;
     // Густота дыма: масло (в смеси 1:50 ∝ подаче масла), белёсый туман несгоревшего бензина,
     // пар/конденсат на холодной трубе.
-    const oil = 0.045 * Math.max(0.2, Math.min(1.6, REG.engineThermal.oilSupply));
-    const cold = REG.engineThermal.T.pipe < 340 ? 0.07 * Math.min(1, (340 - REG.engineThermal.T.pipe) / 50) : 0;
+    const oil = 0.045 * Math.max(0.2, Math.min(1.6, engineThermal.oilSupply));
+    const cold = engineThermal.T.pipe < 340 ? 0.07 * Math.min(1, (340 - engineThermal.T.pipe) / 50) : 0;
     const raw = Math.min(0.12, 1.2 * fuelFrac);
     const dens = Math.min(0.22, oil + raw + cold);
     const white = Math.min(1, (raw + cold) / Math.max(1e-3, dens));
@@ -182,7 +185,7 @@ function drawExhaustSmoke() {
     // Поглощение сквозь клуб ∝ концентрация × толщина ∝ r0/r.
     const a = Math.min(0.32, p.dens * Math.pow(p.r0 / p.r, 0.9) * 1.1) * fadeIn * fadeOut;
     if (a < 0.006) continue;
-    const coolK = Math.max(0, Math.min(1, (p.T - REG.engineThermal.ambientK) / 500));
+    const coolK = Math.max(0, Math.min(1, (p.T - engineThermal.ambientK) / 500));
     const tone = sp.smoke[Math.min(3, Math.floor((1 - coolK) * 3.99))];
     const d = 2 * p.r;
     ctx.globalAlpha = a * (1 - 0.6 * p.white);

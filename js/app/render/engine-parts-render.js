@@ -1,8 +1,8 @@
 import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { drawSideTransferPorts } from "./section-render.js";
-import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
-import { getHotMetalColor, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
+import { getCylinderSectionGeom, getPistonCrownTopY, getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
+import { engineThermal, getHotMetalColor, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { drawThermalBody, drawThermalWalls, getPistonFillStyle } from "./thermal-render.js";
 import { getCastingFrame, getLeftCavityX } from "./engine-body-render.js";
 import { getWristPinPos } from "./crank-render.js";
@@ -144,7 +144,7 @@ function drawStud(x, y0, len) {
  * фланца. Дополнительные окна — за перемычками, их каналы (пунктир) сливаются с главным.
  */
 function drawExhaustPortWindows(g) {
-  const sec = g.sec || REG.getCylinderSectionGeom();
+  const sec = g.sec || getCylinderSectionGeom();
   const ex = sec.exhaust;
   const x0 = ex.winX0;
   const x1 = sec.rightWallX;
@@ -315,7 +315,7 @@ function drawSparkPlugHole(g) {
 // ───────────────────────────── поршень ─────────────────────────────
 
 function getPistonPartGeom(pistonY) {
-  const sec = REG.getCylinderSectionGeom();
+  const sec = getCylinderSectionGeom();
   const mm = sec.mmPx;
   const inset = Math.max(6, Math.min(42, engineGeom.pistonInset ?? 18));
   const left = engineGeom.cylinderX + inset;
@@ -343,13 +343,13 @@ function tracePistonCut(P, pistonY) {
   ctx.lineTo(P.left, pistonY);
   for (let i = 1; i <= n; i += 1) {
     const x = P.left + (P.width * i) / n;
-    ctx.lineTo(x, REG.getPistonCrownTopY(x, pistonY));
+    ctx.lineTo(x, getPistonCrownTopY(x, pistonY));
   }
   ctx.lineTo(P.right, P.bottom);
   ctx.lineTo(P.right - P.wall, P.bottom);
   for (let i = n; i >= 0; i -= 1) {
     const x = P.left + P.wall + ((P.width - 2 * P.wall) * i) / n;
-    ctx.lineTo(x, REG.getPistonCrownTopY(x, pistonY) + P.crown);
+    ctx.lineTo(x, getPistonCrownTopY(x, pistonY) + P.crown);
   }
   ctx.lineTo(P.left + P.wall, P.bottom);
   ctx.closePath();
@@ -366,10 +366,10 @@ function drawPistonPart(pistonY) {
   const iL = P.left + P.wall;
   const iR = P.right - P.wall;
   ctx.beginPath();
-  ctx.moveTo(iL, REG.getPistonCrownTopY(iL, pistonY) + P.crown);
+  ctx.moveTo(iL, getPistonCrownTopY(iL, pistonY) + P.crown);
   for (let i = 1; i <= 12; i += 1) {
     const x = iL + ((iR - iL) * i) / 12;
-    ctx.lineTo(x, REG.getPistonCrownTopY(x, pistonY) + P.crown);
+    ctx.lineTo(x, getPistonCrownTopY(x, pistonY) + P.crown);
   }
   ctx.lineTo(iR, P.bottom - 2);
   ctx.quadraticCurveTo(P.cx, P.bottom - 2 - 2 * P.concavity, iL, P.bottom - 2);
@@ -395,7 +395,7 @@ function drawPistonPart(pistonY) {
   ctx.stroke();
   // Перемычка бобышки к днищу (ребро жёсткости).
   ctx.fillStyle = "rgba(8, 12, 20, 0.18)";
-  const ribTop = REG.getPistonCrownTopY(wrist.x, pistonY) + P.crown;
+  const ribTop = getPistonCrownTopY(wrist.x, pistonY) + P.crown;
   ctx.fillRect(wrist.x - P.bossR * 0.55, ribTop, P.bossR * 1.1, Math.max(0, wrist.y - P.bossR - ribTop));
 
   // 3) Сечение: днище и стенки юбки, со штриховкой разреза.
@@ -435,7 +435,7 @@ function drawPistonPart(pistonY) {
 function drawPistonRingSections(P) {
   const y0 = P.ringY;
   const h = P.ringH;
-  const th = typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized ? REG.engineThermal : null;
+  const th = engineThermal.initialized ? engineThermal : null;
   let rgb = [70, 78, 92];
   let glow = 0;
   if (th) {

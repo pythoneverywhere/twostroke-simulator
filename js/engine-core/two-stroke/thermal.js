@@ -1,14 +1,13 @@
-import { REG } from "../registry.ts";
 import { clamp01 } from "./engine-geometry.ts";
 import { coreAmbient, coreSim, coreTune } from "../env.ts";
 import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
 import { MATERIALS } from "../parts/catalog-2t.ts";
-import { setAmbientPressure } from "./gas-model.js";
+import { THERMAL_T_REF, engineThermal } from "./thermal-state.ts";
+import { P_AMB_SEA, gasModel, setAmbientPressure } from "./gas-model.js";
+import { getEffectiveCoolingAirSpeed } from "./drivetrain.js";
+import { getWearBearingFmepPa, getWearClearanceExtraM, getWearRingGapExtraM, getWearRingLeakExtraM2 } from "./wear.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "engineThermal", { get: () => engineThermal, configurable: true, enumerable: true });
-REG.warmUpEngineThermal = warmUpEngineThermal;
-REG.coolDownEngineThermal = coolDownEngineThermal;
 
 /**
  * Тепловая модель двигателя воздушного охлаждения (сосредоточенные теплоёмкости).
@@ -34,7 +33,6 @@ REG.coolDownEngineThermal = coolDownEngineThermal;
  * занимает минуты, ускорение сжимает это время, не меняя установившихся температур.
  */
 
-const THERMAL_T_REF = 293; // температура сборки, при которой заданы холодные зазоры
 const STEFAN_BOLTZMANN = 5.67e-8;
 
 const thermalSpec = {
@@ -118,46 +116,6 @@ const thermalSpec = {
   oilRefK: 380
 };
 
-const engineThermal = {
-  T: { head: THERMAL_T_REF, barrel: THERMAL_T_REF, crown: THERMAL_T_REF, skirt: THERMAL_T_REF, ring: THERMAL_T_REF, crank: THERMAL_T_REF, pipe: THERMAL_T_REF },
-  Q: null,                  // накопленное за кадр тепло от газа и трения, Дж (реальное модельное время)
-  ambientK: THERMAL_T_REF,
-  airSpeed: 11,             // м/с
-  accel: 10,
-  accelOverride: 0,         // для стендовых проверок
-  ironLiner: false,
-  coldClearanceM: 0.045e-3,
-  ringGapColdM: 0.2e-3,
-  clearanceSkirtM: 0.045e-3,
-  clearanceCrownM: 0.295e-3,
-  clearanceM: 0.045e-3,
-  clearanceUpperM: 0.075e-3, // верх юбки со стороны выпуска — здесь клинит от перегрева
-  upperSkirtK: THERMAL_T_REF,
-  exhaustSideK: 0,          // местный перегрев поршня у выпускного окна, К
-  portHeatJ: 0,
-  portHeatW: 0,
-  filmK: THERMAL_T_REF,     // температура масляной плёнки (стенка у выпуска + кольцо)
-  filmWeak: 0,
-  filmShiftK: 0,              // 0 — плёнка цела, 1 — масло коксуется
-  ringGapM: 0.2e-3,
-  scuffLevel: 0,            // 0..1.5 — насколько выбран зазор сейчас
-  scuff: 0,                 // накопленные задиры 0..1 (до переборки)
-  holed: 0,                 // прогар днища 0..1
-  seized: false,
-  seizeCount: 0,
-  rodLoad: 0,               // инерционная нагрузка на шатун / предел выносливости
-  rodWear: 0,               // усталость шатуна и износ подшипника 0..1
-  rodBroken: false,         // шатун оборван — только переборка
-  film: 0,                  // кг топлива плёнкой на стенках картера
-  filmLostFrac: 0,          // доля топлива, стёкшая неиспарившейся (сглажено)
-  oilSupply: 1,             // подача масла с бензином (смесь 1:50) относительно штатной смеси
-  knockLevel: 0,            // сглаженная интенсивность детонации 0..1
-  knockEvents: 0,
-  preIgnition: false,
-  lastWallHeatW: 0,
-  initialized: false
-};
-
 function makeThermalAccumulator() {
   return { head: 0, barrel: 0, crown: 0, skirt: 0, ring: 0, crank: 0, pipe: 0 };
 }
@@ -172,8 +130,8 @@ function readThermalSettings() {
   th.ambientK = 273.15 + readThermalInput(coreAmbient().tempC, 20, -40, 50);
   // Высота над уровнем моря → атмосферное давление (стандартная атмосфера, тропосфера).
   th.altitudeM = readThermalInput(coreAmbient().altitudeM, 0, 0, 4500);
-  if (typeof REG.P_AMB_SEA !== "undefined") setAmbientPressure(REG.P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588));
-  th.airSpeed = REG.getEffectiveCoolingAirSpeed();
+  setAmbientPressure(P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588));
+  th.airSpeed = getEffectiveCoolingAirSpeed();
   th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput(coreSim().thermalAccel, 1, 1, 10);
   th.coldClearanceM = readThermalInput(coreTune().assembly.pistonClearanceMm, 0.045, 0.005, 0.2) * 1e-3;
   th.ringGapColdM = readThermalInput(coreTune().assembly.ringEndGapMm, 0.2, 0.02, 1.0) * 1e-3;
@@ -234,14 +192,14 @@ function getBoreAlpha() {
 function updateThermalClearances() {
   const th = engineThermal;
   const T = th.T;
-  const D = (typeof REG.gasModel !== "undefined" && REG.gasModel.boreM) || 0.058;
+  const D = gasModel.boreM || 0.058;
   const aB = getBoreAlpha();
   const dB = aB * (T.barrel - THERMAL_T_REF);
   // Чугунная гильза: внутренний диаметр определяется её температурой (≈ стенка цилиндра).
   const aPiston = MATERIALS.piston[engineBuild.pistonAlloy];
   const aSkirt = aPiston.skirt;
   // Износ юбки и зеркала (wear.js) увеличивает холодный зазор.
-  const cold = th.coldClearanceM + (typeof REG.getWearClearanceExtraM === "function" ? REG.getWearClearanceExtraM() : 0);
+  const cold = th.coldClearanceM + getWearClearanceExtraM();
   th.clearanceSkirtM = cold + D * (dB - aSkirt * (T.skirt - THERMAL_T_REF));
   th.clearanceCrownM = cold + thermalSpec.crownExtraM + D * (dB - aPiston.crown * (T.crown - THERMAL_T_REF));
   // Верх юбки со стороны выпуска: горячее среднего и по высоте (рядом с днищем), и по окружности.
@@ -257,7 +215,7 @@ function updateThermalClearances() {
   th.filmShiftK = thermalSpec.oilFilmStarveK * (1 - Math.min(1.3, th.oilSupply));
   const weakK = thermalSpec.oilFilmWeakK - th.filmShiftK;
   th.filmWeak = clamp01((th.filmK - weakK) / (thermalSpec.oilFilmDryK - thermalSpec.oilFilmWeakK));
-  const ringGapCold = th.ringGapColdM + (typeof REG.getWearRingGapExtraM === "function" ? REG.getWearRingGapExtraM() : 0);
+  const ringGapCold = th.ringGapColdM + getWearRingGapExtraM();
   th.ringGapM = ringGapCold + Math.PI * D * (dB - thermalSpec.alphaRing * (T.ring - THERMAL_T_REF));
   // Насколько выбран зазор: 0 — масляная плёнка цела, 1 — поршень трётся всухую.
   const cMm = th.clearanceM * 1e3;
@@ -280,7 +238,7 @@ function getRingLeakArea() {
   // Замок кольца: щель ≈ зазор × радиальная высота канала; плюс задиры и прогар.
   const gapArea = Math.max(0, th.ringGapM) * 0.35e-3;
   const rock = Math.max(0, th.clearanceSkirtM - 0.05e-3) * 0.4e-3; // перекладка поршня при большом зазоре
-  const wear = typeof REG.getWearRingLeakExtraM2 === "function" ? REG.getWearRingLeakExtraM2() : 0;
+  const wear = getWearRingLeakExtraM2();
   return 0.02e-6 + gapArea + rock + getScuffLeakArea(th.scuff) + th.holed * 150e-6 + wear;
 }
 
@@ -467,7 +425,7 @@ function updateSeizure(omega, dt) {
 
 /** Нагрузка на шатун относительно предела выносливости: F ∝ r·ω². */
 function getRodLoadRatio(omega) {
-  const stroke = typeof REG.gasModel !== "undefined" && REG.gasModel.strokeM > 0 ? REG.gasModel.strokeM : thermalSpec.rodRefStrokeM;
+  const stroke = gasModel.strokeM > 0 ? gasModel.strokeM : thermalSpec.rodRefStrokeM;
   const omegaSafe = (engineBuild.rodSafeRpm * 2 * Math.PI) / 60;
   return (stroke / thermalSpec.rodRefStrokeM) * (omega / omegaSafe) * (omega / omegaSafe);
 }
@@ -488,9 +446,7 @@ function updateOverrevDamage(omega, dt) {
 /** Доп. среднее давление трения от разбитого подшипника, Па. */
 function getBearingFmep() {
   // Износ подшипников ведёт wear.js (верхняя/нижняя головка, коренные).
-  if (typeof REG.getWearBearingFmepPa === "function") return REG.getWearBearingFmepPa();
-  const w = engineThermal.rodWear;
-  return thermalSpec.bearingFmepPa * w * w;
+  return getWearBearingFmepPa();
 }
 
 // ───────────────────────────── цвет нагретого металла ─────────────────────────────
@@ -554,7 +510,6 @@ globalThis.TwostrokeModules.thermal = {
   rebuildEngineThermal
 };
 
-Object.defineProperty(REG, "engineThermal", { value: engineThermal, writable: false, configurable: true, enumerable: true });
 
 // Замена гильзы или поршня: зазоры пересчитываются сразу, не дожидаясь шага.
 onEngineBuildChange(() => {

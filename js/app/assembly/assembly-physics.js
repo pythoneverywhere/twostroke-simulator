@@ -9,6 +9,7 @@ import { getPistonPartGeom } from "../render/engine-parts-render.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { asmHas, getAssemblyPhysics } from "../../engine-core/assembly/assembly-state.js";
+import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "freeRod", { get: () => freeRod, configurable: true, enumerable: true });
@@ -177,7 +178,7 @@ function updateFreeRod(crankAngleVis) {
   const now = performance.now();
   const realDt = Math.min(0.05, Math.max(0, (now - (R.lastNow || now)) / 1000));
   R.lastNow = now;
-  const total = typeof REG.gasModel !== "undefined" ? REG.gasModel.totalAngle : 0;
+  const total = gasModel.totalAngle;
   const dA = R.prevTotal === null ? 0 : total - R.prevTotal;
   R.prevTotal = total;
   R.withPiston = Boolean(c.withPiston);
@@ -195,7 +196,7 @@ function updateFreeRod(crankAngleVis) {
     return;
   }
   R.mode = "free";
-  const ts = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
+  const ts = getTimeScale();
   const simDt = realDt * ts;
   if (!(simDt > 0)) return;
   const mpp = getRenderMPerPx();

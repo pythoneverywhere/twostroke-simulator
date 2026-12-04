@@ -2,6 +2,7 @@ import { clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, get
 import { ctx, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, setUnifiedGrayPath, staticWalls, unifiedGrayHitCtx, unifiedGrayPath } from "../core.js";
 import { CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { REG } from "../../engine-core/registry.ts";
+import { getCylinderSectionGeom, getPistonCrownTopY } from "../../engine-core/two-stroke/cylinder-section.js";
 
 /** Полувысота выхода канала выпуска по осям стенок: внутренняя кромка стенки = кромка выхода к трубе. */
 function getExhaustDuctOuterHalf() {
@@ -59,7 +60,7 @@ function getPistonSolidBounds(pistonY, radiusPad = 0) {
   const left = engineGeom.cylinderX + pistonInset - radiusPad;
   const right = engineGeom.cylinderX + engineGeom.cylinderW - pistonInset + radiusPad;
   // Днище выпуклое: над кромкой (pistonY) поднимается купол (cylinder-section.js).
-  const dome = REG.getCylinderSectionGeom().crownHeightPx;
+  const dome = getCylinderSectionGeom().crownHeightPx;
   const top = pistonY - dome - radiusPad;
   const bottom = pistonY + engineGeom.pistonHeight + radiusPad;
   const width = Math.max(6, right - left);
@@ -69,7 +70,7 @@ function getPistonSolidBounds(pistonY, radiusPad = 0) {
 
 /** Верх днища над точкой x для границ поршня (купол), с запасом pad. */
 function getPistonSolidTopYAtX(x, pistonSolid) {
-  return REG.getPistonCrownTopY(x, pistonSolid.crownY) - pistonSolid.pad;
+  return getPistonCrownTopY(x, pistonSolid.crownY) - pistonSolid.pad;
 }
 
 function getPistonBottomYAtX(x, pistonSolid) {
@@ -152,7 +153,7 @@ function getTubeOutline(path, hw) {
  * (вытеснитель + чаша, cylinder-section.js), окно и канал выпуска — оттуда же.
  */
 function getGrayBodyLayout() {
-  const sec = REG.getCylinderSectionGeom();
+  const sec = getCylinderSectionGeom();
   const ex = sec.exhaust;
   const cyl = engineGeom.cylinderX;
   const cylW = engineGeom.cylinderW;

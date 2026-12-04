@@ -2,13 +2,11 @@ import { REG } from "../registry.ts";
 import { engineSound } from "../sound-sink.ts";
 import { clamp01 } from "./engine-geometry.ts";
 import { coreStorage, coreTune } from "../env.ts";
+import { drivetrain } from "./drivetrain.js";
+import { engineThermal } from "./thermal.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.isElectricStarterEnabled = isElectricStarterEnabled;
-REG.beginElectricStarterFrame = beginElectricStarterFrame;
-REG.electricStarterSubstep = electricStarterSubstep;
-REG.electricStarterAfterSubstep = electricStarterAfterSubstep;
-REG.endElectricStarterFrame = endElectricStarterFrame;
 
 /**
  * Электростартер (включается в настройках вместо кикстартера).
@@ -118,7 +116,7 @@ function getStarterMotorR() {
 
 /** Блокировка стартера: на передаче — только с выжатым сцеплением. */
 function isStarterInterlocked() {
-  const d = REG.drivetrain;
+  const d = drivetrain;
   const inGear = d.gear !== 0 || d.shiftTimer > 0;
   return inGear && d.lever < 0.75;
 }
@@ -261,7 +259,7 @@ function electricStarterSubstep(dt, F, omegaE, engineTorque, inertia, seized) {
   s.vTerm = ocv - iBatt * Rb - s.vPol;
 
   // Нагрев якоря током.
-  const Tamb = typeof REG.engineThermal !== "undefined" && REG.engineThermal.ambientK ? REG.engineThermal.ambientK : 293.15;
+  const Tamb = engineThermal.ambientK ? engineThermal.ambientK : 293.15;
   s.tempK += ((I * I * Rm - sp.coolG * (s.tempK - Tamb)) / sp.heatCap) * dt;
 
   s.frameI += I * dt;

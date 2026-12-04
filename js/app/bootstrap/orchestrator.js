@@ -19,6 +19,8 @@ import { getEngineKind } from "../../engine-core/env.ts";
 import { attachLiveEngine } from "../../ui/profile/profile-store.ts";
 import { createFaultCounter, reportPhysicsFault, showFaultBanner } from "../../ui/hud/fault-banner.ts";
 import { engineCore } from "../physics/update-step.js";
+import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
@@ -29,9 +31,9 @@ const frameGuard = Object.assign(createFaultCounter(), { lastDrawFaultMs: -1e9 }
 /** NaN/∞ в ключевых величинах физики — модель «взорвалась», дальше считать бессмысленно. */
 function isSimulationStateBroken() {
   if (!Number.isFinite(engine.rpm) || !Number.isFinite(engine.crankAngle)) return true;
-  if (typeof REG.gasModel !== "undefined" && REG.gasModel.initialized && !Number.isFinite(REG.gasModel.omega)) return true;
-  if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
-    const T = REG.engineThermal.T;
+  if (gasModel.initialized && !Number.isFinite(gasModel.omega)) return true;
+  if (engineThermal.initialized) {
+    const T = engineThermal.T;
     if (!Number.isFinite(T.head) || !Number.isFinite(T.crown) || !Number.isFinite(T.pipe)) return true;
   }
   return false;
@@ -47,7 +49,7 @@ function isSimulationStateBroken() {
  */
 function recoverSimulation(reason, err) {
   // NaN без исключения — стека нет: показываем, что «взорвалось».
-  const state = err ? "" : `об/мин ${engine.rpm}, угол ${engine.crankAngle}, ω газовой модели ${REG.gasModel && REG.gasModel.omega}`;
+  const state = err ? "" : `об/мин ${engine.rpm}, угол ${engine.crankAngle}, ω газовой модели ${gasModel && gasModel.omega}`;
   const burst = reportPhysicsFault(frameGuard, "Симуляция 2Т", reason, err, state, "симуляция сброшена");
   const msg = frameGuard.lastMessage;
   try {
@@ -75,14 +77,14 @@ function recoverSimulation(reason, err) {
       console.error("Сбои повторяются — геометрия возвращена к заводской. Последняя ошибка:", msg, err && err.stack ? err.stack : "");
       showFaultBanner(`Физика сбоила на каждом кадре — геометрия двигателя и резонатор возвращены к заводским (ваши сохранены в резерв).\nОшибка: ${msg}`);
     }
-    if (burst === 15 && typeof REG.engineThermal !== "undefined") {
-      REG.engineThermal.initialized = false;
+    if (burst === 15) {
+      engineThermal.initialized = false;
       console.error("Сбои повторяются и с заводской геометрией — сброшено тепловое состояние. Последняя ошибка:", msg);
       showFaultBanner(`Физика продолжает сбоить даже с заводской геометрией — сброшено тепловое состояние.\nОшибка: ${msg}`);
     }
-    if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
-      const T = REG.engineThermal.T;
-      if (Object.values(T).some(v => !Number.isFinite(v))) REG.engineThermal.initialized = false;
+    if (engineThermal.initialized) {
+      const T = engineThermal.T;
+      if (Object.values(T).some(v => !Number.isFinite(v))) engineThermal.initialized = false;
     }
     if (typeof resetSimulationState === "function") resetSimulationState();
     engine.rpm = 0;

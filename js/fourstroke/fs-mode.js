@@ -5,7 +5,7 @@ import { engineSound } from "../app/audio/engine-sound.js";
 import { applyDeviceLayout } from "../ui/viewport/scene-fit.ts";
 import { describeMixture } from "../ui/hud/stats.ts";
 import { drawBackground, drawThrottleHandle } from "../app/render/section-render.js";
-import { updateClutchLever } from "../engine-core/two-stroke/drivetrain.js";
+import { drivetrain, updateClutchLever } from "../engine-core/two-stroke/drivetrain.js";
 import { isStarterButtonPressed } from "../engine-core/two-stroke/electric-starter.js";
 import { showWearBanner } from "../app/render/wear-effects.js";
 import { isKillSwitchActive, kickStarter, throttleHandle } from "../engine-core/two-stroke/engine-state.ts";
@@ -13,6 +13,7 @@ import { geoEditor } from "../app/editor/editor-state.js";
 import { createFaultCounter, reportPhysicsFault } from "../ui/hud/fault-banner.ts";
 import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../engine-core/two-stroke/controls.ts";
 import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
+import { AFR_STOICH, getTimeScale } from "../engine-core/two-stroke/gas-model.js";
 
 /**
  * 4Т YZ250F в сцене 2Т (index.html?engine=4t).
@@ -734,7 +735,7 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
   const fsClock = { carry: 0 };
   W.runSimulationStep = (dt) => {
     if (!(dt > 0)) return 0;
-    const ts = REG.getTimeScale();
+    const ts = getTimeScale();
     configureSound();
     if (st.sound) engineSound.beginFrame(ts);
     fsClock.carry += dt;
@@ -781,7 +782,7 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
         if (typeof showWearBanner === "function") showWearBanner(ev.title, ev.cause);
         saveEngine();
       },
-      timeScale: REG.getTimeScale(),
+      timeScale: getTimeScale(),
       kick: { show: !electricStart(), press: kickStarter.press, flash: kickStarter.flash },
       estart: electricStart(),
       pressureGain: Number($("pressureVisualGain").value) || 0.2,
@@ -863,7 +864,7 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
     if (running && r.lambda > 0) {
       avg.lam += (r.lambda - avg.lam) * 0.3;
       const afr = avg.lam * FS.AFR_ST;
-      setText("mixtureQuality", `${afr.toFixed(1)}:1 — ${describeMixture(avg.lam * REG.AFR_STOICH)}${r.misfire ? ", пропуски" : ""}`);
+      setText("mixtureQuality", `${afr.toFixed(1)}:1 — ${describeMixture(avg.lam * AFR_STOICH)}${r.misfire ? ", пропуски" : ""}`);
     } else setText("mixtureQuality", "-");
     setText("hudGear", gear === 0 ? "N" : String(gear));
     setText("hudSpeed", `${Math.round(Math.abs(st.dt.v) * 3.6)} км/ч`);
@@ -875,7 +876,7 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
     if (ec) ec.style.color = /!|ЗАКЛИНИЛ|сломано|погнуты/.test(cond) ? "#ff6565" : "";
     document.body.classList.add("simplified-engine"); // скрыть передачу/скорость в HUD и ▼▲ на телефоне
     document.body.classList.toggle("estart-on", electricStart());
-    REG.drivetrain.gear = gear;
+    drivetrain.gear = gear;
     pollPhysicsEvents();
     renderEvents();
     roT += dt; saveT += dt;
@@ -1209,9 +1210,9 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
   syncIgnGrid();
   $("oilLevel").value = st.oil.level.toFixed(2);
   $("oilLevelValue").textContent = st.oil.level.toFixed(2) + " л";
-  REG.drivetrain.gear = 0;
-  REG.drivetrain.targetGear = 0;
-  REG.drivetrain.shiftTimer = 0;
+  drivetrain.gear = 0;
+  drivetrain.targetGear = 0;
+  drivetrain.shiftTimer = 0;
   document.title = "4t YZ250F by Tolik";
   applyDeviceLayout(); // перекадрировать вид под габариты 4Т
   if (st.seized) notify("Двигатель заклинен — нужен ремонт (вкладка «Ремонт»).", "danger");

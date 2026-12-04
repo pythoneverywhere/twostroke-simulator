@@ -1,6 +1,6 @@
 import { REG } from "../../engine-core/registry.ts";
 import { canvas, canvasWrap, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
-import { getClutchEngagement } from "../../engine-core/two-stroke/drivetrain.js";
+import { drivetrain, drivetrainSpec, getClutchEngagement, getGearLabel } from "../../engine-core/two-stroke/drivetrain.js";
 import { isStarterButtonPressed } from "../../engine-core/two-stroke/electric-starter.js";
 import { castingColor, drawBoltHead, getCastTemps } from "./engine-body-render.js";
 import { engine, engineGeom, isKillSwitchActive, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
@@ -8,6 +8,7 @@ import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
 import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { SHAFTS as LAYOUT_SHAFTS } from "../../engine-core/layout/yz125-layout.ts";
+import { engineSpec } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getTransmissionLayout = getTransmissionLayout;
@@ -62,7 +63,7 @@ const TRANSMISSION_LAYOUT_MM = {
 };
 
 function getTransmissionPxPerMm() {
-  return EngineModel.DEFAULT_STROKE_PX / (REG.engineSpec.strokeM * 1000);
+  return EngineModel.DEFAULT_STROKE_PX / (engineSpec.strokeM * 1000);
 }
 
 function getTransmissionLayout() {
@@ -273,7 +274,7 @@ function drawEngineCasesBack() {
   const lay = getTransmissionLayout();
   const { k, crank, main, counter, drum } = lay;
   const L = TRANSMISSION_LAYOUT_MM;
-  const d = REG.drivetrain;
+  const d = drivetrain;
   const pieces = getCasePieces(lay);
   const lugs = getUnifiedCaseLugs(lay);
   const outline = "rgba(14, 19, 28, 0.9)";
@@ -341,7 +342,7 @@ function drawEngineCasesBack() {
   const activeGear = d.shiftTimer > 0 ? 0 : d.gear;
   const mainAngle = d.hubAngle;
   const counterAngle = d.counterAngle;
-  REG.drivetrainSpec.gearTeeth.forEach(([zm, zc], i) => {
+  drivetrainSpec.gearTeeth.forEach(([zm, zc], i) => {
     if (activeGear === i + 1) return;
     const R = zc / zm;
     const rm = C / (1 + R);
@@ -352,7 +353,7 @@ function drawEngineCasesBack() {
     ctx.stroke();
   });
   if (activeGear > 0) {
-    const [zm, zc] = REG.drivetrainSpec.gearTeeth[activeGear - 1];
+    const [zm, zc] = drivetrainSpec.gearTeeth[activeGear - 1];
     const R = zc / zm;
     const rm = C / (1 + R);
     const rc = C - rm;
@@ -374,7 +375,7 @@ function drawEngineCasesBack() {
   ctx.fill();
 
   // Корзина сцепления: ведомая шестерня первички (64 зуба) крутится всегда от коленвала.
-  const basketAngle = -(engine.totalAngle || 0) / REG.drivetrainSpec.primary;
+  const basketAngle = -(engine.totalAngle || 0) / drivetrainSpec.primary;
   const basketR = L.basketPitchR * k;
   ctx.fillStyle = "#6c5a3f";
   ctx.strokeStyle = "#d7c29b";
@@ -466,7 +467,7 @@ function drawEngineCasesBack() {
   ctx.font = "bold 17px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(REG.getGearLabel(d.shiftTimer > 0 ? d.targetGear : d.gear), drum.x, drum.y + 1);
+  ctx.fillText(getGearLabel(d.shiftTimer > 0 ? d.targetGear : d.gear), drum.x, drum.y + 1);
   ctx.restore(); // конец клипа полости
 
   // 4) Болты по наружному обводу коробки (у картера коленвала свои — в engine-body-render).
@@ -720,7 +721,7 @@ function drawHandlebar(target) {
   const now = performance.now();
   const dt = Math.min(0.1, Math.max(0, (now - (handlebarAnim.lastMs || now)) / 1000));
   handlebarAnim.lastMs = now;
-  const brakeOn = full && REG.drivetrain.brakeHold;
+  const brakeOn = full && drivetrain.brakeHold;
   handlebarAnim.brake += ((brakeOn ? 1 : 0) - handlebarAnim.brake) * Math.min(1, dt * 18);
   const throttle = getThrottle();
   const gy = HB.gripY;
@@ -825,7 +826,7 @@ function drawHandlebar(target) {
     ctx.fill();
     ctx.strokeStyle = "#0b0d10";
     ctx.stroke();
-    drawHandlebarLever(HB.clutchPivot, -1, REG.drivetrain.lever, REG.drivetrain.leverKeyHold || REG.drivetrain.leverPointer);
+    drawHandlebarLever(HB.clutchPivot, -1, drivetrain.lever, drivetrain.leverKeyHold || drivetrain.leverPointer);
   }
 
   // Правая сторона: корпус газа, поворотная грипса, тормоз с бачком (сдвинуты на dr).

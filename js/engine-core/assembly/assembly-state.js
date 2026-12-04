@@ -1,9 +1,6 @@
-import { REG } from "../registry.ts";
 import { getEngineKind } from "../env.ts";
+import { gasModel } from "../two-stroke/gas-model.js";
 
-REG.isAssemblyEnabled = isAssemblyEnabled;
-REG.isPartInstalled = isPartInstalled;
-REG.isPartPhysicallyPresent = isPartPhysicallyPresent;
 
 /**
  * uF — доля операции на крепёж, uX — где кончается снятие у мотора (дальше полёт на верстак).
@@ -122,10 +119,9 @@ function isPartPhysicallyPresent(id) {
   return parent ? isPartPhysicallyPresent(parent) : true;
 }
 
-REG.getAssemblyPhysics = getAssemblyPhysics;
 
 function asmHas(id) {
-  return typeof REG.isPartPhysicallyPresent === "function" ? REG.isPartPhysicallyPresent(id) : true;
+  return isPartPhysicallyPresent(id);
 }
 
 /** Подсос в собранный картер без сальника (через подшипник) и без прокладки разъёма, м². */
@@ -133,7 +129,7 @@ const CASE_LEAK_M2 = { seal: 20e-6, gasket: 6e-6 };
 
 /** Флаги для газовой модели (gas-model.js → P.asm). */
 function getAssemblyPhysics() {
-  const boreArea = typeof REG.gasModel !== "undefined" && REG.gasModel.pistonArea > 0 ? REG.gasModel.pistonArea : 2.29e-3;
+  const boreArea = gasModel.pistonArea > 0 ? gasModel.pistonArea : 2.29e-3;
   const plug = asmHas("plug");
   const head = asmHas("head");
   const cyl = asmHas("cylinder");

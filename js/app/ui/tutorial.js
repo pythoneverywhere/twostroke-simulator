@@ -2,11 +2,12 @@ import { REG } from "../../engine-core/registry.ts";
 import { canvas, canvasWrap, isMobileDevice, timeScaleInput } from "../core.js";
 import { isSettingsMenuOpen, selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
-import { carbState } from "../../engine-core/two-stroke/carburetor.ts";
+import { carbState, getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
 import { getElectricStarterPosition } from "../render/starter-render.js";
 import { HB } from "../render/transmission-render.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getTutorialState, setTutorialState } from "../../ui/profile/profile-store.ts";
+import { drivetrain } from "../../engine-core/two-stroke/drivetrain.js";
 
 /**
  * Интерактивное обучение для новичков.
@@ -91,7 +92,7 @@ function circleRect(p, rWorld, minPx = 18) {
 const tutorialTargets = {
   fuelTap() {
     if (tut.mobile()) return document.getElementById("mcFuel");
-    const tap = REG.getCarbLayout().tap;
+    const tap = getCarbLayout().tap;
     const w = tutorialEngineLocalToWorld(tap.x, tap.y);
     return circleRect(tutorialWorldToClient(w.x, w.y), tap.r + 10, 20);
   },
@@ -253,7 +254,7 @@ const TUTORIAL_STEPS = [
     task: () => tut.mobile()
       ? "Прижмите левую грипсу (сцепление) и нажмите ▲ — включится 1-я."
       : `Держите ${tut.key("Shift")} и нажмите ${tut.key("E")} — включится 1-я. (${tut.key("Q")} — передача вниз, к нейтрали.)`,
-    check: () => REG.drivetrain.gear >= 1,
+    check: () => drivetrain.gear >= 1,
     enter: closeMenuForTutorial
   },
   {
@@ -264,7 +265,7 @@ const TUTORIAL_STEPS = [
       Бросите резко — мотор заглохнет или колесо сорвётся в пробуксовку.</p>
       <p>${tut.mobile() ? "Ведите палец по левому рычагу вверх, к его концу." : `Скорость хода рычага по ${tut.key("Shift")} настраивается во вкладке «Управление»; для плавности рычаг можно тянуть мышью.`}</p>`,
     task: () => "Разгонитесь до 15 км/ч.",
-    check: () => REG.drivetrain.v * 3.6 > 15,
+    check: () => drivetrain.v * 3.6 > 15,
     hint: () => `Заглох? Выжмите сцепление, заведите (${tut.estart() ? "стартер крутит только с выжатым сцеплением" : "кик"}), добавьте газ и отпускайте сцепление медленнее.`,
     hintAfterSec: 20
   },
@@ -275,7 +276,7 @@ const TUTORIAL_STEPS = [
     body: () => `<p>Наберите обороты, сбросьте газ, ${tut.mobile() ? "выжмите сцепление и нажмите ▲" : `выжмите ${tut.key("Shift")} и нажмите ${tut.key("E")}`} — следующая передача. Шесть ступеней, как у настоящего YZ125.</p>
       <p>Тормоз — ${tut.mobile() ? "рычаг над правой грипсой" : `${tut.key("S")} или правый рычаг`}. При остановке выжмите сцепление или включите нейтраль, иначе мотор заглохнет.</p>`,
     task: () => "Включите 2-ю передачу (по желанию — можно пропустить).",
-    check: () => REG.drivetrain.gear >= 2
+    check: () => drivetrain.gear >= 2
   },
 
   // ── Что внутри ──

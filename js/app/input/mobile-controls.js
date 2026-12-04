@@ -8,6 +8,7 @@ import { performQuickKick } from "../../ui/input/engine-input.ts";
 import { pointerHolds, pushRiderAction, riderControls } from "../../ui/input/rider-input.ts";
 import { throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { drivetrain, getGearLabel } from "../../engine-core/two-stroke/drivetrain.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getMobileControlsHeight = getMobileControlsHeight;
@@ -249,8 +250,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function updateMobileButtons() {
-  const d = REG.drivetrain;
-  const gear = d.shiftTimer > 0 ? `${REG.getGearLabel(d.targetGear)}…` : REG.getGearLabel(d.gear);
+  const d = drivetrain;
+  const gear = d.shiftTimer > 0 ? `${getGearLabel(d.targetGear)}…` : getGearLabel(d.gear);
   if (gear !== mobileBar.lastGear) {
     mobileBar.lastGear = gear;
     const el = document.getElementById("mcGear");

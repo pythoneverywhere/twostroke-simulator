@@ -1,6 +1,8 @@
 import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
+import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getCrankAngleOffsetRad = getCrankAngleOffsetRad;
@@ -85,7 +87,7 @@ function getCrankPinPos(crankAngle) {
 }
 
 function getRenderMPerPx() {
-  return typeof REG.gasModel !== "undefined" && REG.gasModel.mPerPx > 0 ? REG.gasModel.mPerPx : 0.0004;
+  return gasModel.mPerPx > 0 ? gasModel.mPerPx : 0.0004;
 }
 
 // ───────────────────────────── коленвал ─────────────────────────────
@@ -355,7 +357,7 @@ function getRodLengthPx() {
 
 function startRodBreakAnim(crankAngleVis, pistonY) {
   const A = rodBreakAnim;
-  const th = REG.engineThermal;
+  const th = engineThermal;
   A.active = true;
   A.t = 0;
   A.lastNow = performance.now();
@@ -435,7 +437,7 @@ function stepRodBreakAnim(pistonY) {
   const now = performance.now();
   const real = Math.min(0.05, Math.max(0, (now - A.lastNow) / 1000));
   A.lastNow = now;
-  const ts = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
+  const ts = getTimeScale();
   let remaining = real * ts;
   const mpp = getRenderMPerPx();
   const L = getRodLengthPx();
@@ -598,7 +600,7 @@ function drawCrankAndRod(pistonY, opts = {}) {
   const withPiston = opts.piston !== false;
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
-  const broken = withRod && typeof REG.engineThermal !== "undefined" && REG.engineThermal.rodBroken;
+  const broken = withRod && engineThermal.rodBroken;
   let a = engine.crankAngle + getCrankAngleOffsetRad();
   const wrist = getWristPinPos(pistonY);
 

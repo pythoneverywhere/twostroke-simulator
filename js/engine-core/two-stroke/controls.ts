@@ -1,6 +1,7 @@
 import { coreRider, coreTune } from "../env.ts";
 import { REG } from "../registry.ts";
 import { CHAMBER_RATIO_AVG_WINDOW_MS, engine, kickStarter, throttleHandle } from "./engine-state.ts";
+import { CARB_DEFAULTS } from "./carburetor.ts";
 
 REG.getIdleThrottleBase = getIdleThrottleBase;
 
@@ -12,7 +13,7 @@ const IDLE_SCREW_PERCENT_PER_TURN = 0.5;
 
 function getIdleScrewTurns() {
   const v = coreTune().carb.idleScrewTurns;
-  return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : REG.CARB_DEFAULTS.idleScrewTurns;
+  return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : CARB_DEFAULTS.idleScrewTurns;
 }
 
 function getIdleThrottleBase() {

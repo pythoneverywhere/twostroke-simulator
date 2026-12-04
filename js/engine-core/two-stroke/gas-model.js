@@ -1,8 +1,8 @@
 import { REG } from "../registry.ts";
 import { engineSound } from "../sound-sink.ts";
-import { getExhaustOpenAreaM2, getExhaustWindowSpec } from "./cylinder-section.js";
-import { CARB_CALIBRATION_AFR, addBellFuel, carbState, initCarburetor, stepCarburetor } from "./carburetor.ts";
-import { addThermalHeat, getBearingFmep, getCylinderHeatTransferCoeff, getFilmEvapRate, getFuelDepositFraction, getHohenbergSpeedFactor, getKnockDelaySec, getLeanLimitPhi, getOilViscosityFactor, getRingLeakArea, getScuffFmep, initEngineThermal, readThermalSettings, stepEngineThermal, thermalSpec, updateSeizure } from "./thermal.js";
+import { getCylinderSectionGeom, getExhaustOpenAreaM2, getExhaustWindowSpec } from "./cylinder-section.js";
+import { CARB_CALIBRATION_AFR, addBellFuel, carbState, getCarbSettings, initCarburetor, stepCarburetor } from "./carburetor.ts";
+import { addThermalHeat, engineThermal, getBearingFmep, getCylinderHeatTransferCoeff, getFilmEvapRate, getFuelDepositFraction, getHohenbergSpeedFactor, getKnockDelaySec, getLeanLimitPhi, getOilViscosityFactor, getRingLeakArea, getScuffFmep, initEngineThermal, readThermalSettings, stepEngineThermal, thermalSpec, updateSeizure } from "./thermal.js";
 import { engineWear, getWearGasketLeakM2, getWearKnockAmp, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, isEngineWearLocked, stepEngineWear } from "./wear.js";
 import { ambientPressure, engine, engineGeom, isKillSwitchActive, setReedValveLift } from "./engine-state.ts";
 import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
@@ -10,19 +10,15 @@ import { EXHAUST_PORT_HALF_WIDTH, TRANSFER_SIDE_DUCT_DEPTH_MM, angleToDegrees, c
 import { getThrottle, kickStarterTorque, recordChamberRatioSample } from "./controls.ts";
 import { getIgnitionAdvanceDeg } from "./ignition.ts";
 import { EngineModel } from "../geometry/engine-model.js";
+import { engineSpec } from "./engine-spec.ts";
 import { PhysicsRng } from "../physics-rng.ts";
 import { coreClock, coreSim, coreTune } from "../env.ts";
+import { beginDrivetrainFrame, drivetrainCrankStep, endDrivetrainFrame } from "./drivetrain.js";
+import { beginElectricStarterFrame, electricStarterAfterSubstep, electricStarterSubstep, endElectricStarterFrame } from "./electric-starter.js";
+import { exhaustPipe, getExhaustPipeDiameterAt, initExhaustPipe, isExhaustPipeRemoved, resetExhaustPipeFrameVelocity, stepExhaustPipe, syncExhaustDuctVolume, updateExhaustPipeAverages } from "./exhaust-pipe.js";
+import { getAssemblyPhysics } from "../assembly/assembly-state.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "P_AMB_SEA", { get: () => P_AMB_SEA, configurable: true, enumerable: true });
-Object.defineProperty(REG, "RHO_AMB", { get: () => RHO_AMB, configurable: true, enumerable: true });
-Object.defineProperty(REG, "AFR_STOICH", { get: () => AFR_STOICH, configurable: true, enumerable: true });
-Object.defineProperty(REG, "engineSpec", { get: () => engineSpec, configurable: true, enumerable: true });
-Object.defineProperty(REG, "gasModel", { get: () => gasModel, configurable: true, enumerable: true });
-REG.getThrottleArea = getThrottleArea;
-REG.getEngineDimensions = getEngineDimensions;
-REG.getTimeScale = getTimeScale;
-REG.prepareGasModel = prepareGasModel;
 
 /**
  * Термодинамическая модель двухтактного двигателя (filling & emptying, 0D).
@@ -143,7 +139,7 @@ function gasSolveT(a, f, b, U, Tguess) {
   return T;
 }
 function getAmbientTempK() {
-  return typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized ? REG.engineThermal.ambientK : T_AMB;
+  return engineThermal.initialized ? engineThermal.ambientK : T_AMB;
 }
 const FUEL_LHV = 43.5e6;
 const FUEL_LATENT_HEAT = 350e3;
@@ -208,31 +204,6 @@ const ORIFICE_PSI_CHOKED = Math.sqrt(GAS_GAMMA * Math.pow(2 / (GAS_GAMMA + 1), (
 const ORIFICE_PR_LINEAR = 0.99;
 
 // Параметры "железа", которых нет в 2D-рисунке (третье измерение и т.п.).
-const engineSpec = {
-  strokeM: 0.0545,                 // ход поршня YZ125; задаёт масштаб px → м
-  intakeVolume: 90e-6,             // карбюратор + патрубок + reed-блок, м³
-  carbBoreM: 0.038,                // диффузор карбюратора (Keihin PWK 38, как на YZ125)
-  // Проходное сечение лепестков — у лепесткового клапана из каталога (engineBuild.reed.maxAreaM2).
-  ringLeakAreaM2: 0.12e-6,         // прорыв газов через кольца
-  cd: { throttle: 0.82, reed: 0.62, transfer: 0.66, exhaust: 0.72, ring: 0.6 },
-  // Температуры стенок не заданы: их считает тепловая модель (thermal.js).
-  wallH: { intake: 40 },
-  // Момент инерции вращающихся частей на оси коленвала — у коленвала из каталога
-  // (engineBuild.crankInertiaKgM2; штатный YZ125: щёки Ø112 ≈19 мм с облегчениями и шейки ≈0.0034,
-  // внутренний ротор магнето ≈0.0008 — итого 0.0042 кг·м²). Корзина сцепления крутится от первички
-  // всегда — она добавляется приведённой (÷ передаточное²) в трансмиссии (drivetrain.js) и здесь,
-  // в упрощённой модели.
-  // Ограничитель CDI (отсечка искры) — опция в «Зажигании», по умолчанию выключен:
-  // без него обороты ограничивает физика (наполнение падает, трение растёт, IMEP = FMEP).
-  revLimiterDefaultRpm: 12000,
-  // Скорость сгорания: S_T ∝ u′^¾ (Зимонт), u′ ∝ оборотам → угол сгорания ∝ n^¼.
-  burnRefRpm: 6000,
-  burnRpmExp: 0.25,
-  minSparkRpm: 120,                // магнето не даёт искру ниже этих оборотов
-  wiebeA: 5.0,
-  wiebeM: 2.0
-};
-
 // Собранный двигатель: ничего не открыто, всё на месте (engine-assembly.js может отсутствовать).
 const ASSEMBLY_PHYSICS_COMPLETE = Object.freeze({
   noSpark: false, cylVentArea: 0, crankVentArea: 0, noPiston: false, noCylinder: false, crankLocked: false, reedOut: false, plugOut: false
@@ -504,7 +475,7 @@ function getEngineDimensions() {
   // Объём камеры сгорания: вытеснитель + чаша в головке над выпуклым днищем в ВМТ
   // (cylinder-section.js). Чаша подобрана под зазор «поршень в ВМТ — потолок cylinderY + 18»,
   // поэтому степень сжатия по-прежнему задаётся редактором геометрии.
-  const chamberPx3 = REG.getCylinderSectionGeom().chamber.volumePx3;
+  const chamberPx3 = getCylinderSectionGeom().chamber.volumePx3;
   const clearanceVolume = Math.max(pistonArea * 2 * mPerPx, chamberPx3 * mPerPx * mPerPx * mPerPx);
   const exTop = getPassThroughOpenings().exhaust.y1;
   const trappedStrokePx = Math.max(0, exTop - engineGeom.pistonMinY);
@@ -552,7 +523,7 @@ function updatePortWindowGeometry() {
 }
 
 function initGasModel() {
-  if (!REG.engineThermal.initialized) initEngineThermal();
+  if (!engineThermal.initialized) initEngineThermal();
   updatePortWindowGeometry();
   const dims = getEngineDimensions();
   gasModel.mPerPx = dims.mPerPx;
@@ -589,8 +560,8 @@ function initGasModel() {
     setGasVolumeTemperature(v, v.T);
   }
   // Газ в резонаторе: горячий выхлоп, если труба прогрета, иначе воздух.
-  REG.initExhaustPipe(REG.engineThermal.T.pipe > 400 ? Math.max(400, REG.engineThermal.T.pipe + 80) : getAmbientTempK());
-  REG.syncExhaustDuctVolume(gasModel.vol.exhaust);
+  initExhaustPipe(engineThermal.T.pipe > 400 ? Math.max(400, engineThermal.T.pipe + 80) : getAmbientTempK());
+  syncExhaustDuctVolume(gasModel.vol.exhaust);
   gasModel.reed.x = 0;
   gasModel.reed.v = 0;
   gasModel.burn.active = false;
@@ -617,9 +588,9 @@ function initGasModel() {
  */
 function prepareGasModel() {
   if (gasModel.initialized) return;
-  const thermalWasReady = REG.engineThermal.initialized;
+  const thermalWasReady = engineThermal.initialized;
   initGasModel();
-  if (!thermalWasReady) REG.engineThermal.initialized = false;
+  if (!thermalWasReady) engineThermal.initialized = false;
   gasModel.provisional = true;
 }
 
@@ -1158,8 +1129,8 @@ function stepCombustion(dt) {
       burn.knocked = true;
       xb = 1;
       gasModel.knockBoost = Math.max(gasModel.knockBoost, 1 + 8 * K);
-      REG.engineThermal.knockLevel = Math.max(REG.engineThermal.knockLevel, Math.min(1, K * 1.6));
-      REG.engineThermal.knockEvents += 1;
+      engineThermal.knockLevel = Math.max(engineThermal.knockLevel, Math.min(1, K * 1.6));
+      engineThermal.knockEvents += 1;
       // Ударная волна звенит на первой окружной моде камеры: f = 1.84·c / (π·D).
       const cGas = Math.sqrt(gasMixGamma(cyl.a, cyl.f, cyl.b, cyl.T) * cyl.R * Math.max(800, cyl.T));
       engineSound.setParam("knockHz", Math.round((1.84 * cGas) / (Math.PI * gasModel.boreM) / 100) * 100);
@@ -1239,7 +1210,7 @@ function applyWallHeat(v, area, h, Tw, dt) {
  */
 function exchangeWallHeat(dt, Vcyl, omega, P) {
   const { intake, crank, cyl } = gasModel.vol;
-  const T = REG.engineThermal.T;
+  const T = engineThermal.T;
   const Ap = gasModel.pistonArea;
   const ts = thermalSpec;
 
@@ -1300,7 +1271,7 @@ function emitEngineSoundSources(dt, mTh, A_th, P, kin, prevTotal, nextTotal) {
   // на 4.5 кГц (модельное время) сглаживают ступеньки, слышимый спектр выпуска не трогают.
   const ks = 1 - Math.exp(-2 * Math.PI * 4500 * dt);
   const sm = gasModel.soundExQ;
-  sm.a += (REG.exhaustPipe.outletQ - sm.a) * ks;
+  sm.a += (exhaustPipe.outletQ - sm.a) * ks;
   sm.b += (sm.a - sm.b) * ks;
   const qEx = sm.b;
   const rhoAmb = P_AMB / (GAS_R * P.ambientT);
@@ -1323,7 +1294,7 @@ function emitEngineSoundSources(dt, mTh, A_th, P, kin, prevTotal, nextTotal) {
     const fInertia = 0.11 * omega * omega * r * (crossedTdc ? 1.25 : 0.75); // поршень ≈ 110 г
     const fGas = crossedTdc ? (cyl.p - gasModel.vol.crank.p) * gasModel.pistonArea : 0;
     const F = Math.abs(fGas - fInertia);
-    const clearance = Math.max(5e-6, REG.engineThermal.clearanceSkirtM || 4.5e-5);
+    const clearance = Math.max(5e-6, engineThermal.clearanceSkirtM || 4.5e-5);
     // Энергия удара ~ F·зазор; амплитуда ~ √энергии. Норма: 10 кН × 0.05 мм.
     engineSound.impulse(1, Math.sqrt((F * clearance) / (1e4 * 5e-5)));
     // Разбитые подшипники шатуна и коленвала стучат на перекладке нагрузки (wear.js).
@@ -1443,7 +1414,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   }
   // Топливо подсасывает разрежение у распылителя (carburetor.js), а не "доля от воздуха".
   const dmFuel = stepCarburetor(dt, intake, mTh, P);
-  const th = REG.engineThermal;
+  const th = engineThermal;
   if (dmFuel > 0) {
     // На холодных стенках часть бензина не испаряется в потоке, а оседает плёнкой.
     const dmFilm = dmFuel * P.fuelDeposit;
@@ -1513,7 +1484,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   // Из цилиндра уходит газ по модели продувки; запирающая волна возвращает из канала то, что в
   // нём есть, — в том числе выброшенную при продувке свежую смесь (возврат топлива).
   const outComp = getCylinderExhaustComposition(cyl, crankComp, dt);
-  const pipeFlow = REG.stepExhaustPipe(dt, cyl, cd.exhaust * A_ex, outComp, P_AMB, Tamb, P.pipeWallT, P.portWallT);
+  const pipeFlow = stepExhaustPipe(dt, cyl, cd.exhaust * A_ex, outComp, P_AMB, Tamb, P.pipeWallT, P.portWallT);
   gasModel.exMdotPrev = Math.max(0, pipeFlow.m / dt);
   cyl.a -= pipeFlow.a;
   cyl.f -= pipeFlow.f;
@@ -1525,10 +1496,10 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   if (pipeFlow.f > 0) cyc.fuelEscaped += pipeFlow.f;
   else cyc.fuelReturned -= pipeFlow.f;
   if (pipeFlow.a + pipeFlow.f > 0) cyc.freshEscaped += pipeFlow.a + pipeFlow.f;
-  const pPort = REG.exhaustPipe.wp[0];
+  const pPort = exhaustPipe.wp[0];
   if (pPort < cyc.pPortMin) cyc.pPortMin = pPort;
   if (pPort > cyc.pPortMax) cyc.pPortMax = pPort;
-  const fl = REG.exhaustPipe.flange;
+  const fl = exhaustPipe.flange;
   fr.outlet.m += fl.m; fr.outlet.a += fl.a; fr.outlet.f += fl.f; fr.outlet.b += fl.b;
   if (mRing > 0) transferGas(cyl, crank, mRing * dt, cylComp, cyl.T, null, 1);
   else if (mRing < 0) transferGas(crank, cyl, -mRing * dt, crankComp, crank.T, null, 1);
@@ -1564,7 +1535,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
     if (preHit > 0 && P.preIgnitionRad < sparkRad) {
       gasModel.burn.lastStartRev = revIndex;
       const fuel = startCombustion(null);
-      REG.engineThermal.preIgnition = true;
+      engineThermal.preIgnition = true;
       if (!gasModel.lastMisfire) sparkCtx.sparks.push({ fuel, afr: gasModel.lastTrappedAfr, misfire: false, step: sparkCtx.stepIndex, pre: true });
     }
   }
@@ -1601,7 +1572,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   refreshGasVolume(cyl);
   refreshGasVolume(crank);
   refreshGasVolume(intake);
-  REG.syncExhaustDuctVolume(vol.exhaust);
+  syncExhaustDuctVolume(vol.exhaust);
 
   // 9) Коленвал: момент от давления газа на поршень минус трение.
   // dx/dθ (м/рад): поршень вниз = x растёт. Сила вниз = (p_цил − p_картер)·S.
@@ -1622,7 +1593,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   if (typeof kickStarterTorque === "function") torqueDrive += kickStarterTorque(dt, omega);
   // Электростартер (electric-starter.js): момент через обгонную муфту и инерция якоря.
   if (P.starter) {
-    const st = REG.electricStarterSubstep(dt, P.starter, omega, torqueGas - (omega > 0 ? torqueFriction : 0), inertia, P.seized || P.asm.crankLocked);
+    const st = electricStarterSubstep(dt, P.starter, omega, torqueGas - (omega > 0 ? torqueFriction : 0), inertia, P.seized || P.asm.crankLocked);
     torqueDrive += st.torque;
     inertia += st.inertia;
     omegaStart = st.omegaE;
@@ -1631,7 +1602,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   if (P.drivetrain) {
     // Полная модель: коленвал связан через сцепление и коробку с колесом (drivetrain.js).
     newOmega = gasModel.fixedOmega != null ? gasModel.fixedOmega
-      : REG.drivetrainCrankStep(dt, omegaStart, torqueDrive, torqueFriction, inertia, P.seized || P.asm.crankLocked);
+      : drivetrainCrankStep(dt, omegaStart, torqueDrive, torqueFriction, inertia, P.seized || P.asm.crankLocked);
   } else {
     newOmega = omegaStart + (torqueDrive / inertia) * dt;
     if (newOmega > 0) newOmega = Math.max(0, newOmega - (torqueFriction / inertia) * dt);
@@ -1640,7 +1611,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   }
   if (P.seized || P.asm.crankLocked) newOmega = 0;
   gasModel.omega = newOmega;
-  if (P.starter) REG.electricStarterAfterSubstep(dt, newOmega);
+  if (P.starter) electricStarterAfterSubstep(dt, newOmega);
   // Тепло трения: поршень, кольцо и гильза (сухое трение задира — целиком в пару поршень–цилиндр), подшипники — в картер.
   const wVisc = ((fmepVisc * gasModel.displacement) / (2 * Math.PI)) * newOmega * dt;
   const wScuff = ((P.scuffFmep * gasModel.displacement) / (2 * Math.PI)) * newOmega * dt;
@@ -1724,19 +1695,19 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
   const seized = updateSeizure(gasModel.omega, dt) || (typeof isEngineWearLocked === "function" && isEngineWearLocked());
   if (seized) gasModel.omega = 0;
   // Разборка двигателя (engine-assembly.js): что снято — то и влияет на физику.
-  const asm = typeof REG.getAssemblyPhysics === "function" ? REG.getAssemblyPhysics() : ASSEMBLY_PHYSICS_COMPLETE;
+  const asm = getAssemblyPhysics();
   if (asm.crankLocked) gasModel.omega = 0;
   if (!continueFrame || !gasModel.frame) resetFrameAccumulators();
-  if (!REG.exhaustPipe.initialized) REG.initExhaustPipe();
-  else if (REG.exhaustPipe.simplified !== isSimplifiedPhysics() || REG.exhaustPipe.removed !== REG.isExhaustPipeRemoved()) {
+  if (!exhaustPipe.initialized) initExhaustPipe();
+  else if (exhaustPipe.simplified !== isSimplifiedPhysics() || exhaustPipe.removed !== isExhaustPipeRemoved()) {
     // Переключили «Упрощённую физику» — сетка трубы другая; газ в ней — по температуре стенки.
-    REG.initExhaustPipe(Math.max(300, REG.engineThermal.T.pipe || 600));
+    initExhaustPipe(Math.max(300, engineThermal.T.pipe || 600));
   }
-  if (!continueFrame) REG.resetExhaustPipeFrameVelocity();
-  REG.exhaustPipe.heatToWall = 0;
-  REG.exhaustPipe.heatToPort = 0;
-  REG.exhaustPipe.fuelOut = 0;
-  REG.exhaustPipe.afterburnJ = 0;
+  if (!continueFrame) resetExhaustPipeFrameVelocity();
+  exhaustPipe.heatToWall = 0;
+  exhaustPipe.heatToPort = 0;
+  exhaustPipe.fuelOut = 0;
+  exhaustPipe.afterburnJ = 0;
   if (!continueFrame) engine.justSparked = false;
   engine.sparkFlash = Math.max(0, engine.sparkFlash - dt * 7.5 / Math.max(0.01, getTimeScale()));
 
@@ -1750,15 +1721,15 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
     reed: getReedParams(engineBuild.reed),
     exhaustPortWidth: getExhaustPortWidthM(),
     throttleArea: getThrottleArea(throttlePos),
-    carbTune: REG.getCarbSettings(),
+    carbTune: getCarbSettings(),
     lift: throttlePos,
     // Бензин в камере греется от корпуса карбюратора (тот на патрубке у картера).
-    fuelT: REG.engineThermal.ambientK + 0.2 * (REG.engineThermal.T.crank - REG.engineThermal.ambientK),
-    pipeWallT: REG.engineThermal.T.pipe,
-    portWallT: REG.engineThermal.T.barrel,
+    fuelT: engineThermal.ambientK + 0.2 * (engineThermal.T.crank - engineThermal.ambientK),
+    pipeWallT: engineThermal.T.pipe,
+    portWallT: engineThermal.T.barrel,
     inertia: getEngineInertiaKgM2(),
-    ambientT: REG.engineThermal.ambientK,
-    intakeWallT: REG.engineThermal.ambientK + 0.35 * (REG.engineThermal.T.crank - REG.engineThermal.ambientK),
+    ambientT: engineThermal.ambientK,
+    intakeWallT: engineThermal.ambientK + 0.35 * (engineThermal.T.crank - engineThermal.ambientK),
     ringLeakArea: getRingLeakArea(),
     oilFactor: getOilViscosityFactor(),
     scuffFmep: getScuffFmep(),
@@ -1777,16 +1748,16 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
     preIgnitionRad: getPreIgnitionRad(),
     hohenbergSpeed: getHohenbergSpeedFactor((gasModel.strokeM * gasModel.omega) / Math.PI), // средняя скорость поршня 2·S·n
     drivetrain: true, // трансмиссия у 2Т есть всегда (упрощённой модели мотора больше нет)
-    starter: typeof REG.beginElectricStarterFrame === "function" ? REG.beginElectricStarterFrame() : null
+    starter: beginElectricStarterFrame()
   };
-  if (frameParams.drivetrain) REG.beginDrivetrainFrame(dt);
-  REG.engineThermal.preIgnition = false;
+  if (frameParams.drivetrain) beginDrivetrainFrame(dt);
+  engineThermal.preIgnition = false;
   engineSound.beginFrame(getTimeScale());
   // Гидравлический диаметр щели под золотником — масштаб турбулентного шипения впуска.
   engineSound.setParam("dHiss", Math.round(Math.min(engineSpec.carbBoreM, (2 * frameParams.throttleArea) / engineSpec.carbBoreM) * 1e4) / 1e4);
   // Срез выпуска — стингер резонатора (или конец прямой трубы): его диаметр задаёт скорость
   // струи (шум ∝ u³) и частоту, выше которой излучение насыщается.
-  const dOut = REG.getExhaustPipeDiameterAt(REG.exhaustPipe.length * 1000) / 1000;
+  const dOut = getExhaustPipeDiameterAt(exhaustPipe.length * 1000) / 1000;
   engineSound.setParam("dEx", dOut);
   engineSound.setParam("aEx", 0.5 * dOut);
   gasModel.stoppedSec = gasModel.omega > 0 ? 0 : (gasModel.stoppedSec || 0) + dt;
@@ -1807,14 +1778,14 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
     if (Math.floor(gasModel.totalAngle / (2 * Math.PI)) > revBefore) finishEngineRevolution();
   }
   void prevRevs;
-  if (frameParams.drivetrain) REG.endDrivetrainFrame(dt);
-  if (frameParams.starter) REG.endElectricStarterFrame(dt / Math.max(1e-3, getTimeScale()));
-  addThermalHeat("pipe", REG.exhaustPipe.heatToWall);
+  if (frameParams.drivetrain) endDrivetrainFrame(dt);
+  if (frameParams.starter) endElectricStarterFrame(dt / Math.max(1e-3, getTimeScale()));
+  addThermalHeat("pipe", exhaustPipe.heatToWall);
   // Канал выпуска в отливке цилиндра: тепло в стенку окна (и местный перегрев стороны выпуска).
-  addThermalHeat("barrel", REG.exhaustPipe.heatToPort);
-  REG.engineThermal.portHeatJ += REG.exhaustPipe.heatToPort;
-  REG.updateExhaustPipeAverages(dt);
-  if (dt > 0) REG.exhaustPipe.afterburnW += (REG.exhaustPipe.afterburnJ / dt - REG.exhaustPipe.afterburnW) * Math.min(1, dt * 10);
+  addThermalHeat("barrel", exhaustPipe.heatToPort);
+  engineThermal.portHeatJ += exhaustPipe.heatToPort;
+  updateExhaustPipeAverages(dt);
+  if (dt > 0) exhaustPipe.afterburnW += (exhaustPipe.afterburnJ / dt - exhaustPipe.afterburnW) * Math.min(1, dt * 10);
   stepEngineThermal(dt);
   if (typeof stepEngineWear === "function") stepEngineWear(dt);
   // Масло в бензине: его подача пропорциональна топливу на единицу воздуха (норма — состав калибровки).
@@ -1822,12 +1793,12 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
   const fuelTick = tk.fuelIn;
   if (airIn > 1e-7) {
     const oil = Math.max(0, Math.min(1.6, ((fuelTick / airIn) * CARB_CALIBRATION_AFR)));
-    REG.engineThermal.oilSupply += (oil - REG.engineThermal.oilSupply) * Math.min(1, dt * REG.engineThermal.accel / 3);
+    engineThermal.oilSupply += (oil - engineThermal.oilSupply) * Math.min(1, dt * engineThermal.accel / 3);
   }
   // Сглаживания для индикации — с постоянной времени (не «на вызов»): не зависят от числа тиков.
   if (fuelTick > 0) {
     const lost = tk.filmDrain / fuelTick;
-    REG.engineThermal.filmLostFrac += (Math.min(1, lost) - REG.engineThermal.filmLostFrac) * (1 - Math.exp(-dt / 0.325));
+    engineThermal.filmLostFrac += (Math.min(1, lost) - engineThermal.filmLostFrac) * (1 - Math.exp(-dt / 0.325));
   }
   if (dt > 0) carbState.avgFuelFlow += (fuelTick / dt - carbState.avgFuelFlow) * (1 - Math.exp(-dt / 0.2));
   gasModel.frame.dt = continueFrame ? gasModel.frame.dt + dt : dt;
@@ -1861,7 +1832,7 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
  * Чем горячее точка, тем раньше вспышка.
  */
 function getPreIgnitionRad() {
-  const Tc = REG.engineThermal.T.crown;
+  const Tc = engineThermal.T.crown;
   const Tp = typeof engineWear !== "undefined" && Number.isFinite(engineWear.plugT) ? engineWear.plugT : 0;
   const excess = Math.max(Tc - thermalSpec.preIgnitionK, 0.5 * (Tp - thermalSpec.plugPreIgnitionK));
   if (!(excess > 0)) return null;
@@ -1879,11 +1850,6 @@ function getTimeScale() {
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.gasModel = gasModel;
 
-Object.defineProperty(REG, "P_AMB_SEA", { value: P_AMB_SEA, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "RHO_AMB", { value: RHO_AMB, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "AFR_STOICH", { value: AFR_STOICH, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "engineSpec", { value: engineSpec, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "gasModel", { value: gasModel, writable: false, configurable: true, enumerable: true });
 
 // Другой коленвал (щёки) — другой объём картера и степень сжатия в нём.
 onEngineBuildChange(() => {

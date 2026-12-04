@@ -8,6 +8,7 @@ import { REG } from "../../engine-core/registry.ts";
 import { setAssemblyMode } from "../../app/assembly/engine-assembly.js";
 import { registerScreen } from "../main.ts";
 import type { Screen } from "./screen.ts";
+import { isAssemblyEnabled } from "../../engine-core/assembly/assembly-state.js";
 
 let note: HTMLElement | null = null;
 
@@ -28,7 +29,7 @@ const workbenchScreen: Screen = {
   title: "Верстак",
   features: new Set(["physics", "engineInput", "views", "assembly", "hud"]),
   enter() {
-    const enabled = typeof REG.isAssemblyEnabled === "function" && REG.isAssemblyEnabled();
+    const enabled = isAssemblyEnabled();
     if (enabled) setAssemblyMode(true);
     showWorkbenchNote(!enabled);
   },

@@ -10,9 +10,8 @@
  *
  * Возвращает { angleDeg, simDt }; simDt — модельное время, прошедшее за кадр (0 — тиков не было).
  */
-import { REG } from "../registry.ts";
 import { updateKickStarter, updateThrottleHandle } from "./controls.ts";
-import { updateEngineCycle } from "./gas-model.js";
+import { getTimeScale, updateEngineCycle } from "./gas-model.js";
 import { updateClutchLever } from "./drivetrain.js";
 import { engine } from "./engine-state.ts";
 import { angleToDegrees } from "./engine-geometry.ts";
@@ -41,7 +40,7 @@ function physicsTick(simStepStart: number, continueFrame: boolean): PhysicsStepR
   updateThrottleHandle(PHYSICS_TICK_SEC);
   updateKickStarter(PHYSICS_TICK_SEC);
   updateClutchLever(PHYSICS_TICK_SEC);
-  const simDt = PHYSICS_TICK_SEC * REG.getTimeScale();
+  const simDt = PHYSICS_TICK_SEC * getTimeScale();
   const angleDeg: number = updateEngineCycle(simDt, simStepStart, continueFrame);
   physicsClock.ticks += 1;
   return { angleDeg, simDt };

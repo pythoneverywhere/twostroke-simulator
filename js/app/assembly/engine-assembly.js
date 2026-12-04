@@ -14,6 +14,8 @@ import { ASM_BY_ID, ASM_PARTS, engineAssembly, isAssemblyEnabled, isPartInstalle
 import { drawCaseAxisSeats, drawCaseGasket, drawCrankSeal, drawMainBearing, getCaseAxisRadiiPx, getCaseGasketRadii } from "../render/case-parts-render.js";
 import { countNonStockParts, engineBuild, getEngineBuildIssues, getSlotPart, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
 import { getSlotInstance, instanceLabel, listSlotChoices, parseSlotChoice, swapSlotPart } from "../../ui/profile/profile-store.ts";
+import { exhaustPipe, getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
@@ -357,10 +359,10 @@ function onAssemblyChanged() {
 function restoreCrankAngleFromBench() {
   if (typeof engine === "undefined") return;
   engine.crankAngle = ((engineAssembly.crankAngle - REG.getCrankAngleOffsetRad()) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-  if (typeof REG.gasModel !== "undefined" && REG.gasModel.initialized) {
-    const turns = Math.floor(REG.gasModel.totalAngle / (2 * Math.PI));
-    REG.gasModel.theta = engine.crankAngle;
-    REG.gasModel.totalAngle = turns * 2 * Math.PI + engine.crankAngle;
+  if (gasModel.initialized) {
+    const turns = Math.floor(gasModel.totalAngle / (2 * Math.PI));
+    gasModel.theta = engine.crankAngle;
+    gasModel.totalAngle = turns * 2 * Math.PI + engine.crankAngle;
   }
   if (typeof REG.freeRod !== "undefined") {
     REG.freeRod.chi = engineAssembly.rodChi;
@@ -1500,11 +1502,11 @@ function getEnginePartAt(x, y) {
 
 /** Точка на трубе (координаты разреза): рядом с осью трассы в пределах радиуса. */
 function isPointOnExhaustPipe(x, y) {
-  if (typeof REG.buildExhaustPipeRoute !== "function" || typeof REG.exhaustPipe === "undefined" || !REG.exhaustPipe.initialized) return false;
+  if (typeof REG.buildExhaustPipeRoute !== "function" || !exhaustPipe.initialized) return false;
   const R = REG.buildExhaustPipeRoute();
   const k = REG.getExhaustPxPerMm();
   for (let i = 0; i < R.n; i += 2) {
-    const r = (0.5 * REG.getExhaustPipeDiameterAt(R.s[i]) + 2) * k;
+    const r = (0.5 * getExhaustPipeDiameterAt(R.s[i]) + 2) * k;
     const dx = x - R.x[i];
     const dy = y - R.y[i];
     if (dx * dx + dy * dy <= r * r) return true;

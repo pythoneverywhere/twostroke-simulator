@@ -1,23 +1,14 @@
 import { REG } from "../registry.ts";
-import { addThermalHeat, getOilViscosityFactor } from "./thermal.js";
+import { addThermalHeat, engineThermal, getOilViscosityFactor } from "./thermal.js";
 import { getWearClutchFactor } from "./wear.js";
 import { clamp01 } from "./engine-geometry.ts";
 import { coreRider } from "../env.ts";
 import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../layout/yz125-layout.ts";
+import { gasModel } from "./gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "drivetrainSpec", { get: () => drivetrainSpec, configurable: true, enumerable: true });
-Object.defineProperty(REG, "drivetrain", { get: () => drivetrain, configurable: true, enumerable: true });
 REG.isFullDrivetrainActive = isFullDrivetrainActive;
-REG.getTotalDriveRatio = getTotalDriveRatio;
-REG.getGearLabel = getGearLabel;
 REG.requestGearShift = requestGearShift;
-REG.resetDrivetrainMotion = resetDrivetrainMotion;
-REG.beginDrivetrainFrame = beginDrivetrainFrame;
-REG.drivetrainCrankStep = drivetrainCrankStep;
-REG.endDrivetrainFrame = endDrivetrainFrame;
-REG.getEffectiveCoolingAirSpeed = getEffectiveCoolingAirSpeed;
-REG.describeDrivetrain = describeDrivetrain;
 
 /**
  * Трансмиссия по мотивам Yamaha YZ125 (2005+): первичная передача шестернями 64/19 на корзину
@@ -201,7 +192,7 @@ function resetDrivetrainMotion() {
   d.v = 0;
   d.omegaW = 0;
   d.phi = 0;
-  d.omegaH = d.gear === 0 ? REG.gasModel.omega : 0;
+  d.omegaH = d.gear === 0 ? gasModel.omega : 0;
   d.locked = d.gear === 0;
   d.distanceM = 0;
   d.accel = 0;
@@ -363,10 +354,10 @@ function endDrivetrainFrame(dt) {
   if (!f) return;
   const slipP = f.time > 0 ? f.slipEnergy / f.time : 0;
   d.slipPower += (slipP - d.slipPower) * Math.min(1, dt * 8);
-  const amb = typeof REG.engineThermal !== "undefined" ? REG.engineThermal.ambientK : 293;
+  const amb = engineThermal.ambientK;
   // Масло КПП греется от картера.
-  const oilT = typeof REG.engineThermal !== "undefined" ? amb + 0.55 * (REG.engineThermal.T.crank - amb) : amb;
-  const accel = typeof REG.engineThermal !== "undefined" ? Math.max(1, REG.engineThermal.accel) : 1;
+  const oilT = amb + 0.55 * (engineThermal.T.crank - amb);
+  const accel = Math.max(1, engineThermal.accel);
   // Нагрев идёт в реальном времени (тепло проскальзывания), остывание — с ускорением тепловых процессов.
   d.clutchT += (f.slipEnergy - s.clutchCoolW * (d.clutchT - oilT) * f.time * accel) / s.clutchHeatCap;
   d.clutchT = Math.max(amb - 1, Math.min(1200, d.clutchT));
@@ -393,7 +384,5 @@ function describeDrivetrain() {
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.drivetrain = drivetrain;
 
-Object.defineProperty(REG, "drivetrainSpec", { value: drivetrainSpec, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "drivetrain", { value: drivetrain, writable: false, configurable: true, enumerable: true });
 
 export { GEAR_SEQUENCE, beginDrivetrainFrame, describeDrivetrain, drivetrain, drivetrainCrankStep, drivetrainSpec, endDrivetrainFrame, getClutchEngagement, getClutchFrictionFactor, getClutchLeverSpeed, getCurrentGearRatio, getEffectiveCoolingAirSpeed, getGearLabel, getRiderMassKg, getTotalDriveRatio, isFullDrivetrainActive, readDrivetrainNumber, requestGearShift, resetDrivetrainMotion, updateClutchLever };

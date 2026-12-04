@@ -3,9 +3,12 @@ import { airScrewInput, idleScrewInput, isMobileDevice, mainJetInput, needleClip
 import { setStatText } from "../../ui/hud/stats.ts";
 import { getIdleScrewTurns, getThrottle } from "../../engine-core/two-stroke/controls.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
-import { carbSpec, carbState, getBowlFuelLevelM } from "../../engine-core/two-stroke/carburetor.ts";
+import { CARB_DEFAULTS, carbSpec, carbState, getBowlFuelLevelM, getCarbSettings } from "../../engine-core/two-stroke/carburetor.ts";
 import { areaToJetNumber, floatCloseLevel, needleDiameterAt } from "../../engine-core/carb-model.ts";
 import { isEngineSettingsField, restoreEngineSettings, syncEngineSettingsFromFields } from "../../ui/settings/engine-settings.ts";
+import { coolDownEngineThermal, warmUpEngineThermal } from "../../engine-core/two-stroke/thermal.js";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { resetDrivetrainMotion } from "../../engine-core/two-stroke/drivetrain.js";
 
 /**
  * Сохранение настроек панели между запусками (localStorage) и подписи значений ползунков.
@@ -86,10 +89,10 @@ function formatTurns(v) {
 }
 
 function updateCarbSettingLabels() {
-  const s = REG.getCarbSettings();
+  const s = getCarbSettings();
   const idleTurns = getIdleScrewTurns();
   setStatText("idleScrewValue", `${formatTurns(idleTurns)} (золотник ${(REG.getIdleThrottleBase() * 100).toFixed(1)}%)`);
-  const D = REG.CARB_DEFAULTS;
+  const D = CARB_DEFAULTS;
   const vs = (v, d, lean) => (v === d ? "штатно" : (v > d) === lean ? "беднее" : "богаче");
   setStatText("airScrewValue", `${formatTurns(s.airScrewTurns)} (${vs(s.airScrewTurns, D.airScrewTurns, true)})`);
   setStatText("pilotJetValue", `#${s.pilotJet} (Ø${(s.pilotJet / 100).toFixed(2)} мм)`);
@@ -125,7 +128,7 @@ function updateThermalSettingLabels() {
 
 function resetCarbSettings() {
   void idleScrewInput; void airScrewInput; void pilotJetInput; void mainJetInput; void needleClipInput;
-  const D = REG.CARB_DEFAULTS;
+  const D = CARB_DEFAULTS;
   const val = { idleScrew: D.idleScrewTurns, airScrew: D.airScrewTurns, pilotJet: D.pilotJet, mainJet: D.mainJet, mainAirJet: D.mainAirJet, needleClip: D.needleClip, needleD: D.needleD, needleTaper: D.needleTaper, cutaway: D.cutaway, floatHeight: D.floatHeight, powerJet: D.powerJet };
   for (const id of CARB_INPUT_IDS) {
     const el = document.getElementById(id);
@@ -164,9 +167,9 @@ function initUserSettings() {
   bind("thermalResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("thermalGroup")));
   bind("engineResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("engineParts")));
   bind("transmissionResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("transmissionParts")));
-  bind("bikeStopBtn", () => REG.resetDrivetrainMotion());
-  bind("thermalWarmBtn", () => REG.warmUpEngineThermal());
-  bind("thermalCoolBtn", () => REG.coolDownEngineThermal());
+  bind("bikeStopBtn", () => resetDrivetrainMotion());
+  bind("thermalWarmBtn", () => warmUpEngineThermal());
+  bind("thermalCoolBtn", () => coolDownEngineThermal());
   updateCarbSettingLabels();
 }
 
@@ -177,14 +180,14 @@ function updateCarbReadout() {
   if (!el || !isSettingsPaneVisible(el.closest(".tab-pane"))) return;
   const cs = carbState;
   const a = cs.avg;
-  const s = REG.getCarbSettings();
+  const s = getCarbSettings();
   const g = (x) => (x * 1000).toFixed(x < 0.01 ? 3 : 2);
   const total = a.pilot + a.main + a.power;
   const pct = (x) => (total > 1e-7 ? Math.round((x / total) * 100) : 0);
   const lift = Math.max(getThrottle(), REG.getIdleThrottleBase());
   const liftMm = lift * carbSpec.boreM * 1000;
   // Расход воздуха пульсирует по циклу — сглаживаем так же, как средний расход бензина.
-  const airNow = REG.gasModel.frame && REG.gasModel.frame.dt > 0 ? REG.gasModel.frame.throttle.a / REG.gasModel.frame.dt : 0;
+  const airNow = gasModel.frame && gasModel.frame.dt > 0 ? gasModel.frame.throttle.a / gasModel.frame.dt : 0;
   readoutAir += (airNow - readoutAir) * 0.08;
   const afr = cs.avgFuelFlow > 1e-7 && readoutAir > 0 ? readoutAir / cs.avgFuelFlow : NaN;
   const lvl = getBowlFuelLevelM() * 1000;

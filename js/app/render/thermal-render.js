@@ -1,10 +1,11 @@
 import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx } from "../core.js";
-import { getHotMetalColor, kToC, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
+import { engineThermal, getHotMetalColor, kToC, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { describeWearNotes, getWearLockLabel } from "../../engine-core/two-stroke/wear.js";
 import { engine } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
+import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawScuffAndSeizure = drawScuffAndSeizure;
@@ -57,7 +58,7 @@ function drawFinGlow(x0, y, x1, T, thickness = 4) {
 }
 
 function getThermalWallZones(g) {
-  const T = REG.engineThermal.T;
+  const T = engineThermal.T;
   const W = canvas.width;
   const H = canvas.height;
   const headBottomY = Number.isFinite(g.jointY) ? g.jointY : g.boreY + 34;
@@ -82,7 +83,7 @@ function drawThermalBody(g) {
   // Литой корпус с рёбрами, фланцами и крепежом (engine-body-render.js).
   const fins = REG.buildCastingFins(g);
   REG.drawEngineCasting(g, fins);
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
+  if (!engineThermal.initialized) return;
 
   const zones = getThermalWallZones(g);
   const prevOp = ctx.globalCompositeOperation;
@@ -108,7 +109,7 @@ const coolingWindState = { geom: null };
 function drawCoolingWind() {
   const g = coolingWindState.geom;
   if (!g) return;
-  const kmh = Math.max(0, REG.engineThermal.airSpeed || 0) * 3.6;
+  const kmh = Math.max(0, engineThermal.airSpeed || 0) * 3.6;
   if (kmh < 0.5) return;
   const strength = Math.min(1, kmh / 70);
   const speedPx = 60 + kmh * 7;              // px/с, только визуально
@@ -155,7 +156,7 @@ function drawCoolingWind() {
 
 /** Стенки полостей по зонам (вместо серой обводки корпуса). Вызывается ПОСЛЕ заливки газа. */
 function drawThermalWalls(g, width) {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) {
+  if (!engineThermal.initialized) {
     ctx.strokeStyle = "#7a8a9a";
     ctx.lineWidth = width;
     ctx.lineCap = "round";
@@ -181,8 +182,8 @@ function getPistonMetalColor(T) {
 }
 
 function getPistonFillStyle(pistonY, pistonBottom) {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "#d7dde9";
-  const T = REG.engineThermal.T;
+  if (!engineThermal.initialized) return "#d7dde9";
+  const T = engineThermal.T;
   const grad = ctx.createLinearGradient(0, pistonY, 0, pistonBottom);
   grad.addColorStop(0, rgbCss(getPistonMetalColor(T.crown)));
   grad.addColorStop(0.35, rgbCss(getPistonMetalColor(0.5 * (T.crown + T.skirt))));
@@ -192,8 +193,8 @@ function getPistonFillStyle(pistonY, pistonBottom) {
 
 /** Кольцо в канавке: в разрезе видно его сечения у стенок и канавку через поршень. */
 function drawPistonRing(pistonLeft, pistonRight, pistonY) {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
-  const th = REG.engineThermal;
+  if (!engineThermal.initialized) return;
+  const th = engineThermal;
   const ringY = pistonY + 7;
   const ringH = 3;
   // Канавка.
@@ -220,8 +221,8 @@ function drawPistonRing(pistonLeft, pistonRight, pistonY) {
 
 /** Задиры — вертикальные риски на зеркале цилиндра; заклинивание — надпись. */
 function drawScuffAndSeizure(g) {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
-  const th = REG.engineThermal;
+  if (!engineThermal.initialized) return;
+  const th = engineThermal;
   const level = Math.max(th.scuff, th.scuffLevel * 0.6);
   if (level > 0.02) {
     const y0 = g.boreY + 40;
@@ -282,8 +283,8 @@ function formatThermalRow(name, T, maxC) {
 
 function updateThermalReadout() {
   const el = document.getElementById("thermalReadout");
-  if (!el || typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
-  const th = REG.engineThermal;
+  if (!el || !engineThermal.initialized) return;
+  const th = engineThermal;
   const T = th.T;
   const cMm = th.clearanceM * 1e3;
   const gMm = th.ringGapM * 1e3;
@@ -313,7 +314,7 @@ function updateThermalReadout() {
  * без вспышки. Как и настоящий, показывает меньше при вялом кике.
  */
 function formatCompressionRow() {
-  const g = typeof REG.gasModel !== "undefined" && REG.gasModel.compression ? REG.gasModel.compression.gaugePa : null;
+  const g = gasModel.compression ? gasModel.compression.gaugePa : null;
   if (g === null || g === undefined) return `<span class="t-name">Компрессия (прокрутка)</span><span>—</span>`;
   const bar = g / 1e5;
   const cls = bar < 2.5 ? "thermal-danger" : bar < 4 ? "thermal-warn" : "";
@@ -322,8 +323,8 @@ function formatCompressionRow() {
 
 /** Температурное состояние для блока статистики: прогрев/перегрев и всё, что от него зависит. */
 function describeThermalCondition() {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "-";
-  const th = REG.engineThermal;
+  if (!engineThermal.initialized) return "-";
+  const th = engineThermal;
   const T = th.T;
   const notes = [];
   const coldest = 0.5 * (T.head + T.barrel);
@@ -334,7 +335,7 @@ function describeThermalCondition() {
   if (!th.seized && !(th.scuffLevel > 0.05) && th.filmWeak > 0.3) notes.push("перегрев масляной плёнки");
   if (th.preIgnition) notes.push("калильное зажигание");
   if (th.filmLostFrac > 0.12 && engine.rpm > 200) notes.push("топливо оседает на холодных стенках");
-  if (typeof REG.gasModel !== "undefined" && REG.gasModel.liquid && REG.gasModel.liquid.atSpark > 0.2 && engine.rpm > 50 && engine.rpm < 2500) {
+  if (gasModel.liquid && gasModel.liquid.atSpark > 0.2 && engine.rpm > 50 && engine.rpm < 2500) {
     notes.push("бензин не успевает испариться");
   }
   return notes.join(", ");
@@ -342,8 +343,8 @@ function describeThermalCondition() {
 
 /** Состояние двигателя для блока статистики: механика, износ, горение. */
 function describeEngineCondition() {
-  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "-";
-  const th = REG.engineThermal;
+  if (!engineThermal.initialized) return "-";
+  const th = engineThermal;
   const notes = [];
   const removed = typeof REG.getRemovedPartNames === "function" ? REG.getRemovedPartNames() : [];
   if (removed.length) notes.push(`разобран (снято: ${removed.join(", ")})`);
@@ -356,8 +357,8 @@ function describeEngineCondition() {
     notes.push(th.filmWeak > 0.5 && th.clearanceM > 0.01e-3 ? "задир: масляная плёнка сгорела!" : "задир: зазор выбран!");
   }
   if (th.knockLevel > 0.1) notes.push("детонация");
-  if (typeof REG.gasModel !== "undefined" && REG.gasModel.combustionStats && engine.rpm > 300) {
-    const cs = REG.gasModel.combustionStats;
+  if (gasModel.combustionStats && engine.rpm > 300) {
+    const cs = gasModel.combustionStats;
     if (cs.backfireRate > 0.04) notes.push("чихает в карбюратор (обратные вспышки)");
     if (cs.quenchRate > 0.08) notes.push("пламя гаснет — заряд недогорает");
     if (cs.lateBurn > 0.12) notes.push("поздняя искра: догорает в выпуске");
@@ -366,7 +367,7 @@ function describeEngineCondition() {
     if (cs.misRate > misLimit) notes.push(getThrottle() > 0.08 ? "троит (пропуски)" : "пропуски на холостом");
   }
   if (th.scuff > 0.02 && !th.seized) notes.push(`задиры ${Math.round(th.scuff * 100)}%`);
-  if (typeof REG.gasModel !== "undefined" && REG.gasModel.compression && REG.gasModel.compression.gaugePa !== null && REG.gasModel.compression.gaugePa < 2.5e5 && engine.rpm > 50 && engine.rpm < 900) {
+  if (gasModel.compression && gasModel.compression.gaugePa !== null && gasModel.compression.gaugePa < 2.5e5 && engine.rpm > 50 && engine.rpm < 900) {
     notes.push("нет компрессии");
   }
   if (th.oilSupply < 0.7 && engine.rpm > 200) notes.push("мало масла (бедная смесь)");
