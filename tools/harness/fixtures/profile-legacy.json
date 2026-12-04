@@ -1,0 +1,200 @@
+{
+ "//": "Э1.6–Э1.7: старое сохранение (ключи localStorage до профиля) — нештатные детали, износ во всех узлах (задиры, прогар, усталость шатуна, сломанное кольцо), настройки (user-settings.v2 + ignition-map.v2 из tune-legacy.json), обучение и конфиги. Тест: старое → профиль → тот же мотор бит в бит (tools/harness/profile-check.mjs).",
+ "seed": 4242,
+ "legacyStorage": {
+  "twostroke.engine-build.v1": {
+   "selection": {
+    "cylinder": "cyl-iron",
+    "piston": "piston-forged",
+    "rod": "rod-forged",
+    "crank": "crank-light",
+    "plug": "plug-8",
+    "reed": "reed-6-carbon",
+    "head": "head-finned"
+   }
+  },
+  "twostroke.engine-wear.v1": {
+   "v": 1,
+   "hours": 37.41592653589793,
+   "parts": {
+    "piston": {
+     "wear": 0.3141592653589793,
+     "damage": 0.0271828182845904,
+     "scuff": 0.0333333333333333,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "ring": {
+     "wear": 0.6180339887498949,
+     "damage": 0.0123456789012345,
+     "scuff": 0,
+     "broken": true,
+     "lock": false,
+     "cause": "кольцо сломалось от флаттера на перекруте"
+    },
+    "cylinder": {
+     "wear": 0.0912345678901234,
+     "damage": 0.004,
+     "scuff": 0.0577777777777777,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "gasket": {
+     "wear": 0.2222222222222222,
+     "damage": 0.1414213562373095,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "plug": {
+     "wear": 0.4444444444444444,
+     "damage": 0.5555555555555556,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "smallEnd": {
+     "wear": 0.1732050807568877,
+     "damage": 0.0,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "bigEnd": {
+     "wear": 0.2645751311064591,
+     "damage": 0.001,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "rod": {
+     "wear": 0.0,
+     "damage": 0.0,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "main": {
+     "wear": 0.3010299956639812,
+     "damage": 0.0434294481903252,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "seals": {
+     "wear": 0.4771212547196624,
+     "damage": 0.0699,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    },
+    "reed": {
+     "wear": 0.3678794411714423,
+     "damage": 0.1,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": true,
+     "cause": ""
+    },
+    "clutch": {
+     "wear": 0.0499999999999999,
+     "damage": 0.0,
+     "scuff": 0.0,
+     "broken": false,
+     "lock": false,
+     "cause": ""
+    }
+   },
+   "holed": 0.0866025403784439,
+   "rodWear": 0.0707106781186548,
+   "log": [
+    {
+     "text": "Сломано: поршневое кольцо",
+     "h": 30.5,
+     "at": 1764800000000
+    },
+    {
+     "h": 1
+    }
+   ]
+  },
+  "twostroke.user-settings.v2": {
+   "idleScrew": 1,
+   "airScrew": 1.5,
+   "pilotJet": 68,
+   "mainJet": 184,
+   "mainAirJet": 190,
+   "needleClip": 3,
+   "needleD": 2.73,
+   "needleTaper": 1.3,
+   "cutaway": 6.5,
+   "floatHeight": 5.75,
+   "powerJet": 90,
+   "revLimiterOn": true,
+   "revLimiterRpm": 11500,
+   "pistonClearance": 0.06,
+   "ringEndGap": 0.3,
+   "electricStarter": false,
+   "ambientTemp": 28,
+   "altitude": 500,
+   "riderMass": 80,
+   "throttle": 60,
+   "clutchSpeed": 40,
+   "thermalAccel": 2,
+   "wearAccel": 5,
+   "timeScale": 100,
+   "simplifiedPhysics": false,
+   "masterVolume": 80,
+   "_rev": 5
+  },
+  "twostroke.ignition-map.v2": [
+   8,
+   16,
+   14,
+   11,
+   12,
+   15,
+   13,
+   13,
+   16,
+   16,
+   17,
+   17,
+   19
+  ],
+  "twostroke.tutorial.v1": {
+   "seen": true,
+   "finished": false,
+   "chapters": {
+    "carb": true
+   }
+  },
+  "twostroke.configs.v1": [
+   {
+    "format": "twostroke.config",
+    "version": 2,
+    "id": "lq1x2-abc123",
+    "name": "Старый",
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "sections": {
+     "carb": {
+      "tune": {
+       "carb": {
+        "mainJet": 190
+       }
+      }
+     }
+    }
+   }
+  ]
+ }
+}

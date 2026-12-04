@@ -6,6 +6,7 @@ import { carbState } from "../physics/carburetor.ts";
 import { getElectricStarterPosition } from "../render/starter-render.js";
 import { HB } from "../render/transmission-render.js";
 import { engine, engineGeom } from "../physics/engine-state.ts";
+import { getTutorialState, setTutorialState } from "../../ui/profile/profile-store.ts";
 
 /**
  * Интерактивное обучение для новичков.
@@ -35,23 +36,16 @@ const tutorial = {
 
 // ───────────────────────────── хранение прогресса ─────────────────────────────
 
+// Прогресс — в профиле игрока (questState.tutorial, Э1.7); старый ключ TUTORIAL_STORAGE_KEY
+// переносится в профиль при первом запуске и больше не пишется.
 function loadTutorialState() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TUTORIAL_STORAGE_KEY) || "null");
-    if (raw && typeof raw === "object") return { seen: Boolean(raw.seen), finished: Boolean(raw.finished), chapters: raw.chapters || {} };
-  } catch {
-    // повреждённая запись — как первый визит
-  }
+  const raw = getTutorialState();
+  if (raw) return { seen: Boolean(raw.seen), finished: Boolean(raw.finished), chapters: raw.chapters || {} };
   return { seen: false, finished: false, chapters: {} };
 }
 
 function saveTutorialState(patch) {
-  const s = { ...loadTutorialState(), ...patch };
-  try {
-    localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(s));
-  } catch {
-    // без хранилища обучение просто предложится снова
-  }
+  setTutorialState({ ...loadTutorialState(), ...patch });
   renderTutorialHelpPane();
 }
 

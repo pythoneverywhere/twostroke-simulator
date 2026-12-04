@@ -1,6 +1,6 @@
 import type { BuildIssue, EngineBuild, Selection, SlotId } from "./part-types.ts";
 import { STOCK_SELECTION_2T, getPart } from "./catalog-2t.ts";
-import { computeEngineBuild2T, normalizeSelection } from "./build-2t.ts";
+import { computeEngineBuild2T, normalizeSelection, selectionFromLegacyStorage } from "./build-2t.ts";
 import { coreStorage } from "../env.ts";
 
 /**
@@ -27,33 +27,32 @@ function recompute(): void {
 }
 
 function loadEngineBuild(): void {
-  let raw: unknown = null;
-  try {
-    raw = JSON.parse(coreStorage.getItem(BUILD_STORAGE_KEY) || "null");
-  } catch {
-    raw = null;
-  }
-  const sel = normalizeSelection(raw && typeof raw === "object" ? (raw as { selection?: Record<string, unknown> }).selection : null);
-  if (!raw && readLegacyIronLiner()) {
-    // До каталога деталей гильза была галочкой в настройках: такой мотор — это цилиндр с
-    // чугунной гильзой и поршень со стальными вставками (как тогда считала физика).
-    sel.cylinder = "cyl-iron";
-    sel.piston = "piston-strut";
-  }
-  Object.assign(engineSelection, sel);
+  const read = (key: string): unknown => {
+    try {
+      return JSON.parse(coreStorage.getItem(key) || "null");
+    } catch {
+      return null;
+    }
+  };
+  Object.assign(engineSelection, selectionFromLegacyStorage(read(BUILD_STORAGE_KEY), read(LEGACY_USER_SETTINGS_KEY)));
   recompute();
 }
 
-function readLegacyIronLiner(): boolean {
-  try {
-    const us = JSON.parse(coreStorage.getItem(LEGACY_USER_SETTINGS_KEY) || "null") as { ironLiner?: unknown } | null;
-    return Boolean(us && us.ironLiner === true);
-  } catch {
-    return false;
-  }
+/**
+ * Куда сохраняется набор деталей. По умолчанию — хранилище ядра (BUILD_STORAGE_KEY); приложение
+ * (Э1.7) подменяет приёмник: сборку хранит профиль игрока (места → экземпляры деталей).
+ */
+let buildSink: ((selection: Selection) => void) | null = null;
+
+function setBuildSink(fn: ((selection: Selection) => void) | null): void {
+  buildSink = fn;
 }
 
 function saveEngineBuild(): void {
+  if (buildSink) {
+    buildSink({ ...engineSelection });
+    return;
+  }
   try {
     coreStorage.setItem(BUILD_STORAGE_KEY, JSON.stringify({ selection: engineSelection }));
   } catch {
@@ -99,4 +98,4 @@ function onEngineBuildChange(fn: () => void): void {
 
 loadEngineBuild();
 
-export { BUILD_STORAGE_KEY, countNonStockParts, engineBuild, engineSelection, getEngineBuildIssues, getSlotPart, loadEngineBuild, onEngineBuildChange, resetEngineBuild, saveEngineBuild, setEnginePart };
+export { BUILD_STORAGE_KEY, setBuildSink, countNonStockParts, engineBuild, engineSelection, getEngineBuildIssues, getSlotPart, loadEngineBuild, onEngineBuildChange, resetEngineBuild, saveEngineBuild, setEnginePart };

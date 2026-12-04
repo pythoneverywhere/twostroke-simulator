@@ -12,7 +12,7 @@
 import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineCore, EngineEvent, EngineInitOptions, EngineOutputs, EngineSettings, EngineTune, WearSnapshot } from "../../engine-core/api.ts";
 import { defaultRiderControls, takeControlChanges } from "../../engine-core/rider-inputs.ts";
 import type { RiderControls, RiderInputEntry, RiderInputRecord, RiderInputs } from "../../engine-core/rider-inputs.ts";
-import { coreStorage, getCoreSettings, setCoreSettings } from "../../engine-core/env.ts";
+import { getCoreSettings, setCoreSettings } from "../../engine-core/env.ts";
 import { engineSelection, setEnginePart } from "../../engine-core/parts/engine-build.ts";
 import type { SlotId } from "../../engine-core/parts/part-types.ts";
 import { PhysicsRng } from "../../physics-rng.ts";
@@ -24,7 +24,7 @@ import { gasModel, getRevLimiterRpm, prepareGasModel } from "./gas-model.js";
 import { engineThermal, warmUpEngineThermal } from "./thermal.js";
 import { carbState } from "./carburetor.ts";
 import { drivetrain } from "./drivetrain.js";
-import { WEAR_STORAGE_KEY, engineWear, loadEngineWear } from "./wear.js";
+import { applyWearSnapshot, engineWear } from "./wear.js";
 
 /** Модули на JS без типов: то, что обёртка у них читает. */
 interface GasModelView {
@@ -152,10 +152,9 @@ function createTwoStrokeCore(): EngineCore {
           if (!setEnginePart(slot as SlotId, id)) throw new Error(`EngineCore.init: деталь «${id}» не ставится на место «${slot}»`);
         }
       }
-      if (wear) {
-        coreStorage.setItem(WEAR_STORAGE_KEY, JSON.stringify(wear));
-        loadEngineWear();
-      }
+      // Износ — как при загрузке из сохранения (через JSON: те же числа, что из хранилища),
+      // но мимо хранилища: в браузере старый ключ износа больше не пишется (Э1.7).
+      if (wear) applyWearSnapshot(JSON.parse(JSON.stringify(wear)));
       if (opts.seed != null) PhysicsRng.seed(opts.seed);
       // После init ядро в рабочем состоянии ещё до первого тика: газовая модель — сразу.
       prepareGasModel();

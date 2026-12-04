@@ -3,19 +3,23 @@
  * EngineSettings (регулировки, условия, водитель, симуляция), объект уходит в ядро
  * (EngineCore.configure) и сохраняется в localStorage. Физика полей не читает.
  *
- * Хранение: «twostroke.engine-settings.v1» — EngineSettings (у каждого объекта своя версия v).
- * Если ключа нет — настройки собираются из старых сохранений (user-settings.v2 и ignition-map.v2,
- * engine-core/tune/legacy.ts); старые ключи не удаляются.
- * Потом настройки переедут в профиль (Э1.7).
+ * Хранение (Э1.7): регулировки мотора (EngineTune) и водитель (RiderSetup) — в профиле игрока
+ * (ui/profile/profile-store.ts); условия (Ambient) и симуляция (SimSettings) — настройки
+ * устройства, ключ «twostroke.device-settings.v1». Старый ключ «twostroke.engine-settings.v1»
+ * (Э1.5) и ещё более старые (user-settings.v2, ignition-map.v2, engine-core/tune/legacy.ts)
+ * только читаются при переносе и не удаляются.
  */
 import { REG } from "../../app/registry.ts";
 import { setCoreSettings } from "../../engine-core/env.ts";
-import { cloneEngineSettings, migrateEngineSettings } from "../../engine-core/tune/engine-tune.ts";
+import { cloneEngineSettings, migrateAmbient, migrateEngineSettings, migrateSimSettings } from "../../engine-core/tune/engine-tune.ts";
+import { getActiveTune, getRider, setActiveTune, setRider } from "../profile/profile-store.ts";
 import type { EngineConfigPatch, EngineSettings } from "../../engine-core/tune/engine-tune.ts";
 import { LEGACY_FIELDS, LEGACY_FIELD_BY_ID, defaultEngineSettings, engineSettingsFromLegacyStorage, getField, setField } from "../../engine-core/tune/legacy.ts";
 import type { LegacyField } from "../../engine-core/tune/legacy.ts";
 
 export const ENGINE_SETTINGS_STORAGE_KEY = "twostroke.engine-settings.v1";
+/** Настройки устройства (не игрока): условия и симуляция. */
+export const DEVICE_SETTINGS_STORAGE_KEY = "twostroke.device-settings.v1";
 const LEGACY_USER_SETTINGS_KEY = "twostroke.user-settings.v2";
 const LEGACY_IGNITION_MAP_KEY = "twostroke.ignition-map.v2";
 
@@ -38,10 +42,12 @@ const NOT_RESTORED = ["timeScale"];
 
 function save(): void {
   try {
-    localStorage.setItem(ENGINE_SETTINGS_STORAGE_KEY, JSON.stringify(current));
+    localStorage.setItem(DEVICE_SETTINGS_STORAGE_KEY, JSON.stringify({ v: 1, ambient: current.ambient, sim: current.sim }));
   } catch {
-    // хранилище недоступно — настройки живут до перезагрузки
+    // хранилище недоступно — настройки устройства живут до перезагрузки
   }
+  setActiveTune(current.tune);
+  setRider(current.rider);
 }
 
 /** В ядро сцены (основной поток); до его создания — прямо в окружение ядра. */
@@ -155,6 +161,20 @@ export function restoreEngineSettings({ mobile = false }: { mobile?: boolean } =
     }
   }
   if (!s) s = engineSettingsFromLegacyStorage(readJson(LEGACY_USER_SETTINGS_KEY), readJson(LEGACY_IGNITION_MAP_KEY), { mobile });
+  // Э1.7: условия и симуляция — с устройства (если уже сохранялись), мотор и водитель — из профиля.
+  const device = readJson(DEVICE_SETTINGS_STORAGE_KEY) as { ambient?: unknown; sim?: unknown } | null;
+  if (device) {
+    try {
+      const ambient = migrateAmbient(device.ambient);
+      const sim = migrateSimSettings(device.sim);
+      s.ambient = ambient;
+      s.sim = sim;
+    } catch (err) {
+      console.error("Настройки устройства повреждены — условия и симуляция из старых сохранений", err);
+    }
+  }
+  s.tune = getActiveTune();
+  s.rider = getRider();
   for (const id of NOT_RESTORED) {
     const f = LEGACY_FIELD_BY_ID.get(id);
     if (f) setField(s, f, f.value);

@@ -12,9 +12,8 @@ import { engine, engineGeom } from "../physics/engine-state.ts";
 import { clamp01, getPistonY } from "../physics/engine-geometry.ts";
 import { ASM_BY_ID, ASM_PARTS, engineAssembly, isAssemblyEnabled, isPartInstalled, isPartPhysicallyPresent } from "./assembly-state.js";
 import { drawCaseAxisSeats, drawCaseGasket, drawCrankSeal, drawMainBearing, getCaseAxisRadiiPx, getCaseGasketRadii } from "../render/case-parts-render.js";
-import { countNonStockParts, engineBuild, engineSelection, getEngineBuildIssues, getSlotPart, onEngineBuildChange, setEnginePart } from "../../engine-core/parts/engine-build.ts";
-import { getPartsForSlot } from "../../engine-core/parts/catalog-2t.ts";
-import { repairWearPart } from "../physics/wear.js";
+import { countNonStockParts, engineBuild, getEngineBuildIssues, getSlotPart, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
+import { getSlotInstance, instanceLabel, listSlotChoices, parseSlotChoice, swapSlotPart } from "../../ui/profile/profile-store.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
@@ -43,8 +42,10 @@ REG.handleAssemblyPointerMove = handleAssemblyPointerMove;
  * подшипник и сальник, левая половина. Разбирать можно только заглушенный мотор, по одной
  * операции за раз.
  *
- * Склад: снятую деталь можно заменить другой из каталога (engine-core/parts/catalog-2t.ts) —
- * физика сразу получает её параметры (engine-build.ts), а новая деталь приходит без износа.
+ * Склад (Э1.6): снятую деталь можно заменить экземпляром со склада профиля игрока или новой
+ * деталью из каталога (временно, до магазина Э5) — физика сразу получает её параметры
+ * (engine-build.ts) и её износ; снятый экземпляр уходит на склад со своим износом
+ * (ui/profile/profile-store.ts, game/inventory.ts).
  *
  * Каждая операция идёт по шагам, как в мастерской:
  *   1) крепёж — гайки по очереди крест-накрест откручиваются и поднимаются по шпилькам,
@@ -1632,16 +1633,40 @@ function updateAssemblyUi() {
     const subText = part && !part.stock ? part.short : p.tool;
     if (sub.textContent !== subText) sub.textContent = subText;
     row.classList.toggle("custom", Boolean(part && !part.stock));
-    // Склад: снятую деталь (на верстаке) можно заменить другой того же вида.
+    // Склад: снятую деталь (на верстаке) можно заменить экземпляром со склада или новой.
+    // Стоящую на моторе — нельзя: сначала снять (правило верстака).
     const swap = row.querySelector(".asm-swap");
-    const canSwap = st.state === "off" && getPartsForSlot(p.id).length > 1;
+    const canSwap = st.state === "off";
     swap.hidden = !canSwap;
-    const sel = swap.querySelector("select");
-    if (canSwap && sel.value !== engineSelection[p.id]) sel.value = engineSelection[p.id];
+    if (canSwap) renderSwapOptions(p.id, swap.querySelector("select"));
   }
   const nonStock = countNonStockParts();
   ui.build.textContent = `Масса деталей ${engineBuild.massKg.toFixed(2)} кг · ${nonStock ? `не штатных: ${nonStock}` : "все детали штатные"}`;
   renderPartCard();
+}
+
+const SWAP_GROUP_LABEL = {
+  cur: "Снята с мотора (лежит на верстаке)",
+  stock: "Склад",
+  new: "Новая из каталога — временно, до магазина (Э5)"
+};
+
+/** Список склада для места slot: стоящий экземпляр, склад с состоянием, новые из каталога. */
+function renderSwapOptions(slot, sel) {
+  const choices = listSlotChoices(slot);
+  const sig = choices.map((c) => `${c.value}|${c.label}`).join("\n");
+  if (sel.dataset.sig === sig) return;
+  sel.dataset.sig = sig;
+  let html = "";
+  for (const g of ["cur", "stock", "new"]) {
+    const items = choices.filter((c) => c.group === g);
+    if (!items.length) continue;
+    html += `<optgroup label="${escapeHtml(SWAP_GROUP_LABEL[g])}">`
+      + items.map((c) => `<option value="${escapeHtml(c.value)}">${escapeHtml(c.label)}</option>`).join("")
+      + "</optgroup>";
+  }
+  sel.innerHTML = html;
+  sel.value = "cur";
 }
 
 /** Карточка детали: что это, что меняет, с чем не дружит. */
@@ -1659,10 +1684,12 @@ function renderPartCard() {
     ui.card.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - 220, row.top - 6)))}px`;
   }
   const issues = getEngineBuildIssues(id);
+  const inst = getSlotInstance(id);
   const html = `<div class="asm-card-title">${escapeHtml(part.name)}</div>`
     + `<div class="asm-card-desc">${escapeHtml(part.desc)}</div>`
     + `<div class="asm-card-effect">${escapeHtml(part.effect)}</div>`
     + `<div class="asm-card-meta">${part.massKg < 0.1 ? `${Math.round(part.massKg * 1000)} г` : `${part.massKg.toFixed(2)} кг`}${part.stock ? " · штатная" : ""}</div>`
+    + (inst ? `<div class="asm-card-meta">Экземпляр: ${escapeHtml(instanceLabel(inst))} · ${inst.hours.toFixed(2)} ч</div>` : "")
     + issues.map((i) => `<div class="asm-card-issue ${i.level}">${escapeHtml(i.text)}</div>`).join("");
   if (ui.cardHtml !== html) {
     ui.card.innerHTML = html;
@@ -1675,10 +1702,13 @@ function escapeHtml(t) {
 }
 
 /**
- * Замена детали со склада: на место slot — другая деталь каталога. Только снятую (на верстаке)
- * и на заглушенном моторе; новая деталь приходит без износа.
+ * Замена детали со склада: на место slot — экземпляр со склада (value «uid:…») или новая деталь
+ * каталога («new:…», временно до магазина Э5). Только снятую (на верстаке) и на заглушенном
+ * моторе; снятый экземпляр уходит на склад со своим износом, поставленный приносит свой.
  */
-function swapAssemblyPart(slot, partId) {
+function swapAssemblyPart(slot, value) {
+  const choice = parseSlotChoice(value);
+  if (!choice) return false;
   if (isPartInstalled(slot)) {
     showAssemblyMessage("Сначала снимите деталь с двигателя", true);
     return false;
@@ -1687,11 +1717,16 @@ function swapAssemblyPart(slot, partId) {
     showAssemblyMessage("Сначала заглушите двигатель — вал ещё крутится", true);
     return false;
   }
-  if (!setEnginePart(slot, partId)) return false;
+  const r = swapSlotPart(slot, choice);
+  if (!r.ok) {
+    showAssemblyMessage(`Не заменено: ${r.error}`, true);
+    return false;
+  }
   onEnginePartsReplaced([slot]);
   const part = getSlotPart(slot);
   const err = getBuildErrorFor(slot);
-  showAssemblyMessage(err ? `${part.name}: ${err}` : `Со склада: ${part.name}`, Boolean(err));
+  const from = "uid" in choice ? `Со склада: ${part.name} (${r.installed.uid})` : `Новая: ${part.name} (${r.installed.uid})`;
+  showAssemblyMessage(err ? `${part.name}: ${err}` : `${from}; ${r.removed.uid} — на склад`, Boolean(err));
   return true;
 }
 
@@ -1704,12 +1739,11 @@ function updatePartsReadout() {
   el.textContent = `${cyl ? cyl.name : "—"} · ${pis ? pis.name : "—"}. Холодный зазор для этой пары ≈${engineBuild.recommendedClearanceMm.toFixed(3)} мм. Детали меняются на верстаке («Разборка»).`;
 }
 
-/** Новые детали: их узлы износа — как новые (вызывается и при применении конфига). */
-function onEnginePartsReplaced(slots) {
-  for (const slot of slots) {
-    const part = getSlotPart(slot);
-    if (part) for (const w of part.wearIds) repairWearPart(w);
-  }
+/**
+ * Детали заменены (верстак, конфиг). Износ поставленных экземпляров уже в физике
+ * (profile-store.swapSlotPart) — здесь только интерфейс.
+ */
+function onEnginePartsReplaced() {
   updateAssemblyUi();
 }
 
@@ -1750,9 +1784,8 @@ function initEngineAssembly() {
   bar.hidden = true;
   const rows = ASM_DISASSEMBLY_ORDER.map((id, i) => {
     const p = ASM_BY_ID[id];
-    const options = getPartsForSlot(id).map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
     return `<li class="asm-row" data-id="${id}"><span class="asm-num">${i + 1}</span><span class="asm-name">${p.short}<small class="asm-sub">${p.tool}</small></span><button type="button" class="asm-act"></button>`
-      + `<label class="asm-swap" hidden><span>Склад:</span><select data-slot="${id}">${options}</select></label></li>`;
+      + `<label class="asm-swap" hidden><span>Склад:</span><select data-slot="${id}"></select></label></li>`;
   }).join("");
   bar.innerHTML = `
     <div class="asm-head"><span class="asm-title">Разборка двигателя</span><span class="assembly-status"></span></div>
@@ -1801,7 +1834,8 @@ function initEngineAssembly() {
     const sel = event.target.closest && event.target.closest("select[data-slot]");
     if (!sel) return;
     engineAssembly.ui.focus = sel.dataset.slot;
-    if (!swapAssemblyPart(sel.dataset.slot, sel.value)) sel.value = engineSelection[sel.dataset.slot];
+    swapAssemblyPart(sel.dataset.slot, sel.value);
+    sel.value = "cur";
     updateAssemblyUi();
   });
   bar.addEventListener("pointerover", (event) => {

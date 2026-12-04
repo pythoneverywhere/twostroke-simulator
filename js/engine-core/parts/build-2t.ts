@@ -34,6 +34,22 @@ function normalizeSelection(raw: Partial<Record<string, unknown>> | null | undef
   return sel;
 }
 
+/**
+ * Набор деталей из старого сохранения (localStorage twostroke.engine-build.v1). Если сохранения
+ * нет, а в старых настройках (user-settings.v2) стоит галочка «чугунная гильза» — до каталога
+ * деталей гильза была галочкой: такой мотор — это цилиндр с чугунной гильзой и поршень со
+ * стальными вставками (как тогда считала физика).
+ */
+function selectionFromLegacyStorage(buildRaw: unknown, userSettingsRaw: unknown): Selection {
+  const sel = normalizeSelection(buildRaw && typeof buildRaw === "object" ? (buildRaw as { selection?: Record<string, unknown> }).selection : null);
+  const us = userSettingsRaw as { ironLiner?: unknown } | null;
+  if (!buildRaw && us && typeof us === "object" && us.ironLiner === true) {
+    sel.cylinder = "cyl-iron";
+    sel.piston = "piston-strut";
+  }
+  return sel;
+}
+
 /** Рекомендуемый холодный зазор юбки для пары цилиндр + поршень, мм. */
 function getRecommendedClearanceMm(sel: Selection): number {
   const cyl = getPartOfKind(sel.cylinder, "cylinder").phys;
@@ -106,5 +122,5 @@ function computeEngineBuild2T(selection: Selection): BuildResult {
   return { build, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
-export { computeEngineBuild2T, getRecommendedClearanceMm, normalizeSelection };
+export { selectionFromLegacyStorage, computeEngineBuild2T, getRecommendedClearanceMm, normalizeSelection };
 export type { BuildResult };

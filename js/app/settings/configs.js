@@ -10,9 +10,10 @@ import { exitGeometryEditor, getGeometryProblem, resetSimulationForGeometry, upd
 import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
 import { EngineModel } from "../../engine-model.js";
 import { engine } from "../physics/engine-state.ts";
-import { engineSelection, setEnginePart } from "../../engine-core/parts/engine-build.ts";
+import { engineSelection } from "../../engine-core/parts/engine-build.ts";
 import { normalizeSelection } from "../../engine-core/parts/build-2t.ts";
 import { SLOT_IDS } from "../../engine-core/parts/catalog-2t.ts";
+import { getSavedConfigs, newConfigId, setSavedConfigs, swapSlotPart } from "../../ui/profile/profile-store.ts";
 
 /**
  * Конфиги: именованные снимки настроек (вкладка «Конфиги»).
@@ -53,7 +54,8 @@ const configUi = { status: null, statusTimer: 0 };
 /** Список конфигов; версии 1 переводятся в v2 (в хранилище — при следующей записи списка). */
 function readConfigs() {
   try {
-    const raw = JSON.parse(localStorage.getItem(CONFIGS_STORAGE_KEY) || "null");
+    // Список — в профиле игрока (Э1.7); старый ключ CONFIGS_STORAGE_KEY перенесён туда и не пишется.
+    const raw = getSavedConfigs();
     if (!Array.isArray(raw)) return [];
     const out = [];
     for (const c of raw) {
@@ -72,7 +74,7 @@ function readConfigs() {
 
 function writeConfigs(list) {
   try {
-    localStorage.setItem(CONFIGS_STORAGE_KEY, JSON.stringify(list));
+    setSavedConfigs(list);
     return true;
   } catch {
     return false;
@@ -84,8 +86,9 @@ function isValidConfig(c) {
     && Object.keys(c.sections).some(k => CONFIG_SECTIONS.some(s => s.id === k));
 }
 
+/** id конфига — счётчик профиля игрока (Э1.7: в профиле нет настоящего времени и случайности). */
 function makeConfigId() {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return newConfigId();
 }
 
 function uniqueConfigName(name, list, exceptId) {
@@ -129,7 +132,8 @@ function captureConfig(name, sectionIds) {
     version: CONFIG_VERSION,
     id: makeConfigId(),
     name,
-    createdAt: new Date().toISOString(),
+    // Дата создания не пишется (профиль без настоящего времени); у старых конфигов она осталась.
+    createdAt: "",
     sections
   };
 }
@@ -151,13 +155,19 @@ function getLegacyConfigParts(engineSection) {
   return { ...engineSelection, cylinder: "cyl-iron", piston: "piston-strut" };
 }
 
-/** Детали из каталога: как замена на верстаке, но сразу все (только на заглушенном моторе). */
+/**
+ * Детали из каталога: как замена на верстаке, но сразу все (только на заглушенном моторе).
+ * Каждая — новая (как до экземпляров); снятые уходят на склад профиля со своим износом.
+ */
 function applyConfigParts(parts) {
   const sel = normalizeSelection(parts);
   const changed = SLOT_IDS.filter((slot) => engineSelection[slot] !== sel[slot]);
   if (!changed.length) return "";
   if (engine.rpm > 40) return "детали не заменены — сначала заглушите двигатель";
-  for (const slot of changed) setEnginePart(slot, sel[slot]);
+  for (const slot of changed) {
+    const r = swapSlotPart(slot, { newDefId: sel[slot] });
+    if (!r.ok) return `деталь на месте ${slot} не заменена: ${r.error}`;
+  }
   if (typeof REG.onEnginePartsReplaced === "function") REG.onEnginePartsReplaced(changed);
   return "";
 }
@@ -269,7 +279,7 @@ function sanitizeImportedConfig(raw) {
     throw new Error(`конфиг повреждён: ${err && err.message ? err.message : err}`);
   }
   const name = String(cfg.name || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Полученный конфиг";
-  const createdAt = typeof cfg.createdAt === "string" && !Number.isNaN(Date.parse(cfg.createdAt)) ? cfg.createdAt : new Date().toISOString();
+  const createdAt = typeof cfg.createdAt === "string" && !Number.isNaN(Date.parse(cfg.createdAt)) ? cfg.createdAt : "";
   return { format: CONFIG_FORMAT, version: CONFIG_VERSION, id: makeConfigId(), name, createdAt, sections };
 }
 
@@ -308,6 +318,7 @@ function setConfigStatus(text, kind) {
 }
 
 function formatConfigDate(iso) {
+  if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });

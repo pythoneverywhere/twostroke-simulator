@@ -173,7 +173,18 @@ for (const kind of ["2t", "4t"]) {
   await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
   await page.waitForTimeout(1500);
   expect("старые сохранения → ядро", same(await settings(), want));
-  expect("новый ключ записан", same(await page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.engine-settings.v1"))), want));
+  // Э1.7: мотор и водитель — в профиле игрока, условия и симуляция — в настройках устройства;
+  // старый ключ engine-settings.v1 больше не пишется (и не удаляется).
+  const stored = () => page.evaluate(() => ({
+    profile: JSON.parse(localStorage.getItem("twostroke.profile")),
+    device: JSON.parse(localStorage.getItem("twostroke.device-settings.v1")),
+    old: localStorage.getItem("twostroke.engine-settings.v1")
+  }));
+  { const st = await stored();
+    expect("профиль: мотор и водитель", st.profile && same(st.profile.engines[0].tune, want.tune) && same(st.profile.rider, want.rider));
+    expect("устройство: условия и симуляция", st.device && same(st.device.ambient, want.ambient) && same(st.device.sim, want.sim));
+    expect("старый ключ engine-settings.v1 не пишется", st.old === null);
+    expect("старые ключи на месте", (await page.evaluate(() => localStorage.getItem("twostroke.user-settings.v2"))) !== null); }
   expect("поле главного жиклёра", (await page.inputValue("#mainJet")) === String(fx.panel.mainJet));
   await page.evaluate(() => { const el = document.getElementById("mainJet"); el.value = "200"; el.dispatchEvent(new Event("input", { bubbles: true })); });
   expect("ползунок → ядро", (await settings()).tune.carb.mainJet === 200);
@@ -192,6 +203,72 @@ for (const kind of ["2t", "4t"]) {
   // Скорость времени, как и до Э1.5, после перезагрузки — из разметки (×1).
   expect("после перезагрузки — сохранённое", same(await settings(), afterReset));
   console.log(`настройки мотора (Э1.5): миграция старых сохранений, ползунок → ядро, конфиг v1 по коду, сброс карты, перезагрузка — ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+// Э1.6–Э1.7: старое сохранение (детали, износ, обучение, конфиги) → профиль; склад на верстаке:
+// снять изношенный цилиндр, поставить новый, вернуть старый — износ тот же; стоящую деталь не заменить.
+{
+  const fx = JSON.parse(readFileSync(path.join(ROOT, "tools/harness/fixtures/profile-legacy.json"), "utf8"));
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript((fx) => {
+    if (sessionStorage.getItem("profile-seeded")) return;
+    sessionStorage.setItem("profile-seeded", "1");
+    localStorage.clear();
+    for (const [k, v] of Object.entries(fx.legacyStorage)) localStorage.setItem(k, JSON.stringify(v));
+    // верстак: верх мотора снят (резонатор, свеча, головка, цилиндр лежат на верстаке)
+    localStorage.setItem("twostroke.engine-assembly.v1", JSON.stringify({ installed: { pipe: false, plug: false, head: false, cylinder: false } }));
+  }, fx);
+  const expect = (label, ok) => { if (!ok) errors.push("склад: " + label); };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const wear = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readWear());
+  const profile = () => page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.profile")));
+  const strip = (w) => ({ ...w, log: w.log.map(({ text, h }) => ({ text, h })) });
+  await page.goto("http://localhost:5181/index.html?engine=2t#/workbench");
+  await page.waitForTimeout(1500);
+  const w0 = await wear();
+  const fw = fx.legacyStorage["twostroke.engine-wear.v1"];
+  expect("износ из старого сохранения → ядро", w0.hours === fw.hours && same(w0.parts.cylinder, fw.parts.cylinder) && w0.holed === fw.holed && w0.rodWear === fw.rodWear);
+  const p0 = await profile();
+  expect("профиль версии 1 создан", p0 && p0.saveVersion === 1 && p0.inventory.length === 15);
+  expect("обучение и конфиги перенесены", same(p0.questState.tutorial, fx.legacyStorage["twostroke.tutorial.v1"]) && p0.configs.length === 1);
+  const oldCyl = p0.engines[0].slots.cylinder;
+  // на верстаке разборка включена сразу
+  expect("панель разборки на верстаке", await page.isVisible(".assembly-bar"));
+  const cylSel = '.asm-row[data-id="cylinder"] select';
+  expect("у снятого цилиндра виден склад", await page.isVisible(cylSel));
+  expect("у стоящего поршня склада нет", !(await page.isVisible('.asm-row[data-id="piston"] select')));
+  const groups = await page.$$eval(`${cylSel} optgroup`, (els) => els.map((e) => e.label));
+  expect(`группы списка: ${groups.join(" / ")}`, groups.length === 2 && groups[1].includes("временно, до магазина"));
+  const curLabel = await page.$eval(`${cylSel} option[value="cur"]`, (o) => o.textContent);
+  expect(`в списке состояние детали: ${curLabel}`, curLabel.includes(oldCyl) && curLabel.includes("износ"));
+  await page.selectOption(cylSel, "new:cyl-nikasil");
+  await page.waitForTimeout(300);
+  const w1 = await wear();
+  expect("новый цилиндр — без износа", same(w1.parts.cylinder, { wear: 0, damage: 0, scuff: 0, broken: false, lock: false, cause: "" }));
+  const stockLabels = await page.$$eval(`${cylSel} optgroup:nth-of-type(2) option`, (os) => os.map((o) => o.value));
+  expect(`старый цилиндр на складе (${stockLabels.join(",")})`, stockLabels.includes(`uid:${oldCyl}`));
+  await page.selectOption(cylSel, `uid:${oldCyl}`);
+  await page.waitForTimeout(300);
+  const w2 = await wear();
+  expect("старый цилиндр вернулся со своим износом", same(w2.parts, w0.parts) && w2.holed === w0.holed);
+  // стоящую деталь не заменить, даже если список подменить
+  await page.evaluate(() => { const s = document.querySelector('.asm-row[data-id="piston"] select'); s.innerHTML = '<option value="new:piston-cast">x</option>'; s.value = "new:piston-cast"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForTimeout(200);
+  const p1 = await profile();
+  expect("стоящий поршень не заменён", p1.engines[0].slots.piston === p0.engines[0].slots.piston && (await wear()).parts.ring.broken === true);
+  expect("в профиле: цилиндр на месте, новый на складе", p1.engines[0].slots.cylinder === oldCyl && p1.inventory.length === 16);
+  expect("старые ключи износа и сборки не пишутся", same(JSON.parse(await page.evaluate(() => localStorage.getItem("twostroke.engine-wear.v1"))), fw));
+  await page.reload();
+  await page.waitForTimeout(1500);
+  const w3 = await wear();
+  expect("после перезагрузки — тот же износ", same(strip(w3).parts, strip(w2).parts) && w3.holed === w2.holed && w3.hours >= w2.hours);
+  expect("после перезагрузки — тот же склад", (await profile()).inventory.length === 16);
+  console.log(`склад и профиль (Э1.6–Э1.7): старое сохранение → профиль → ядро, цилиндр туда-обратно через склад, стоящую не заменить, перезагрузка — ошибок ${errors.length}`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

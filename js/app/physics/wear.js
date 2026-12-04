@@ -5,6 +5,7 @@ import { engine } from "./engine-state.ts";
 import { PhysicsRng } from "../../physics-rng.ts";
 import { coreSim, coreStorage } from "../../engine-core/env.ts";
 import { engineBuild } from "../../engine-core/parts/engine-build.ts";
+import { normalizeWearSnapshot } from "../../engine-core/wear-snapshot.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getWearClearanceExtraM = getWearClearanceExtraM;
@@ -68,6 +69,7 @@ const WEAR_PARTS = [
 ];
 
 const WEAR_PART_BY_ID = Object.fromEntries(WEAR_PARTS.map((p) => [p.id, p]));
+const WEAR_PART_IDS = WEAR_PARTS.map((p) => p.id);
 
 function makeWearPartState() {
   return { wear: 0, damage: 0, scuff: 0, broken: false, lock: false, cause: "" };
@@ -113,21 +115,40 @@ function getWearPartHealth(id) {
   return 1 - getWearPartBadness(id);
 }
 
+/**
+ * Куда сохраняется износ. По умолчанию — в хранилище ядра (ключ WEAR_STORAGE_KEY): так работают
+ * Node, Worker и эталоны. Приложение (Э1.7) подменяет приёмник: износ уходит в экземпляры деталей
+ * профиля игрока, старый ключ больше не пишется (и не удаляется).
+ */
+let wearSink = null;
+
+/** Приёмник снимка износа (null — снова хранилище ядра). */
+function setWearSink(fn) {
+  wearSink = typeof fn === "function" ? fn : null;
+}
+
+/** Снимок для сохранения — формат WearSnapshot (engine-core/api.ts), версия 1. */
+function makeWearSaveData() {
+  return {
+    v: 1,
+    hours: engineWear.hours,
+    parts: engineWear.parts,
+    holed: REG.engineThermal.holed,
+    rodWear: REG.engineThermal.rodWear,
+    log: engineWear.log.slice(-20)
+  };
+}
+
 /** Сохранение состояния (раз в несколько секунд и при закрытии страницы). */
 function saveEngineWear() {
   try {
-    const data = {
-      v: 1,
-      hours: engineWear.hours,
-      parts: engineWear.parts,
-      holed: REG.engineThermal.holed,
-      rodWear: REG.engineThermal.rodWear,
-      log: engineWear.log.slice(-20)
-    };
-    coreStorage.setItem(WEAR_STORAGE_KEY, JSON.stringify(data));
+    const data = makeWearSaveData();
+    if (wearSink) wearSink(JSON.parse(JSON.stringify(data)));
+    else coreStorage.setItem(WEAR_STORAGE_KEY, JSON.stringify(data));
     engineWear.dirty = false;
-  } catch {
-    // без хранилища износ живёт до перезагрузки
+  } catch (err) {
+    // без хранилища износ живёт до перезагрузки; сбой приёмника (профиля) — не молча
+    if (wearSink) console.error("Износ не сохранён в профиль", err);
   }
 }
 
@@ -138,23 +159,21 @@ function loadEngineWear() {
   } catch {
     data = null;
   }
-  if (!data || data.v !== 1) return;
-  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  engineWear.hours = Math.max(0, num(data.hours));
-  for (const p of WEAR_PARTS) {
-    const src = data.parts && data.parts[p.id];
-    if (!src) continue;
-    const s = engineWear.parts[p.id];
-    s.wear = wearClamp(num(src.wear));
-    s.damage = wearClamp(num(src.damage));
-    s.scuff = wearClamp(num(src.scuff));
-    s.broken = Boolean(src.broken);
-    s.lock = Boolean(src.lock) && s.broken;
-    s.cause = typeof src.cause === "string" ? src.cause.slice(0, 120) : "";
-  }
-  REG.engineThermal.holed = wearClamp(num(data.holed));
-  REG.engineThermal.rodWear = wearClamp(num(data.rodWear));
-  if (Array.isArray(data.log)) engineWear.log = data.log.filter((e) => e && typeof e.text === "string").slice(-20);
+  applyWearSnapshot(data);
+}
+
+/**
+ * Износ из снимка (формат сохранения, версия 1) — как при загрузке страницы. Узлы, которых в
+ * снимке нет, не меняются; задиры и обрыв шатуна согласуются с тепловой моделью.
+ */
+function applyWearSnapshot(data) {
+  const d = normalizeWearSnapshot(data, WEAR_PART_IDS);
+  if (!d) return;
+  engineWear.hours = d.hours;
+  for (const [id, src] of Object.entries(d.parts)) Object.assign(engineWear.parts[id], src);
+  REG.engineThermal.holed = d.holed;
+  REG.engineThermal.rodWear = d.rodWear;
+  if (d.log) engineWear.log = d.log;
   syncWearToThermal();
 }
 
@@ -628,15 +647,38 @@ function canRepairEngine() {
   return !(engine.rpm > 30);
 }
 
-/** Замена/ремонт одной детали. Возвращает false, если мотор крутится. */
-function repairWearPart(id) {
-  if (!canRepairEngine()) return false;
+/** Кто хочет знать о ремонте узлов (профиль игрока: ремонт — у экземпляров деталей). */
+const wearRepairListeners = [];
+
+function onWearRepaired(fn) {
+  wearRepairListeners.push(fn);
+}
+
+function notifyWearRepaired(ids) {
+  for (const fn of wearRepairListeners) fn(ids.slice());
+}
+
+/**
+ * Узел id получает состояние state (деталь поставлена на мотор): то же, что замена, но износ —
+ * из экземпляра детали, а не новый. extra: holed — прогар днища (узел piston), rodWear — усталость
+ * шатуна (узел rod). Ничего не сохраняет и не пишет в журнал — это делает вызывающий.
+ */
+function setWearNodeState(id, state, extra = {}) {
   const s = engineWear.parts[id];
   if (!s) return false;
   Object.assign(s, makeWearPartState());
+  if (state) {
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    s.wear = wearClamp(num(state.wear));
+    s.damage = wearClamp(num(state.damage));
+    s.scuff = wearClamp(num(state.scuff));
+    s.broken = Boolean(state.broken);
+    s.lock = Boolean(state.lock) && s.broken;
+    s.cause = typeof state.cause === "string" ? state.cause.slice(0, 120) : "";
+  }
   const th = REG.engineThermal;
   if (id === "piston") {
-    th.holed = 0;
+    th.holed = wearClamp(Number(extra.holed) || 0);
     th.seized = false;
     th.seizeCount = 0;
   }
@@ -644,14 +686,33 @@ function repairWearPart(id) {
     th.seized = false;
   }
   if (id === "rod") {
-    th.rodWear = 0;
+    th.rodWear = wearClamp(Number(extra.rodWear) || 0);
     th.rodBroken = false;
   }
   if (id === "plug") engineWear.knockHold = 0;
   if (id === "piston" || id === "cylinder" || id === "ring") th.knockEvents = 0;
+  return true;
+}
+
+/** Деталь с узлами states поставлена на мотор (Э1.6: износ — из экземпляра детали). */
+function installWearNodes(states, extra = {}, logText = "") {
+  if (!canRepairEngine()) return false;
+  for (const [id, st] of Object.entries(states)) setWearNodeState(id, st, extra);
+  if (logText) pushWearLog(logText);
+  syncWearToThermal();
+  if (typeof updateThermalClearances === "function") updateThermalClearances();
+  saveEngineWear();
+  return true;
+}
+
+/** Замена/ремонт одной детали. Возвращает false, если мотор крутится. */
+function repairWearPart(id) {
+  if (!canRepairEngine()) return false;
+  if (!setWearNodeState(id, null)) return false;
   pushWearLog(`Заменено: ${WEAR_PART_BY_ID[id]?.name || id}`);
   syncWearToThermal();
   if (typeof updateThermalClearances === "function") updateThermalClearances();
+  notifyWearRepaired([id]);
   saveEngineWear();
   return true;
 }
@@ -671,6 +732,7 @@ function repairAllEngineWear() {
   pushWearLog("Капитальный ремонт: все детали новые");
   syncWearToThermal();
   if (typeof updateThermalClearances === "function") updateThermalClearances();
+  notifyWearRepaired(WEAR_PARTS.map((p) => p.id));
   saveEngineWear();
   return true;
 }
@@ -692,4 +754,4 @@ globalThis.TwostrokeModules.wear = {
   breakWearPart
 };
 
-export { WEAR_FAILURE_TEXT, WEAR_PARTS, WEAR_PART_BY_ID, WEAR_REF_RPM, WEAR_STORAGE_KEY, breakWearPart, breakWearPartSilently, canRepairEngine, describeWearNotes, engineWear, getWearBearingFmepPa, getWearClearanceExtraM, getWearClutchFactor, getWearGasketLeakM2, getWearKnockAmp, getWearLockCause, getWearLockLabel, getWearPartBadness, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearRingGapExtraM, getWearRingLeakExtraM2, getWearSealLeakM2, isEngineWearLocked, loadEngineWear, makeWearPartState, processWearPending, pushWearLog, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours, saveEngineWear, stepEngineWear, syncWearToThermal, wearClamp, wearHazard };
+export { applyWearSnapshot, installWearNodes, makeWearSaveData, onWearRepaired, setWearSink, WEAR_FAILURE_TEXT, WEAR_PARTS, WEAR_PART_BY_ID, WEAR_REF_RPM, WEAR_STORAGE_KEY, breakWearPart, breakWearPartSilently, canRepairEngine, describeWearNotes, engineWear, getWearBearingFmepPa, getWearClearanceExtraM, getWearClutchFactor, getWearGasketLeakM2, getWearKnockAmp, getWearLockCause, getWearLockLabel, getWearPartBadness, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearRingGapExtraM, getWearRingLeakExtraM2, getWearSealLeakM2, isEngineWearLocked, loadEngineWear, makeWearPartState, processWearPending, pushWearLog, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours, saveEngineWear, stepEngineWear, syncWearToThermal, wearClamp, wearHazard };

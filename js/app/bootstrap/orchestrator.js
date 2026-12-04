@@ -16,6 +16,7 @@ import { drawCurrentScreen, screenAllows, startScreens } from "../../ui/main.ts"
 import { takeRiderInputs } from "../../ui/input/rider-input.ts";
 import { applyRiderInputs } from "../physics/rider-apply.ts";
 import { getEngineKind } from "../../engine-core/env.ts";
+import { attachLiveEngine } from "../../ui/profile/profile-store.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
@@ -194,7 +195,12 @@ function startApp() {
   // Экран (меню, верстак, стенд…) выбирается тогда же: к этому моменту созданы разборка, ракурсы и вкладки.
   engineReady.then(() => {
     // Ядро 2Т сцены — в рабочем состоянии до первого кадра (настройки и геометрия уже на месте).
-    if (getEngineKind() === "2t") REG.engineCore.init(null, null, null);
+    // Детали и износ — из экземпляров профиля игрока (Э1.6–Э1.7); настройки уже переданы
+    // restoreEngineSettings.
+    if (getEngineKind() === "2t") {
+      const { selection, wear } = attachLiveEngine();
+      REG.engineCore.init({ selection }, null, wear);
+    }
     startScreens();
     requestAnimationFrame(frame);
   });

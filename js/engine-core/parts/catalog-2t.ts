@@ -69,7 +69,7 @@ const PARTS_2T: AnyPartDef[] = [
     effect: "Золотая середина: держит холостой ход и не мешает раскрутке.",
     price: 260, massKg: 2.45,
     phys: { strokeMm: 54.5, journalMm: 25, inertiaKgM2: 0.0042, webRadiusM: 0.056, webThickPerBore: 0.36, webGapM: 0.0027, webFillFrac: 1 },
-    wearIds: ["bigEnd"]
+    wearIds: []
   },
   {
     id: "crank-light", kind: "crank", family: "yz125",
@@ -78,7 +78,7 @@ const PARTS_2T: AnyPartDef[] = [
     effect: "Мотор быстрее набирает обороты, но легче глохнет на низах и при сбросе газа. Окна в щёках увеличивают объём картера — сжатие в картере ниже.",
     price: 340, massKg: 2.2,
     phys: { strokeMm: 54.5, journalMm: 25, inertiaKgM2: 0.0035, webRadiusM: 0.056, webThickPerBore: 0.36, webGapM: 0.0027, webFillFrac: 0.88 },
-    wearIds: ["bigEnd"]
+    wearIds: []
   },
   {
     id: "crank-stuffed", kind: "crank", family: "yz125",
@@ -87,7 +87,7 @@ const PARTS_2T: AnyPartDef[] = [
     effect: "Выше сжатие в картере — сильнее продувка на верхах; мотор ровнее держит обороты, но раскручивается медленнее.",
     price: 320, massKg: 2.75,
     phys: { strokeMm: 54.5, journalMm: 25, inertiaKgM2: 0.0046, webRadiusM: 0.056, webThickPerBore: 0.40, webGapM: 0.0018, webFillFrac: 1 },
-    wearIds: ["bigEnd"]
+    wearIds: []
   },
   {
     id: "rod-stock", kind: "rod", family: "yz125", stock: true,
