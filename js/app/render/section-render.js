@@ -11,7 +11,7 @@ import { drawElectricStarterMotor } from "./starter-render.js";
 import { drawEngineBodyLayer, drawEngineBodyStack, drawPistonPart, drawSparkPlugHole, drawSparkPlugPart } from "./engine-parts-render.js";
 import { drawFreeRodFx, drawFreeRodNicks, drawPistonOnFreeRod, freeRod, updateFreeRod } from "../assembly/assembly-physics.js";
 import { drawHandlebar, drawYzKickStarter } from "./transmission-render.js";
-import { drawMobileHandlebar } from "../input/mobile-controls.js";
+import { drawMobileHandlebar } from "../../ui/input/mobile-controls.ts";
 import { drawScuffAndSeizure } from "./thermal-render.js";
 import { drawWearEngineOverlay, getWearReedPetalFraction } from "./wear-effects.js";
 import { roundRectPath } from "./engine-body-render.js";

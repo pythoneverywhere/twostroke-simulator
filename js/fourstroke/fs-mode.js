@@ -15,7 +15,7 @@ import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../e
 import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
 import { AFR_STOICH, getTimeScale } from "../engine-core/two-stroke/gas-model.js";
 import { getExhaustPxPerMm } from "../app/render/exhaust-pipe-render.js";
-import { getMobileControlsHeight } from "../app/input/mobile-controls.js";
+import { getMobileControlsHeight } from "../ui/input/mobile-controls.ts";
 
 /**
  * 4Т YZ250F в сцене 2Т (index.html?engine=4t).

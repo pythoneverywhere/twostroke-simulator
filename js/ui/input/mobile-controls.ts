@@ -1,11 +1,11 @@
 import { REG } from "../../engine-core/registry.ts";
-import { canvas, engineAudio, isMobileDevice } from "../core.js";
-import { initEngineAudio } from "../audio/engine-sound.js";
-import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
+import { canvas, engineAudio, isMobileDevice } from "../../app/core.js";
+import { initEngineAudio } from "../../app/audio/engine-sound.js";
+import { applyDeviceLayout } from "../viewport/scene-fit.ts";
 import { carbState } from "../../engine-core/two-stroke/carburetor.ts";
-import { HB, drawHandlebar } from "../render/transmission-render.js";
-import { performQuickKick } from "../../ui/input/engine-input.ts";
-import { pointerHolds, pushRiderAction, riderControls } from "../../ui/input/rider-input.ts";
+import { HB, drawHandlebar } from "../../app/render/transmission-render.js";
+import { performQuickKick } from "./engine-input.ts";
+import { pointerHolds, pushRiderAction, riderControls } from "./rider-input.ts";
 import { throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { drivetrain, getGearLabel } from "../../engine-core/two-stroke/drivetrain.js";
@@ -24,8 +24,19 @@ REG.updateMobileButtons = updateMobileButtons;
  *     ведя палец вверх (к концу рычага), сцепление плавно отпускается;
  *   красная кнопка — глушение (держать), жёлтая (если включён электростартер) — стартер (держать).
  */
+/*
+ * Ввод — только в rider-input.ts (riderControls, pointerHolds, pushRiderAction), как у клавиатуры и
+ * мыши (engine-input.ts); состояние физики (throttleHandle, drivetrain, carbState) здесь только
+ * читается — для рисования шкалы газа и подписей кнопок.
+ */
+type MobileRole = "throttle" | "clutch" | "brake" | "kill" | "start";
+interface BarPoint {
+  x: number;
+  y: number;
+}
+
 const mobileControlsEl = document.getElementById("mobileControls");
-const handlebarCanvas = document.getElementById("handlebarCanvas");
+const handlebarCanvas = document.getElementById("handlebarCanvas") as HTMLCanvasElement | null;
 const handlebarCtx = handlebarCanvas ? handlebarCanvas.getContext("2d") : null;
 
 // Вертикальный диапазон раскладки руля (единицы HB), который помещается на слой.
@@ -38,19 +49,19 @@ const mobileBar = {
   cssW: 0,
   cssH: 0,
   dpr: 1,
-  pointers: new Map(), // pointerId → "throttle" | "clutch" | "brake" | "kill" | "start"
-  throttleByPointer: new Map(), // pointerId → доля открытия газа
+  pointers: new Map<number, MobileRole>(), // pointerId → что держит палец
+  throttleByPointer: new Map<number, number>(), // pointerId → доля открытия газа
   lastGear: "",
-  lastFuel: null
+  lastFuel: null as boolean | null
 };
 
-function getMobileControlsHeight() {
+function getMobileControlsHeight(): number {
   if (!isMobileDevice || !mobileControlsEl || mobileControlsEl.hidden) return 0;
   return mobileControlsEl.getBoundingClientRect().height || 0;
 }
 
 /** Размер слоя руля: во всю ширину; высота ограничена, чтобы в альбомной ориентации руль не съел экран. */
-function layoutMobileControls() {
+function layoutMobileControls(): void {
   if (!mobileControlsEl || !handlebarCanvas) return;
   mobileControlsEl.hidden = !isMobileDevice;
   if (!isMobileDevice) return;
@@ -71,8 +82,8 @@ function layoutMobileControls() {
   document.documentElement.style.setProperty("--mc-h", `${Math.round(getMobileControlsHeight())}px`);
 }
 
-function toMobileBarLocal(event) {
-  const rect = handlebarCanvas.getBoundingClientRect();
+function toMobileBarLocal(canvasEl: HTMLCanvasElement, event: PointerEvent): BarPoint {
+  const rect = canvasEl.getBoundingClientRect();
   return {
     x: (event.clientX - rect.left) / mobileBar.u,
     y: (event.clientY - rect.top) / mobileBar.u + MC_Y0
@@ -80,7 +91,7 @@ function toMobileBarLocal(event) {
 }
 
 /** Зоны касания на телефоне крупнее нарисованных деталей — под палец. */
-function getMobileBarHit(p) {
+function getMobileBarHit(p: BarPoint): MobileRole | null {
   const full = REG.isFullDrivetrainActive();
   const kb = HB.killBtn;
   if (p.x > 98 && Math.hypot(p.x - kb.x, p.y - kb.y) <= kb.r + 11) return "kill";
@@ -94,20 +105,20 @@ function getMobileBarHit(p) {
 }
 
 /** Сцепление пальцем: у грипсы — выжато, у конца рычага — отпущено. */
-function getMobileClutchTarget(p) {
+function getMobileClutchTarget(p: BarPoint): number {
   return clamp01((p.y - 18) / (HB.gripY - 6 - 18));
 }
 
 /** Газ пальцем: верх грипсы — холостой, вниз к краю руля — полный газ. */
 const MC_THROTTLE_Y0 = HB.gripY - HB.gripH * 0.5;
 const MC_THROTTLE_Y1 = MC_Y1 - 10;
-function getMobileThrottleTarget(p) {
+function getMobileThrottleTarget(p: BarPoint): number {
   return clamp01((p.y - MC_THROTTLE_Y0) / (MC_THROTTLE_Y1 - MC_THROTTLE_Y0));
 }
 
 /** Несколько пальцев на газе — берём самый глубокий. */
-function updateMobileThrottleTarget() {
-  let t = null;
+function updateMobileThrottleTarget(): void {
+  let t: number | null = null;
   for (const [id, role] of mobileBar.pointers) {
     if (role !== "throttle") continue;
     const v = mobileBar.throttleByPointer.get(id) ?? 0;
@@ -116,7 +127,7 @@ function updateMobileThrottleTarget() {
   riderControls.throttleTarget = t;
 }
 
-function syncMobileBarRoles() {
+function syncMobileBarRoles(): void {
   const roles = new Set(mobileBar.pointers.values());
   riderControls.throttleHold = roles.has("throttle");
   for (const id of mobileBar.throttleByPointer.keys()) {
@@ -133,14 +144,15 @@ function syncMobileBarRoles() {
   }
 }
 
-function releaseMobileBarPointers() {
+function releaseMobileBarPointers(): void {
   mobileBar.pointers.clear();
   syncMobileBarRoles();
 }
 
-function wakeEngineAudio() {
+function wakeEngineAudio(): void {
   initEngineAudio();
-  if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
+  const ctx = engineAudio.ctx as AudioContext | null;
+  if (ctx && ctx.state === "suspended") ctx.resume();
 }
 
 /**
@@ -148,25 +160,26 @@ function wakeEngineAudio() {
  * вызов меню — и отвечает вибрацией и лупой. Гасим это на руле, кнопках и сцене: касания
  * обрабатываются через pointer-события, нативные жесты тут не нужны.
  */
-function suppressNativeTouchGestures(el) {
+function suppressNativeTouchGestures(el: HTMLElement | null): void {
   if (!el) return;
   el.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener("selectstart", (e) => e.preventDefault());
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 suppressNativeTouchGestures(mobileControlsEl);
-if (typeof canvas !== "undefined") suppressNativeTouchGestures(canvas);
+suppressNativeTouchGestures(canvas as HTMLCanvasElement);
 
 if (handlebarCanvas) {
-  handlebarCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  handlebarCanvas.addEventListener("pointerdown", (event) => {
+  const hb = handlebarCanvas;
+  hb.addEventListener("contextmenu", (e) => e.preventDefault());
+  hb.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     wakeEngineAudio();
-    const p = toMobileBarLocal(event);
+    const p = toMobileBarLocal(hb, event);
     const role = getMobileBarHit(p);
     if (!role) return;
     try {
-      handlebarCanvas.setPointerCapture(event.pointerId);
+      hb.setPointerCapture(event.pointerId);
     } catch {
       // синтетическое событие без активного указателя
     }
@@ -175,27 +188,27 @@ if (handlebarCanvas) {
     if (role === "throttle") mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
     syncMobileBarRoles();
   });
-  handlebarCanvas.addEventListener("pointermove", (event) => {
+  hb.addEventListener("pointermove", (event) => {
     const role = mobileBar.pointers.get(event.pointerId);
     if (!role) return;
     event.preventDefault();
-    const p = toMobileBarLocal(event);
+    const p = toMobileBarLocal(hb, event);
     if (role === "clutch") riderControls.clutchTarget = getMobileClutchTarget(p);
     if (role === "throttle") {
       mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
       updateMobileThrottleTarget();
     }
   });
-  const up = (event) => {
+  const up = (event: PointerEvent): void => {
     if (!mobileBar.pointers.delete(event.pointerId)) return;
     syncMobileBarRoles();
   };
-  handlebarCanvas.addEventListener("pointerup", up);
-  handlebarCanvas.addEventListener("pointercancel", up);
-  handlebarCanvas.addEventListener("lostpointercapture", up);
+  hb.addEventListener("pointerup", up);
+  hb.addEventListener("pointercancel", up);
+  hb.addEventListener("lostpointercapture", up);
 }
 
-function bindMobileButton(id, onPress) {
+function bindMobileButton(id: string, onPress: () => void): void {
   const el = document.getElementById(id);
   if (!el) return;
   el.addEventListener("pointerdown", (event) => {
@@ -223,11 +236,11 @@ bindMobileButton("mcFuel", () => pushRiderAction({ type: "fuelTap" }));
   const widget = document.getElementById("timeWidget");
   if (widget && isMobileDevice) {
     widget.addEventListener("click", (event) => {
-      if (event.target.closest("input, .help-tip")) return;
+      if ((event.target as Element).closest("input, .help-tip")) return;
       widget.classList.toggle("open");
     });
     document.addEventListener("pointerdown", (event) => {
-      if (!widget.contains(event.target)) widget.classList.remove("open");
+      if (!widget.contains(event.target as Node)) widget.classList.remove("open");
     }, true);
   }
 }
@@ -246,7 +259,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) releaseMobileBarPointers();
 });
 
-function updateMobileButtons() {
+function updateMobileButtons(): void {
   const d = drivetrain;
   const gear = d.shiftTimer > 0 ? `${getGearLabel(d.targetGear)}…` : getGearLabel(d.gear);
   if (gear !== mobileBar.lastGear) {
@@ -264,8 +277,8 @@ function updateMobileButtons() {
 }
 
 /** Кадр слоя руля (вызывается из drawThrottleHandle вместо руля на сцене). */
-function drawMobileHandlebar() {
-  if (!handlebarCtx || !mobileControlsEl || mobileControlsEl.hidden) return;
+function drawMobileHandlebar(): void {
+  if (!handlebarCanvas || !handlebarCtx || !mobileControlsEl || mobileControlsEl.hidden) return;
   const g = handlebarCtx;
   const k = mobileBar.dpr;
   const u = mobileBar.u * k;
@@ -293,7 +306,7 @@ function drawMobileHandlebar() {
     g.fillStyle = "rgba(255, 210, 122, 0.85)";
     g.fillRect(x - 1.2, y0, 2.4, (y1 - y0) * clamp01(throttleHandle.position));
     const pt = throttleHandle.pointerTarget;
-    if (throttleHandle.isHolding && Number.isFinite(pt)) {
+    if (throttleHandle.isHolding && pt !== null && Number.isFinite(pt)) {
       g.fillStyle = "#ffd27a";
       g.fillRect(x - 3, y0 + (y1 - y0) * pt - 0.6, 6, 1.2);
     }
@@ -305,12 +318,5 @@ function drawMobileHandlebar() {
   g.restore();
   REG.updateMobileButtons();
 }
-
-globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
-globalThis.TwostrokeModules.mobileControls = {
-  layoutMobileControls,
-  drawMobileHandlebar,
-  getMobileControlsHeight
-};
 
 export { MC_THROTTLE_Y0, MC_THROTTLE_Y1, MC_Y0, MC_Y1, bindMobileButton, drawMobileHandlebar, getMobileBarHit, getMobileClutchTarget, getMobileControlsHeight, getMobileThrottleTarget, handlebarCanvas, handlebarCtx, layoutMobileControls, mobileBar, mobileControlsEl, releaseMobileBarPointers, suppressNativeTouchGestures, syncMobileBarRoles, toMobileBarLocal, updateMobileButtons, updateMobileThrottleTarget, wakeEngineAudio };

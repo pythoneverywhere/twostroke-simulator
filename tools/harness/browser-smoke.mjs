@@ -428,6 +428,80 @@ for (const kind of ["2t", "4t"]) {
   if (errors.length) failed = true;
   await page.close();
 }
+// Э1.9: руль телефона (ui/input/mobile-controls.ts, TS) — ввод через rider-input.ts доходит до ядра:
+// палец на грипсе открывает газ, отпустил — закрывается; кнопки передачи, кика и краника.
+{
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("mobile-seeded")) return;
+    sessionStorage.setItem("mobile-seeded", "1");
+    localStorage.clear();
+    localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} }));
+  });
+  const expect = (label, ok) => { if (!ok) errors.push("телефон: " + label); };
+  const step = async (label, fn) => {
+    try { await fn(); } catch (e) { errors.push(`телефон, ${label}: ${e.message.split("\n")[0]}`); }
+  };
+  const out = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readOutputs());
+  // Палец на руле: pointer-события по слою руля (координаты — от правого нижнего угла).
+  const finger = (type, id, dx, dy) => page.evaluate(([type, id, dx, dy]) => {
+    const c = document.getElementById("handlebarCanvas");
+    const r = c.getBoundingClientRect();
+    c.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, clientX: r.right - dx, clientY: r.bottom - dy }));
+  }, [type, id, dx, dy]);
+  const press = (id) => page.evaluate((id) => {
+    const el = document.getElementById(id);
+    el.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, pointerType: "touch", bubbles: true, cancelable: true }));
+    el.dispatchEvent(new PointerEvent("pointerup", { pointerId: 9, pointerType: "touch", bubbles: true, cancelable: true }));
+  }, id);
+  await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
+  await page.waitForTimeout(1500);
+  expect("руль не виден", await page.isVisible("#handlebarCanvas") && await page.isVisible("#mcKick"));
+  await step("газ пальцем", async () => {
+    const t0 = (await out()).throttle;
+    await finger("pointerdown", 7, 12, 8);
+    await page.waitForTimeout(700);
+    const t1 = (await out()).throttle;
+    await finger("pointerup", 7, 12, 8);
+    await page.waitForTimeout(900);
+    const t2 = (await out()).throttle;
+    expect(`газ пальцем: ${t0.toFixed(2)} → ${t1.toFixed(2)} → отпустил ${t2.toFixed(2)}`, t1 > 0.5 && t2 < 0.1);
+    console.log(`телефон: газ пальцем ${t0.toFixed(2)} → ${t1.toFixed(2)}, отпустил — ${t2.toFixed(2)}`);
+  });
+  await step("передача", async () => {
+    if (!(await page.isVisible("#mcGearUp"))) { console.log("телефон: кнопок передач нет (упрощённая модель без КПП)"); return; }
+    const g0 = (await out()).gear;
+    await press("mcGearUp");
+    await page.waitForTimeout(800);
+    const g1 = (await out()).gear;
+    await press("mcGearDown");
+    await page.waitForTimeout(800);
+    const g2 = (await out()).gear;
+    expect(`передача кнопками: ${g0} → ${g1} → ${g2}`, g1 === g0 + 1 && g2 === g0);
+  });
+  await step("кик", async () => {
+    const a0 = (await out()).totalAngleRad;
+    for (let i = 0; i < 3; i++) { await press("mcKick"); await page.waitForTimeout(400); }
+    const a1 = (await out()).totalAngleRad;
+    expect(`кик не провернул вал (${(a1 - a0).toFixed(1)} рад)`, a1 - a0 > 3);
+  });
+  await step("краник", async () => {
+    const s0 = await page.textContent("#mcFuelState");
+    await press("mcFuel");
+    await page.waitForTimeout(400);
+    const s1 = await page.textContent("#mcFuelState");
+    await press("mcFuel");
+    await page.waitForTimeout(400);
+    expect(`краник: ${s0} → ${s1} → ${await page.textContent("#mcFuelState")}`, s0 === "откр." && s1 === "закр." && (await page.textContent("#mcFuelState")) === "откр.");
+  });
+  console.log(`телефон (Э1.9, mobile-controls.ts): газ пальцем, передачи, кик, краник → ядро — ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
 // Э1.9: экран «Гараж» — бывшая вкладка «Конфиги». Сохранить → запись в profile.configs; «Применить» → настройки
 // ядра; ссылка #cfg=… открывает гараж и добавляет конфиг; у 4Т — пометка вместо конфигов.
 {

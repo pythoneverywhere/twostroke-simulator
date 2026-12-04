@@ -4,7 +4,7 @@ import { engineGeom, kickStarter, throttleHandle } from "../../engine-core/two-s
 import { getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
 import { buildExhaustPipeRoute, getExhaustPxPerMm } from "../../app/render/exhaust-pipe-render.js";
 import { getCasePieces, getCylinderTiltRad, getTransmissionLayout } from "../../app/render/transmission-render.js";
-import { getMobileControlsHeight, layoutMobileControls } from "../../app/input/mobile-controls.js";
+import { getMobileControlsHeight, layoutMobileControls } from "../input/mobile-controls.ts";
 
 const canvas = canvasEl as HTMLCanvasElement;
 const canvasWrap = canvasWrapEl as HTMLElement;
@@ -20,7 +20,7 @@ function applyDeviceLayout() {
   document.body.classList.toggle("mobile-device", isMobileDevice);
   if (isMobileDevice) {
     const portrait = window.innerHeight >= window.innerWidth;
-    // Руль и кнопки — отдельный слой внизу экрана (mobile-controls.js).
+    // Руль и кнопки — отдельный слой внизу экрана (mobile-controls.ts).
     layoutMobileControls();
     // Large world map on mobile; user navigates it with pan + pinch zoom.
     canvas.width = 2400;

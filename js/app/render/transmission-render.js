@@ -611,7 +611,7 @@ function toHandlebarLocal(x, y) {
 
 /** Что на руле под указателем: "kill" | "start" | "clutch" | "brake" | "throttle" | null. */
 function getHandlebarHit(x, y) {
-  // На телефоне руль — отдельный слой внизу экрана (mobile-controls.js), на сцене его нет.
+  // На телефоне руль — отдельный слой внизу экрана (ui/input/mobile-controls.ts), на сцене его нет.
   if (isMobileDevice) return null;
   const p = toHandlebarLocal(x, y);
   const full = REG.isFullDrivetrainActive();

@@ -18,7 +18,7 @@ import { exhaustPipe, getExhaustPipeDiameterAt } from "../../engine-core/two-str
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 import { getCylinderTiltRad } from "../render/transmission-render.js";
 import { getExhaustPipeBounds } from "../physics/flow-field.js";
-import { getMobileControlsHeight } from "../input/mobile-controls.js";
+import { getMobileControlsHeight } from "../../ui/input/mobile-controls.ts";
 import { screenAllows } from "../../ui/screens/screen-state.ts";
 
 

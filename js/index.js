@@ -62,7 +62,7 @@ import "./app/render/exterior-render.js";
 import "./app/render/draw-scene.js";
 import "./ui/input/engine-input.ts";
 import "./ui/input/canvas-input.ts";
-import "./app/input/mobile-controls.js";
+import "./ui/input/mobile-controls.ts";
 import "./app/settings/configs.js";
 import "./app/settings/repair-tab.js";
 import "./engine-core/assembly/assembly-state.js";
