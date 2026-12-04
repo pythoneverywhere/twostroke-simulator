@@ -191,9 +191,6 @@ const REG_ALLOWED_GROUPS = [
   ["значение пишут из нескольких модулей — Э1.9: один модуль-владелец, export let + сеттер", [
     "activePointerId", "lastTime", "mixtureParticleRadius", "P_AMB", "reedValveLift", "simClockSec", "statsUpdateTimerSec", "unifiedGrayPath"
   ]],
-  ["отладка из консоли — Э1.9: в TwostrokeDebug (js/index.js)", [
-    "createWorkerEngineCore", "engineCore"
-  ]],
   ["ссылка «вперёд» на модуль физики — Э1.9: прямой import", [
     "AFR_STOICH", "beginDrivetrainFrame", "beginElectricStarterFrame", "CARB_DEFAULTS", "coolDownEngineThermal", "describeDrivetrain", "drivetrain", "drivetrainCrankStep",
     "drivetrainSpec", "electricStarterAfterSubstep", "electricStarterSubstep", "endDrivetrainFrame", "endElectricStarterFrame", "engineSpec", "engineThermal", "exhaustPipe",

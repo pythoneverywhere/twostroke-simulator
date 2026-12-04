@@ -77,9 +77,9 @@ for (const kind of ["2t", "4t"]) {
   if (kind === "2t") {
     // Стенд идёт через EngineCore (ТЗ Э1.3): тики ядра растут, его выход — это и есть мотор сцены.
     await step("engine core", async () => {
-      const a = await page.evaluate(() => window.TwostrokeRegistry.engineCore.readOutputs());
+      const a = await page.evaluate(() => window.TwostrokeDebug.engineCore.readOutputs());
       await page.waitForTimeout(300);
-      const b = await page.evaluate(() => ({ o: window.TwostrokeRegistry.engineCore.readOutputs(), rpm: window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI }));
+      const b = await page.evaluate(() => ({ o: window.TwostrokeDebug.engineCore.readOutputs(), rpm: window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI }));
       expect("EngineCore стенда не шагает", b.o.tick > a.tick);
       expect(`EngineCore: обороты ${b.o.rpm} ≠ мотора сцены ${b.rpm}`, Math.abs(b.o.rpm - b.rpm) < 1e-6 * Math.max(1, b.rpm));
     });
@@ -87,7 +87,7 @@ for (const kind of ["2t", "4t"]) {
     await step("web worker", async () => {
       const inBrowser = await page.evaluate(async (src) => {
         const probe = (0, eval)(`(${src})`);
-        const core = await window.TwostrokeRegistry.createWorkerEngineCore();
+        const core = await window.TwostrokeDebug.createWorkerEngineCore();
         try { return await probe(core); } finally { await core.close(); }
       }, workerProbe.toString());
       const nodeCore = await workerCore();
@@ -110,7 +110,7 @@ for (const kind of ["2t", "4t"]) {
   await step("close menu", () => page.evaluate(() => document.getElementById("menuCloseBtn")?.click()));
   // На стенде ракурсов нет: V не уводит из живого разреза.
   await press("v");
-  if (kind === "2t") expect("на стенде V включила вид снаружи", !(await page.evaluate(() => window.TwostrokeRegistry.isExteriorView())));
+  if (kind === "2t") expect("на стенде V включила вид снаружи", !(await page.evaluate(() => window.TwostrokeDebug.isExteriorView())));
   await press("v");
   await go("workbench");
   await press("v"); await page.waitForTimeout(600); await press("v");
@@ -141,7 +141,7 @@ for (const kind of ["2t", "4t"]) {
     await page.waitForTimeout(400);
     // Э1.10: пока редактор открыт, приложение не шагает ядро (physics-step о редакторе не знает);
     // после закрытия физика идёт дальше.
-    const ticks = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readOutputs().tick);
+    const ticks = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readOutputs().tick);
     expect("редактор геометрии не открылся", await page.evaluate(() => window.TwostrokeRegistry.isGeometryEditorActive()));
     { const t0 = await ticks(); await page.waitForTimeout(400); expect("при открытом редакторе ядро шагает", (await ticks()) === t0); }
     await step("geometry editor cancel", () => page.evaluate(() => { document.getElementById("geometryCancelBtn")?.click(); }));
@@ -177,7 +177,7 @@ for (const kind of ["2t", "4t"]) {
     for (const [k, v] of Object.entries(fx.legacyStorage)) localStorage.setItem(k, JSON.stringify(v));
   }, fx);
   const expect = (label, ok) => { if (!ok) errors.push("настройки: " + label); };
-  const settings = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readSettings());
+  const settings = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readSettings());
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
   await page.waitForTimeout(1500);
@@ -234,7 +234,7 @@ for (const kind of ["2t", "4t"]) {
   }, fx);
   const expect = (label, ok) => { if (!ok) errors.push("склад: " + label); };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const wear = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readWear());
+  const wear = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readWear());
   const profile = () => page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.profile")));
   const strip = (w) => ({ ...w, log: w.log.map(({ text, h }) => ({ text, h })) });
   await page.goto("http://localhost:5181/index.html?engine=2t#/workbench");

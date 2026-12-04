@@ -1,7 +1,7 @@
 /**
  * Ядро 2Т в Web Worker (браузер). Экран стенда работает с ядром в основном потоке (картинка и
  * звук читают его состояние); Worker — для отдельных моторов: проверки, боты (Э4), сравнение с
- * сервером (Э9.3). Из консоли: `await TwostrokeRegistry.createWorkerEngineCore()`.
+ * сервером (Э9.3). Из консоли: `await TwostrokeDebug.createWorkerEngineCore()` (js/index.js).
  */
 import { WorkerEngineCore } from "../worker/client.ts";
 

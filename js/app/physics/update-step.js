@@ -14,9 +14,6 @@ REG.runSimulationStep = runSimulationStep;
  */
 const engineCore = createTwoStrokeCore();
 
-/** Отдельное ядро 2Т в Web Worker (проверки, будущие боты): `await TwostrokeRegistry.createWorkerEngineCore()`. */
-REG.createWorkerEngineCore = () => import("../../engine-core/two-stroke/two-stroke-worker-browser.ts").then((m) => m.createBrowserWorkerCore());
-
 /**
  * Ввод водителя за кадры, пока открыт редактор геометрии: ядро в это время не шагает, ввод
  * передаётся ему по порядку перед первым шагом после закрытия — шагами нулевой длины (без тиков,

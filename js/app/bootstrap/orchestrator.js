@@ -18,6 +18,7 @@ import { applyRiderInputs } from "../../engine-core/two-stroke/rider-apply.ts";
 import { getEngineKind } from "../../engine-core/env.ts";
 import { attachLiveEngine } from "../../ui/profile/profile-store.ts";
 import { createFaultCounter, reportPhysicsFault, showFaultBanner } from "../../ui/hud/fault-banner.ts";
+import { engineCore } from "../physics/update-step.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
@@ -178,7 +179,7 @@ function startApp() {
     // restoreEngineSettings.
     if (getEngineKind() === "2t") {
       const { selection, wear } = attachLiveEngine();
-      REG.engineCore.init({ selection }, null, wear);
+      engineCore.init({ selection }, null, wear);
     }
     startScreens();
     requestAnimationFrame(frame);

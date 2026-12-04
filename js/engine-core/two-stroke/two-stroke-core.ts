@@ -16,7 +16,6 @@ import { getCoreSettings, setCoreSettings } from "../env.ts";
 import { engineSelection, setEnginePart } from "../parts/engine-build.ts";
 import type { SlotId } from "../parts/part-types.ts";
 import { PhysicsRng } from "../physics-rng.ts";
-import { REG } from "../registry.ts";
 import { physicsClock, stepEnginePhysics } from "./physics-step.ts";
 import { applyRiderControls, applyRiderAction } from "./rider-apply.ts";
 import { engine, throttleHandle } from "./engine-state.ts";
@@ -236,7 +235,6 @@ function createTwoStrokeCore(): EngineCore {
       return { v: 1, startTick: r.startTick, endTick: physicsClock.ticks, entries: r.entries };
     }
   };
-  REG.engineCore = core; // для отладки из консоли: TwostrokeRegistry.engineCore.readOutputs()
   return core;
 }
 

@@ -73,8 +73,20 @@ import "./ui/screens/workbench.ts";
 import "./ui/screens/dyno.ts";
 import "./app/bootstrap/orchestrator.js";
 import "./app/ui/tutorial.js";
+import { engineCore } from "./app/physics/update-step.js";
+import { isExteriorView } from "./app/render/exterior-render.js";
 
-// Реестр — для отладки из консоли браузера (ядро о window не знает).
+// Отладка из консоли браузера и smoke (ядро о window не знает):
+//   TwostrokeDebug.engineCore — ядро 2Т сцены (readOutputs/readSettings/readWear…);
+//   TwostrokeDebug.createWorkerEngineCore() — отдельное ядро 2Т в Web Worker (проверки, будущие боты);
+//   TwostrokeDebug.isExteriorView() — включён ли вид снаружи (уйдёт вместе с видом в Э2.13);
+//   TwostrokeRegistry — реестр REG: функции 2Т, которые подменяет 4Т (до Э8).
+// Модули выше уже выполнены в порядке списка: именованные импорты ниже порядок не меняют.
+window.TwostrokeDebug = {
+  engineCore,
+  createWorkerEngineCore: () => import("./engine-core/two-stroke/two-stroke-worker-browser.ts").then((m) => m.createBrowserWorkerCore()),
+  isExteriorView
+};
 window.TwostrokeRegistry = REG;
 
 // Мотор сцены: 4Т YZ250F — отдельной частью сборки и только в режиме 4Т (index.html?engine=4t).
