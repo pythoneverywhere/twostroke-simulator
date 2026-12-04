@@ -196,6 +196,36 @@ for (const kind of ["2t", "4t"]) {
   if (errors.length) failed = true;
   await page.close();
 }
+// Э1.3 (найдено в Э1.5): ядро сцены готово до первого тика — перезагрузки сразу на стенд, где
+// первый кадр бывает короче тика (раньше readOutputs падал на газовой модели до первого тика).
+{
+  const RELOADS = Number(process.env.SMOKE_RELOADS || 20);
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript(() => localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} })));
+  for (let i = 0; i < RELOADS; i += 1) {
+    await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
+    await page.waitForTimeout(600);
+  }
+  console.log(`перезагрузки #/dyno: ${RELOADS} раз подряд — ошибок ${errors.length}`);
+  // Сервер разработки: сбой физики громкий — в консоль со стеком и баннер (собранная версия — тихо).
+  if (!process.env.SMOKE_PREVIEW) {
+    const seen = [];
+    page.on("console", (m) => { if (m.type() === "error") seen.push(m.text()); });
+    await page.evaluate(() => window.TwostrokeRegistry.recoverSimulation("проверка smoke", new Error("искусственный сбой")));
+    await page.waitForTimeout(200);
+    const loud = seen.some((t) => t.includes("сбой №") && t.includes("искусственный сбой") && t.includes("at "));
+    const banner = await page.evaluate(() => (document.getElementById("faultBanner")?.textContent || "").includes("искусственный сбой"));
+    errors.length = 0; // эта ошибка — ожидаемая
+    if (!loud || !banner) errors.push(`сбой физики в dev не громкий: консоль со стеком ${loud}, баннер ${banner}`);
+    console.log(`сбой физики на сервере разработки: в консоли со стеком — ${loud ? "да" : "нет"}, баннер — ${banner ? "да" : "нет"}`);
+  }
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
 await browser.close();
 await (server.close ? server.close() : server.httpServer.close());
 process.exit(failed ? 1 : 0);

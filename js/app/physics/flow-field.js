@@ -2,7 +2,7 @@ import { REG } from "../registry.ts";
 import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
 import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getCarbSlideDownstreamX, getCarbSlideGap } from "./carburetor.ts";
-import { T_AMB, getExhaustPortWidthM, initGasModel } from "./gas-model.js";
+import { T_AMB, getExhaustPortWidthM, prepareGasModel } from "./gas-model.js";
 import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "./exhaust-pipe.js";
 import { engineGeom } from "./engine-state.ts";
 import { getPassThroughOpenings, getPistonY } from "./engine-geometry.ts";
@@ -573,7 +573,8 @@ function updatePressureVisualization() {
 /** Замена старой "карты давления": области газа, граничные условия, поле течения. */
 function updatePressureField(dt, pistonY, angleDeg) {
   void angleDeg;
-  if (!REG.gasModel.initialized) initGasModel();
+  // Рисование физику не создаёт: только предварительная модель (её пересоздаст первый тик).
+  if (!REG.gasModel.initialized) prepareGasModel();
   ensureFlowFieldGrid();
   rebuildFlowRegions(pistonY);
   const fr = REG.gasModel.frame;
@@ -984,7 +985,8 @@ function relaxTracerDensity() {
 /** Замена старого движения смеси: перенос полем течения + сверка с массой газа. */
 function updateMixtureParticles(dt, angleDeg) {
   void angleDeg;
-  if (!REG.gasModel.initialized) initGasModel();
+  // Рисование физику не создаёт: только предварительная модель (её пересоздаст первый тик).
+  if (!REG.gasModel.initialized) prepareGasModel();
   const simDt = REG.gasModel.frame.dt || dt;
   const realDt = simDt / Math.max(0.01, REG.getTimeScale());
   const pistonY = getPistonY();

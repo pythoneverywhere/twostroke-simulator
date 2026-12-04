@@ -54,12 +54,22 @@ function showFaultBanner(text) {
  * (каждый кадр), сброс не помогает: виновата сама геометрия — откатываемся к заводской
  * (сохранённая сохраняется в резервный ключ) и, если и это не помогло, сбрасываем тепло.
  */
+// Сервер разработки (vite dev): сбои физики не прячутся — каждый в консоль со стеком и баннером.
+// В собранной версии — как раньше: в консоль не чаще раза в 2 с, баннер — когда сбои повторяются.
+const DEV_LOUD_FAULTS = Boolean(import.meta.env && import.meta.env.DEV);
+
 function recoverSimulation(reason, err) {
   frameGuard.faults += 1;
   const now = performance.now();
   const msg = err ? `${reason}: ${err && err.message ? err.message : err}` : reason;
+  if (DEV_LOUD_FAULTS) {
+    // NaN без исключения — стека нет: показываем, что «взорвалось».
+    const state = err ? "" : ` (об/мин ${engine.rpm}, угол ${engine.crankAngle}, ω газовой модели ${REG.gasModel && REG.gasModel.omega})`;
+    console.error(`Симуляция сброшена (сбой №${frameGuard.faults}): ${reason}${state}\n${err && err.stack ? err.stack : err || ""}`);
+    showFaultBanner(`Сбой физики №${frameGuard.faults} — симуляция сброшена (сервер разработки, подробности в консоли).\n${msg}`);
+  }
   if (now - frameGuard.lastFaultMs > 2000) {
-    console.error("Симуляция сброшена:", reason, err || "");
+    if (!DEV_LOUD_FAULTS) console.error("Симуляция сброшена:", reason, err || "");
     frameGuard.burst = 0;
   }
   frameGuard.burst = (frameGuard.burst || 0) + 1;
@@ -183,6 +193,8 @@ function startApp() {
   // Первый кадр — когда загружен мотор сцены (модули 4Т грузятся динамически, см. js/index.js).
   // Экран (меню, верстак, стенд…) выбирается тогда же: к этому моменту созданы разборка, ракурсы и вкладки.
   engineReady.then(() => {
+    // Ядро 2Т сцены — в рабочем состоянии до первого кадра (настройки и геометрия уже на месте).
+    if (getEngineKind() === "2t") REG.engineCore.init(null, null, null);
     startScreens();
     requestAnimationFrame(frame);
   });

@@ -23,6 +23,7 @@ Object.defineProperty(REG, "gasModel", { get: () => gasModel, configurable: true
 REG.getThrottleArea = getThrottleArea;
 REG.getEngineDimensions = getEngineDimensions;
 REG.getTimeScale = getTimeScale;
+REG.prepareGasModel = prepareGasModel;
 
 /**
  * Термодинамическая модель двухтактного двигателя (filling & emptying, 0D).
@@ -314,6 +315,9 @@ function makeFlowAccumulator() {
 
 const gasModel = {
   initialized: false,
+  // Модель создана до первого тика (prepareGasModel): первый тик пересоздаёт её из состояния
+  // на тот момент — прогрев, условия, кик между init и первым тиком учитываются как раньше.
+  provisional: false,
   mPerPx: 0.0004,
   boreM: 0.058,
   pistonArea: 0.0026,
@@ -602,6 +606,23 @@ function initGasModel() {
   resetFrameAccumulators();
   resetCycleAccumulators();
   gasModel.initialized = true;
+  gasModel.provisional = false;
+}
+
+/**
+ * Газовая модель до первого тика (EngineCore.init, запуск экрана, сброс под новую геометрию):
+ * объёмы, давления и труба есть сразу — выход ядра читается без исключений, рисование тоже.
+ * До первого тика модель предварительная: первый тик создаёт её заново (initGasModel), как
+ * раньше, когда она создавалась только там, — поэтому физика бит в бит прежняя, даже если
+ * до первого тика мотор прогрели, сменили условия или провернули киком. Тепловая модель,
+ * если её ещё не было, тоже остаётся несозданной: её создаст первый тик с актуальными условиями.
+ */
+function prepareGasModel() {
+  if (gasModel.initialized) return;
+  const thermalWasReady = REG.engineThermal.initialized;
+  initGasModel();
+  if (!thermalWasReady) REG.engineThermal.initialized = false;
+  gasModel.provisional = true;
 }
 
 /**
@@ -1695,7 +1716,7 @@ function finishEngineRevolution() {
  * своего тика, поэтому результат не зависит от того, сколько тиков пришлось на кадр.
  */
 function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
-  if (!gasModel.initialized) initGasModel();
+  if (!gasModel.initialized || gasModel.provisional) initGasModel();
   updatePortWindowGeometry();
   readThermalSettings();
   // Кикстартер меняет engine.rpm напрямую — синхронизируем угловую скорость.
@@ -1871,4 +1892,4 @@ onEngineBuildChange(() => {
   if (gasModel.initialized) applyCrankcaseCompressionRatio();
 });
 
-export { AFR_STOICH, ASSEMBLY_PHYSICS_COMPLETE, FUEL_LATENT_HEAT, FUEL_LHV, GAS_CP, GAS_CV, GAS_DISSOC_K, GAS_DISSOC_T0, GAS_FUEL_CV_CAP_T, GAS_GAMMA, GAS_QUIET_RATE_PA_S, GAS_R, GAS_SP_A, GAS_SP_B, GAS_SP_R, GAS_T_MAX, GAS_T_MIN, GAS_T_REF, GAS_U_REF, MAX_PHYS_STEPS_PER_FRAME, ORIFICE_PR_CRIT, ORIFICE_PR_LINEAR, ORIFICE_PSI_CHOKED, ORIFICE_PSI_TABLE, ORIFICE_PSI_TABLE_N, PHYS_DT, PHYS_DT_MAX, PHYS_DT_MAX_SIMPLIFIED, PHYS_DT_SIMPLIFIED, PHYS_DT_STOPPED_SIMPLIFIED, PHYS_STEP_DEG, PHYS_STEP_DEG_SIMPLIFIED, P_AMB, P_AMB_SEA, RHO_AMB, RHO_REF_298, T_AMB, applyCrankcaseCompressionRatio, applyWallHeat, capEqualizingFlow, computeOrificePsi, crankcaseSpec, dropletSpec, emitEngineSoundSources, engineSpec, engineThermalDrainRate, exchangeWallHeat, finishEngineRevolution, gasBurnedCv, gasBurnedU, gasFuelCv, gasFuelU, gasMixCv, gasMixGamma, gasMixH, gasMixMR, gasMixU, gasModel, gasModelPhysicsStep, gasSolveT, gasSpeciesU, gaussRandom, getAmbientTempK, getCrankcaseMinVolumeM3, getCylinderExhaustComposition, getDropletEvapRate, getEngineDimensions, getEngineInertiaKgM2, getExhaustPortWidthM, getMinIgnitionEnergyJ, getPhysStepTarget, getPistonKinematics, getPreIgnitionRad, getReedParams, getRevLimiterRpm, getRichHeatFactor, getScavengeSpec, getSparkKernelEnergyJ, getThrottleArea, getTimeScale, getTransferDuctSpecs, getVolumeFractions, ignitionSpec, initGasModel, isGasQuiescent, isSimplifiedPhysics, laminarFlameSpeed, limitFlow, makeFlowAccumulator, makeGasVolume, orificeMassFlow, refreshGasVolume, resetCycleAccumulators, resetFrameAccumulators, setGasVolumeTemperature, smoothstep01, startCombustion, stepCombustion, stepCrankcaseBurn, stepLiquidFuel, stepTransferDuctFlow, trackCompressionGauge, trackGasQuietness, transferGas, tryCrankcaseBackfire, updateEngineCycle, updatePortWindowGeometry, updateReed, ventMassFlow, wiebe };
+export { AFR_STOICH, ASSEMBLY_PHYSICS_COMPLETE, FUEL_LATENT_HEAT, FUEL_LHV, GAS_CP, GAS_CV, GAS_DISSOC_K, GAS_DISSOC_T0, GAS_FUEL_CV_CAP_T, GAS_GAMMA, GAS_QUIET_RATE_PA_S, GAS_R, GAS_SP_A, GAS_SP_B, GAS_SP_R, GAS_T_MAX, GAS_T_MIN, GAS_T_REF, GAS_U_REF, MAX_PHYS_STEPS_PER_FRAME, ORIFICE_PR_CRIT, ORIFICE_PR_LINEAR, ORIFICE_PSI_CHOKED, ORIFICE_PSI_TABLE, ORIFICE_PSI_TABLE_N, PHYS_DT, PHYS_DT_MAX, PHYS_DT_MAX_SIMPLIFIED, PHYS_DT_SIMPLIFIED, PHYS_DT_STOPPED_SIMPLIFIED, PHYS_STEP_DEG, PHYS_STEP_DEG_SIMPLIFIED, P_AMB, P_AMB_SEA, RHO_AMB, RHO_REF_298, T_AMB, applyCrankcaseCompressionRatio, applyWallHeat, capEqualizingFlow, computeOrificePsi, crankcaseSpec, dropletSpec, emitEngineSoundSources, engineSpec, engineThermalDrainRate, exchangeWallHeat, finishEngineRevolution, gasBurnedCv, gasBurnedU, gasFuelCv, gasFuelU, gasMixCv, gasMixGamma, gasMixH, gasMixMR, gasMixU, gasModel, gasModelPhysicsStep, gasSolveT, gasSpeciesU, gaussRandom, getAmbientTempK, getCrankcaseMinVolumeM3, getCylinderExhaustComposition, getDropletEvapRate, getEngineDimensions, getEngineInertiaKgM2, getExhaustPortWidthM, getMinIgnitionEnergyJ, getPhysStepTarget, getPistonKinematics, getPreIgnitionRad, getReedParams, getRevLimiterRpm, getRichHeatFactor, getScavengeSpec, getSparkKernelEnergyJ, getThrottleArea, getTimeScale, getTransferDuctSpecs, getVolumeFractions, ignitionSpec, initGasModel, isGasQuiescent, prepareGasModel, isSimplifiedPhysics, laminarFlameSpeed, limitFlow, makeFlowAccumulator, makeGasVolume, orificeMassFlow, refreshGasVolume, resetCycleAccumulators, resetFrameAccumulators, setGasVolumeTemperature, smoothstep01, startCombustion, stepCombustion, stepCrankcaseBurn, stepLiquidFuel, stepTransferDuctFlow, trackCompressionGauge, trackGasQuietness, transferGas, tryCrankcaseBackfire, updateEngineCycle, updatePortWindowGeometry, updateReed, ventMassFlow, wiebe };

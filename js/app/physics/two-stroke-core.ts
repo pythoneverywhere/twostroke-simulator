@@ -20,7 +20,7 @@ import { REG } from "../registry.ts";
 import { physicsClock, stepEnginePhysics } from "./physics-step.ts";
 import { applyRiderControls, applyRiderAction } from "./rider-apply.ts";
 import { engine, throttleHandle } from "./engine-state.ts";
-import { gasModel, getRevLimiterRpm } from "./gas-model.js";
+import { gasModel, getRevLimiterRpm, prepareGasModel } from "./gas-model.js";
 import { engineThermal, warmUpEngineThermal } from "./thermal.js";
 import { carbState } from "./carburetor.ts";
 import { drivetrain } from "./drivetrain.js";
@@ -28,6 +28,7 @@ import { WEAR_STORAGE_KEY, engineWear, loadEngineWear } from "./wear.js";
 
 /** Модули на JS без типов: то, что обёртка у них читает. */
 interface GasModelView {
+  initialized: boolean;
   vol: { cyl: { p: number; T: number }; crank: { p: number }; intake: { p: number } };
   omega: number;
   totalAngle: number;
@@ -156,6 +157,8 @@ function createTwoStrokeCore(): EngineCore {
         loadEngineWear();
       }
       if (opts.seed != null) PhysicsRng.seed(opts.seed);
+      // После init ядро в рабочем состоянии ещё до первого тика: газовая модель — сразу.
+      prepareGasModel();
       simClock = 0;
       events = [];
     },

@@ -707,6 +707,15 @@ function resetSimulationState() {
   if (typeof REG.exhaustSmoke !== "undefined") REG.exhaustSmoke.puffs.length = 0;
   if (typeof REG.resetDrivetrainMotion === "function") REG.resetDrivetrainMotion();
   if (typeof combustionAudioQueue !== "undefined") combustionAudioQueue.length = 0;
+  // Ядро — сразу в рабочем состоянии под новую геометрию (предварительно, до первого тика).
+  // Не вышло (геометрия негодная) — громко в консоль; модель создаст первый тик, его ошибку
+  // поймает и покажет шаг кадра.
+  try {
+    if (typeof REG.prepareGasModel === "function") REG.prepareGasModel();
+  } catch (err) {
+    REG.gasModel.initialized = false;
+    console.error("Газовая модель под новую геометрию не создана:", err);
+  }
 }
 
 function enterGeometryEditor() {
