@@ -703,11 +703,6 @@
         <p class="settings-hint" data-engine="4t">Износ копится от наработки, быстрее на высоких оборотах, на грязном масле и при нехватке смазки. Поломки бывают от перекрута (зависание клапанов, встреча с поршнем), масляного голодания, перегрева и детонации. Детали меняются только на заглушенном двигателе.</p>
         <p class="settings-hint" data-engine="2t">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
         <div class="repair-summary" data-engine="2t" id="repairSummary">-</div>
-        <div class="setting-label-row">
-          <label for="wearAccel">Ускорение износа: <span id="wearAccelValue">×1</span></label>
-          <span class="help-tip" tabindex="0" data-tip="×1 — реальный ресурс: кольцо живёт ~12 моточасов, поршень ~30, подшипники 45–120. Ускорение сжимает только постепенный износ от наработки; поломки от неправильной эксплуатации (детонация, перекрут, перегрев) и так происходят за секунды–минуты и не ускоряются.">?</span>
-        </div>
-        <input id="wearAccel" data-persist type="range" min="0" max="30" step="1" value="0">
         <div class="settings-buttons" data-engine="2t">
           <button id="repairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
           <button id="repairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
@@ -770,6 +765,12 @@
           <span class="help-tip" tabindex="0" data-tip="Для слабых устройств: меньше частиц, шаг физики вдвое крупнее по углу коленвала, сетка резонатора крупнее, у заглушённого мотора — ещё крупнее шаг. Нагрузка на CPU примерно вдвое ниже. Точность чуть хуже: мощность на средних оборотах — в пределах 1–2 %, на пике резонатора до ~8 % ниже (волны в трубе сильнее сглаживаются).">?</span>
           <input id="simplifiedPhysics" data-persist type="checkbox">
         </div>
+
+        <div class="setting-label-row">
+          <label for="wearAccel">Ускорение износа: <span id="wearAccelValue">×1</span></label>
+          <span class="help-tip" tabindex="0" data-tip="×1 — реальный ресурс: кольцо живёт ~12 моточасов, поршень ~30, подшипники 45–120. Ускорение сжимает только постепенный износ от наработки; поломки от неправильной эксплуатации (детонация, перекрут, перегрев) и так происходят за секунды–минуты и не ускоряются.">?</span>
+        </div>
+        <input id="wearAccel" data-persist type="range" min="0" max="30" step="1" value="0">
       </section>
       <section class="tab-pane" data-engine="2t" data-tab="configs" id="configsGroup" hidden>
         <h2 class="pane-title">Конфиги</h2>

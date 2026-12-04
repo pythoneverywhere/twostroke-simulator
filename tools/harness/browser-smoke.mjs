@@ -103,6 +103,17 @@ for (const kind of ["2t", "4t"]) {
   const tabs = await page.$$eval(".tab-btn", (bs) => bs.filter((b) => b.offsetParent !== null).map((b) => b.dataset.tab));
   await step("open menu", () => page.evaluate(() => document.getElementById("mobileMenuBtn")?.click()));
   for (const t of tabs) await step("tab " + t, () => page.click(`.tab-btn[data-tab="${t}"]:visible`, { timeout: 3000 }));
+  // Э1.9: «Ускорение износа» — на стенде, во вкладке «Физика»; ползунок доходит до настроек ядра.
+  await step("wearAccel", async () => {
+    expect("ползунок «Ускорение износа» не во вкладке «Физика»", await page.evaluate(() => Boolean(document.querySelector('.tab-pane[data-tab="physics"] #wearAccel'))));
+    await page.click('.tab-btn[data-tab="physics"]:visible', { timeout: 3000 });
+    expect("ползунок «Ускорение износа» не виден", await page.isVisible("#wearAccel"));
+    await page.evaluate(() => { const el = document.getElementById("wearAccel"); el.value = "10"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForTimeout(400);
+    expect(`подпись ускорения износа: ${await page.textContent("#wearAccelValue")}`, (await page.textContent("#wearAccelValue")) === "×10");
+    if (kind === "2t") expect("ускорение износа не дошло до ядра", await page.evaluate(() => window.TwostrokeDebug.engineCore.readSettings().sim.wearAccel === 10));
+    await page.evaluate(() => { const el = document.getElementById("wearAccel"); el.value = "0"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  });
   // нажать безопасные кнопки сброса/прогрева в панели
   for (const id of ["carbResetBtn", "thermalCoolBtn", "thermalWarmBtn", "ignitionMapResetBtn", "fsCarbResetBtn", "timingResetBtn", "lashResetBtn", "fsWarmBtn"]) {
     await step("btn " + id, () => page.evaluate((i) => { const b = document.getElementById(i); if (b && b.offsetParent !== null) b.click(); }, id));
