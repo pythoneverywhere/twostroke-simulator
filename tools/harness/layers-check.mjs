@@ -26,15 +26,11 @@ const ALLOWED = {
   "js/engine-core/env.ts": {
     localStorage: [2, "адаптер хранилища coreStorage: localStorage в браузере, память без него (headless-env, Worker, сервер)"],
     "performance.now": [1, "coreClock.uiMs() — часы только для картинки: вспышка свечи на верстаке (engine.benchSpark) и окно AFR индикатора; физика их не читает"]
-  },
-  "js/engine-core/geometry/geometry-shared-config.js": {
-    "new Date": [2, "метка exportedAt в сохранении редактора геометрии (кнопка «Сохранить»); физика и загрузка её не читают; уйдёт вместе со старой геометрией в условных единицах (Э2)"]
   }
 };
 /** Динамика: какому файлу какие обращения разрешены (те же причины). */
 const ALLOWED_RUNTIME = {
-  "js/engine-core/env.ts": ["localStorage", "performance.now"],
-  "js/engine-core/geometry/geometry-shared-config.js": ["new Date"]
+  "js/engine-core/env.ts": ["localStorage", "performance.now"]
 };
 
 const FORBIDDEN = [

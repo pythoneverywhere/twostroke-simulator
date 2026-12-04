@@ -252,8 +252,7 @@ import { coreStorage } from "../env.ts";
       const nextSnapshot = {
         meta: {
           format: "twostroke.geometry-editor-config",
-          version: 3,
-          exportedAt: new Date().toISOString()
+          version: 3
         },
         geometry: normalized.geometry,
         pressure: normalized.pressure,
@@ -274,8 +273,7 @@ import { coreStorage } from "../env.ts";
       const nextSnapshot = {
         meta: {
           format: "twostroke.geometry-editor-config",
-          version: 3,
-          exportedAt: new Date().toISOString()
+          version: 3
         },
         geometry: normalizeGeometry(geometry),
         pressure: current.pressure,
