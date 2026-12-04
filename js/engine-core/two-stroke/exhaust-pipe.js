@@ -2,8 +2,8 @@ import { REG } from "../registry.ts";
 import { FUEL_LHV, GAS_CP, GAS_GAMMA, GAS_R, ORIFICE_PR_CRIT, gasMixH, gasMixMR, gasMixU, gasSolveT, getExhaustPortWidthM, isSimplifiedPhysics, orificeMassFlow } from "./gas-model.js";
 import { engineGeom } from "./engine-state.ts";
 import { getPassThroughOpenings } from "./engine-geometry.ts";
-import { EngineModel } from "../../engine-model.js";
-import { coreStorage } from "../../engine-core/env.ts";
+import { EngineModel } from "../geometry/engine-model.js";
+import { coreStorage } from "../env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "exhaustPipe", { get: () => exhaustPipe, configurable: true, enumerable: true });

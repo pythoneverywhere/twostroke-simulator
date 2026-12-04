@@ -139,6 +139,15 @@ for (const kind of ["2t", "4t"]) {
   if (kind === "2t") {
     await step("geometry editor", () => page.evaluate(() => { document.getElementById("geometryEditBtn")?.click(); }));
     await page.waitForTimeout(400);
+    // Э1.10: пока редактор открыт, приложение не шагает ядро (physics-step о редакторе не знает);
+    // после закрытия физика идёт дальше.
+    const ticks = () => page.evaluate(() => window.TwostrokeRegistry.engineCore.readOutputs().tick);
+    expect("редактор геометрии не открылся", await page.evaluate(() => window.TwostrokeRegistry.isGeometryEditorActive()));
+    { const t0 = await ticks(); await page.waitForTimeout(400); expect("при открытом редакторе ядро шагает", (await ticks()) === t0); }
+    await step("geometry editor cancel", () => page.evaluate(() => { document.getElementById("geometryCancelBtn")?.click(); }));
+    { const t0 = await ticks(); await page.waitForTimeout(400); expect("после закрытия редактора физика стоит", (await ticks()) > t0); }
+    await step("geometry editor again", () => page.evaluate(() => { document.getElementById("geometryEditBtn")?.click(); }));
+    await page.waitForTimeout(200);
   }
   // Уход в меню закрывает редактор и ставит физику на паузу; возврат — продолжает.
   await go("menu");

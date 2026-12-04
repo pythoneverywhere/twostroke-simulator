@@ -1,6 +1,6 @@
 import { applyDesktopViewTransform, applyMobileViewTransform, canvas as canvasEl, canvasWrap as canvasWrapEl, closeMobileMenu, desktopView, getWorldFromClient, isMobileDevice, kickStarterBaseGeom, mobileView, throttleBaseGeom } from "../../app/core.js";
-import { REG } from "../../app/registry.ts";
-import { engineGeom, kickStarter, throttleHandle } from "../../app/physics/engine-state.ts";
+import { REG } from "../../engine-core/registry.ts";
+import { engineGeom, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 
 const canvas = canvasEl as HTMLCanvasElement;
 const canvasWrap = canvasWrapEl as HTMLElement;

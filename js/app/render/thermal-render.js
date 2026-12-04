@@ -1,10 +1,10 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx } from "../core.js";
-import { getHotMetalColor, kToC, lerpRgb, rgbCss } from "../physics/thermal.js";
-import { describeWearNotes, getWearLockLabel } from "../physics/wear.js";
-import { engine } from "../physics/engine-state.ts";
-import { clamp01 } from "../physics/engine-geometry.ts";
-import { getThrottle } from "../physics/controls.ts";
+import { getHotMetalColor, kToC, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
+import { describeWearNotes, getWearLockLabel } from "../../engine-core/two-stroke/wear.js";
+import { engine } from "../../engine-core/two-stroke/engine-state.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawScuffAndSeizure = drawScuffAndSeizure;

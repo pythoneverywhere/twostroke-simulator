@@ -1,13 +1,13 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, engineAudio, isMobileDevice } from "../core.js";
 import { initEngineAudio } from "../audio/engine-sound.js";
 import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
-import { carbState } from "../physics/carburetor.ts";
+import { carbState } from "../../engine-core/two-stroke/carburetor.ts";
 import { HB } from "../render/transmission-render.js";
 import { performQuickKick } from "../../ui/input/engine-input.ts";
 import { pointerHolds, pushRiderAction, riderControls } from "../../ui/input/rider-input.ts";
-import { throttleHandle } from "../physics/engine-state.ts";
-import { clamp01 } from "../physics/engine-geometry.ts";
+import { throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getMobileControlsHeight = getMobileControlsHeight;

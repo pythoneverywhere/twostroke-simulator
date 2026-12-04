@@ -3,7 +3,7 @@
  * звук читают его состояние); Worker — для отдельных моторов: проверки, боты (Э4), сравнение с
  * сервером (Э9.3). Из консоли: `await TwostrokeRegistry.createWorkerEngineCore()`.
  */
-import { WorkerEngineCore } from "../../engine-core/worker/client.ts";
+import { WorkerEngineCore } from "../worker/client.ts";
 
 export async function createBrowserWorkerCore(): Promise<WorkerEngineCore> {
   const w = new Worker(new URL("./two-stroke-worker.ts", import.meta.url), { type: "module" });

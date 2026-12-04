@@ -1,9 +1,9 @@
 import { isExhaustOpen, isTransferOpen } from "../../app/geometry/section-geometry.js";
-import { REG } from "../../app/registry.ts";
-import { CHAMBER_RATIO_AVG_WINDOW_MS, engine } from "../../app/physics/engine-state.ts";
+import { REG } from "../../engine-core/registry.ts";
+import { CHAMBER_RATIO_AVG_WINDOW_MS, engine } from "../../engine-core/two-stroke/engine-state.ts";
 import { rpmValueLabel } from "../../app/core.js";
-import { clamp01 } from "../../app/physics/engine-geometry.ts";
-import { getThrottle } from "../../app/physics/controls.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
 
 REG.updateStats = updateStats;
 

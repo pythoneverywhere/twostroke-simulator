@@ -1,9 +1,9 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { airScrewInput, idleScrewInput, isMobileDevice, mainJetInput, needleClipInput, pilotJetInput } from "../core.js";
 import { setStatText } from "../../ui/hud/stats.ts";
-import { getIdleScrewTurns, getThrottle } from "../physics/controls.ts";
+import { getIdleScrewTurns, getThrottle } from "../../engine-core/two-stroke/controls.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
-import { carbSpec, carbState, getBowlFuelLevelM } from "../physics/carburetor.ts";
+import { carbSpec, carbState, getBowlFuelLevelM } from "../../engine-core/two-stroke/carburetor.ts";
 import { areaToJetNumber, floatCloseLevel, needleDiameterAt } from "../../engine-core/carb-model.ts";
 import { isEngineSettingsField, restoreEngineSettings, syncEngineSettingsFromFields } from "../../ui/settings/engine-settings.ts";
 

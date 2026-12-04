@@ -1,10 +1,10 @@
 /**
  * Связь физики с интерфейсом: индикаторы, кнопки и сохранение состояния при закрытии страницы.
- * Само ядро физики (js/app/physics/*) к DOM не обращается — всё «браузерное» вокруг него здесь.
+ * Само ядро физики (js/engine-core/two-stroke/*) к DOM не обращается — всё «браузерное» вокруг него здесь.
  */
-import { REG } from "../registry.ts";
-import { chargeStarterBattery, electricStarter, getStarterBatteryOcv, getStarterBatteryR, isStarterButtonPressed, saveElectricStarterState, starterSpec } from "../physics/electric-starter.js";
-import { engineWear, saveEngineWear } from "../physics/wear.js";
+import { REG } from "../../engine-core/registry.ts";
+import { chargeStarterBattery, electricStarter, getStarterBatteryOcv, getStarterBatteryR, isStarterButtonPressed, saveElectricStarterState, starterSpec } from "../../engine-core/two-stroke/electric-starter.js";
+import { engineWear, saveEngineWear } from "../../engine-core/two-stroke/wear.js";
 import { riderControls } from "../../ui/input/rider-input.ts";
 
 REG.updateElectricStarterReadout = updateElectricStarterReadout;
@@ -42,7 +42,10 @@ window.addEventListener("beforeunload", () => {
 window.addEventListener("beforeunload", saveElectricStarterState);
 {
   const btn = document.getElementById("starterChargeBtn");
-  if (btn) btn.addEventListener("click", chargeStarterBattery);
+  if (btn) btn.addEventListener("click", () => {
+    chargeStarterBattery();
+    updateElectricStarterReadout(true);
+  });
   const cb = document.getElementById("electricStarter");
   if (cb) cb.addEventListener("change", () => {
     riderControls.starterKey = false;

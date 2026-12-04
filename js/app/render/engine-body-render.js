@@ -1,11 +1,11 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, getKickStarterPivotPosition } from "../core.js";
 import { getReedCageGeometry } from "../geometry/section-geometry.js";
-import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
-import { getHotMetalColor, rgbCss } from "../physics/thermal.js";
+import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
+import { getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { getThermalWallZones } from "./thermal-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
-import { getTransferWindowBounds } from "../physics/engine-geometry.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { getTransferWindowBounds } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "CASTING", { get: () => CASTING, configurable: true, enumerable: true });

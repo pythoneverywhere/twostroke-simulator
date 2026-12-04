@@ -1,8 +1,8 @@
 import { REG } from "../registry.ts";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreAmbient, coreSim, coreTune } from "../../engine-core/env.ts";
-import { engineBuild, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
-import { MATERIALS } from "../../engine-core/parts/catalog-2t.ts";
+import { coreAmbient, coreSim, coreTune } from "../env.ts";
+import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
+import { MATERIALS } from "../parts/catalog-2t.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "engineThermal", { get: () => engineThermal, configurable: true, enumerable: true });

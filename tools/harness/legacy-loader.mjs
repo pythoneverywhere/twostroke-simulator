@@ -24,7 +24,7 @@ async function bundleEntry(with4t) {
   const contents = [
     ...mods.map((m, i) => `import * as m${i} from "${m}";`),
     `const spaces = [REG, ${mods.map((_, i) => `m${i}`).join(", ")}];`,
-    `import { REG } from "./js/app/registry.js";`,
+    `import { REG } from "./js/engine-core/registry.ts";`,
     // тело точки входа (отметка готовности мотора, динамическая загрузка 4Т) — после всех модулей
     `import "./js/index.js";`,
     `window.__simScope = new Proxy({}, {`,

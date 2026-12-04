@@ -1,17 +1,17 @@
-import { REG } from "../app/registry.ts";
+import { REG } from "../engine-core/registry.ts";
 import { canvas, ctx, desktopView, engineAudio, isMobileDevice, mobileView } from "../app/core.js";
 import { isSettingsPaneVisible, setSettingsMenuOpen } from "../app/dom/settings-menu.js";
 import { engineSound } from "../app/audio/engine-sound.js";
 import { applyDeviceLayout } from "../ui/viewport/scene-fit.ts";
 import { describeMixture } from "../ui/hud/stats.ts";
 import { drawBackground, drawThrottleHandle } from "../app/render/section-render.js";
-import { updateClutchLever } from "../app/physics/drivetrain.js";
-import { isStarterButtonPressed } from "../app/physics/electric-starter.js";
+import { updateClutchLever } from "../engine-core/two-stroke/drivetrain.js";
+import { isStarterButtonPressed } from "../engine-core/two-stroke/electric-starter.js";
 import { showWearBanner } from "../app/render/wear-effects.js";
-import { isKillSwitchActive, kickStarter, throttleHandle } from "../app/physics/engine-state.ts";
+import { isKillSwitchActive, kickStarter, throttleHandle } from "../engine-core/two-stroke/engine-state.ts";
 import { geoEditor } from "../app/editor/editor-state.js";
-import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../app/physics/controls.ts";
-import { PHYSICS_TICK_SEC } from "../app/physics/physics-step.ts";
+import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../engine-core/two-stroke/controls.ts";
+import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
 
 /**
  * 4Т YZ250F в сцене 2Т (index.html?engine=4t).
@@ -530,7 +530,7 @@ import { PHYSICS_TICK_SEC } from "../app/physics/physics-step.ts";
   }
 
   /* ───────────── Подмена двигателя в коде 2Т ───────────── */
-  const W = REG; // реестр подменяемых функций 2Т (js/app/registry.js)
+  const W = REG; // реестр подменяемых функций 2Т (js/engine-core/registry.ts)
   W.isElectricStarterEnabled = electricStart;
   W.isFullDrivetrainActive = () => false;          // у 4Т пока только упрощённая модель: без КПП, сцепления и тормоза
   W.getIdleThrottleBase = () => 0;                 // холостые держит винт байпаса, не упор заслонки
@@ -721,7 +721,7 @@ import { PHYSICS_TICK_SEC } from "../app/physics/physics-step.ts";
 
   /**
    * Шаг физики: органы управления 2Т в реальном времени, мотор 4Т — в масштабированном.
-   * Фиксированный шаг, как у 2Т (physics-step.js): тики по PHYSICS_TICK_SEC реального времени,
+   * Фиксированный шаг, как у 2Т (engine-core/two-stroke/physics-step.ts): тики по PHYSICS_TICK_SEC реального времени,
    * остаток кадра — в следующий кадр; результат не зависит от частоты кадров экрана.
    */
   const fsClock = { carry: 0 };

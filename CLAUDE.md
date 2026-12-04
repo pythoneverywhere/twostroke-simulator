@@ -31,11 +31,12 @@
 ## Архитектура
 
 - Слои: Данные → Симуляция (без DOM) → Игра (без DOM) → UI. Нижний слой не импортирует верхний; `js/engine-core/` не импортирует из `js/app/` и не трогает `document`/`window`.
+- Слой «Симуляция» — `js/engine-core/`: физика 2Т — `two-stroke/` (список модулей — `two-stroke.js`), реестр `REG` — `registry.ts`, сборщик — `parts/`, «что стоит» — `assembly/`, старая геометрия разреза — `geometry/`. Связь с окружением — только `env.ts` (настройки, хранилище, часы картинки `coreClock.uiMs`). Всё, что попадает в состояние мотора, журнал или профиль, — по модельному времени. Перенос файлов — `node tools/refactor/move-file.mjs <из> <в> …`.
 - Фиксированный шаг физики 1/240 с; результат не зависит от частоты кадров (есть эталоны на 30 Гц и headless, и `npm run test:ticks`: 1/2/3/4/8 тиков на кадр — бит в бит).
 - Одна физика везде: стенд, гонка, бот, сервер — один код ядра.
 - Один источник геометрии — компоновка в мм (`js/engine-core/layout/yz125-layout.ts`); ракурсы и физика берут размеры оттуда.
 - Новый код — TypeScript (`strict`); старые `.js` переводить по мере переписывания.
-- Мотор — только через `EngineCore` (`js/engine-core/api.ts`; 2Т — `js/app/physics/two-stroke-core.ts`, в потоке — `js/engine-core/worker/`). Ввод водителя — `RiderInputs` (JSON): UI пишет в `js/ui/input/rider-input.ts`, а не в состояние физики. Экран стенда — ядро в основном потоке (рисование и звук читают его состояние).
+- Мотор — только через `EngineCore` (`js/engine-core/api.ts`; 2Т — `js/engine-core/two-stroke/two-stroke-core.ts`, в потоке — `js/engine-core/worker/`). Ввод водителя — `RiderInputs` (JSON): UI пишет в `js/ui/input/rider-input.ts`, а не в состояние физики. Экран стенда — ядро в основном потоке (рисование и звук читают его состояние).
 - Экраны игры — `js/ui/main.ts` + `js/ui/screens/`: у экрана набор возможностей (`physics`, `engineInput`, `views`, `assembly`, `settings`, `timeScale`, `hud`); старые модули спрашивают `REG.screenAllows(...)`. Эталоны открывают сразу `#/dyno`.
 
 ## Интерфейс и графика

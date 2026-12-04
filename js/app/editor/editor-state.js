@@ -1,5 +1,5 @@
-import { EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile } from "../physics/exhaust-pipe.js";
-import { REG } from "../registry.ts";
+import { EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { REG } from "../../engine-core/registry.ts";
 
 REG.isGeometryEditorActive = isGeometryEditorActive;
 

@@ -1,6 +1,6 @@
 /**
  * Сторона потока: принимает запросы протокола и выполняет их на ядре. Ядро создаёт точка входа
- * платформы (для 2Т — app/physics/two-stroke-worker.ts), этот файл о платформах не знает.
+ * платформы (для 2Т — two-stroke/two-stroke-worker.ts), этот файл о платформах не знает.
  */
 import type { EngineCore, EngineOutputs } from "../api.ts";
 import { CORE_READY } from "./protocol.ts";

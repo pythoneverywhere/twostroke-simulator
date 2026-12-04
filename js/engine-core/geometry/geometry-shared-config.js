@@ -1,4 +1,4 @@
-import { coreStorage } from "./engine-core/env.ts";
+import { coreStorage } from "../env.ts";
 (function () {
   "use strict";
 

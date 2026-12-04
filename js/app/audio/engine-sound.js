@@ -1,4 +1,4 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { engineAudio } from "../core.js";
 import { connectSoundSink } from "../../engine-core/sound-sink.ts";
 

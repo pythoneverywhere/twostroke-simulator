@@ -1,6 +1,6 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
-import { drivetrain, getClutchEngagement } from "../physics/drivetrain.js";
+import { drivetrain, getClutchEngagement } from "../../engine-core/two-stroke/drivetrain.js";
 import { GEARBOX_CENTER_MM, GEAR_TEETH, GROUP_NAMES, PRIMARY, SHAFTS, getYz125Layout } from "../../engine-core/layout/yz125-layout.ts";
 
 /**

@@ -6,7 +6,9 @@
  *
  * Тип намеренно открытый: реестр — переходный механизм от общей глобальной области; по мере
  * перевода модулей на TypeScript обращения через него заменяются прямыми импортами.
+ *
+ * Реестр — в слое «Симуляция»: им пользуется физика 2Т (ссылки между её модулями); приложение
+ * импортирует его отсюда. В консоли браузера он доступен как TwostrokeRegistry (js/index.js).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const REG: Record<string, any> = Object.create(null);
-if (typeof window !== "undefined") (window as unknown as { TwostrokeRegistry: typeof REG }).TwostrokeRegistry = REG; // для отладки из консоли

@@ -1,8 +1,8 @@
-import { carbSpec, carbState, getBowlFuelLevelM, getCarbLayout, getCarbSettings, getCarbSlideLiftFraction } from "../physics/carburetor.ts";
+import { carbSpec, carbState, getBowlFuelLevelM, getCarbLayout, getCarbSettings, getCarbSlideLiftFraction } from "../../engine-core/two-stroke/carburetor.ts";
 import { floatCloseLevel } from "../../engine-core/carb-model.ts";
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
-import { engineGeom } from "../physics/engine-state.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { carbSectionAnchors, drawCarbSection } from "./carb-section.js";
 
 /**

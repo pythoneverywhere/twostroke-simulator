@@ -9,13 +9,13 @@
  * Файл лежит в app/physics, рядом с модулями, которые оборачивает: js/engine-core не
  * импортирует из js/app (ТЗ 3.1). Перенос физики в core/ — ТЗ 3.2.
  */
-import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineCore, EngineEvent, EngineInitOptions, EngineOutputs, EngineSettings, EngineTune, WearSnapshot } from "../../engine-core/api.ts";
-import { defaultRiderControls, takeControlChanges } from "../../engine-core/rider-inputs.ts";
-import type { RiderControls, RiderInputEntry, RiderInputRecord, RiderInputs } from "../../engine-core/rider-inputs.ts";
-import { getCoreSettings, setCoreSettings } from "../../engine-core/env.ts";
-import { engineSelection, setEnginePart } from "../../engine-core/parts/engine-build.ts";
-import type { SlotId } from "../../engine-core/parts/part-types.ts";
-import { PhysicsRng } from "../../physics-rng.ts";
+import type { DrivetrainLoad, EngineBuildSpec, EngineConfigPatch, EngineCore, EngineEvent, EngineInitOptions, EngineOutputs, EngineSettings, EngineTune, WearSnapshot } from "../api.ts";
+import { defaultRiderControls, takeControlChanges } from "../rider-inputs.ts";
+import type { RiderControls, RiderInputEntry, RiderInputRecord, RiderInputs } from "../rider-inputs.ts";
+import { getCoreSettings, setCoreSettings } from "../env.ts";
+import { engineSelection, setEnginePart } from "../parts/engine-build.ts";
+import type { SlotId } from "../parts/part-types.ts";
+import { PhysicsRng } from "../physics-rng.ts";
 import { REG } from "../registry.ts";
 import { physicsClock, stepEnginePhysics } from "./physics-step.ts";
 import { applyRiderControls, applyRiderAction } from "./rider-apply.ts";

@@ -1,12 +1,12 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
 import { getReedCageGeometry } from "../geometry/section-geometry.js";
-import { WEAR_REF_RPM, engineWear } from "../physics/wear.js";
+import { WEAR_REF_RPM, engineWear } from "../../engine-core/two-stroke/wear.js";
 import { coolingWindState } from "./thermal-render.js";
 import { getCrankPinPos, getWristPinPos } from "./crank-render.js";
-import { engine, engineGeom } from "../physics/engine-state.ts";
-import { getPistonY } from "../physics/engine-geometry.ts";
+import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawWearPistonOverlay = drawWearPistonOverlay;

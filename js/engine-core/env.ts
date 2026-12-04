@@ -69,10 +69,23 @@ const coreStorage = {
   }
 };
 
+/**
+ * Настоящие часы — только для картинки, физика их не читает (тест слоёв разрешает их только
+ * здесь): метка вспышки свечи на верстаке (engine.benchSpark) и окно усреднения AFR в индикаторе
+ * (recordChamberRatioSample). Всё, что попадает в состояние мотора, журнал или профиль, — по
+ * модельному времени.
+ */
+const coreClock = {
+  /** Монотонные мс (performance.now) — для анимаций и индикаторов. */
+  uiMs(): number {
+    return performance.now();
+  }
+};
+
 /** Какой мотор стоит в сцене (в браузере — выбор на странице). */
 function getEngineKind(): "2t" | "4t" {
   const kind = (globalThis as { ENGINE_KIND?: unknown }).ENGINE_KIND;
   return kind === "4t" ? "4t" : "2t";
 }
 
-export { coreAmbient, coreRider, coreSim, coreStorage, coreTune, getCoreSettings, getEngineKind, setCoreSettings };
+export { coreAmbient, coreClock, coreRider, coreSim, coreStorage, coreTune, getCoreSettings, getEngineKind, setCoreSettings };

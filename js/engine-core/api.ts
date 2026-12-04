@@ -35,6 +35,7 @@ export interface WearSnapshot {
   holed: number;
   /** Усталость шатуна, 0…1. */
   rodWear: number;
+  /** Журнал поломок: h — наработка, ч; at — модельное время записи, мс от загрузки ядра (не часы). */
   log: { text: string; h: number; at: number }[];
 }
 

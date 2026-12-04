@@ -1,11 +1,11 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, canvasWrap, isMobileDevice, timeScaleInput } from "../core.js";
 import { isSettingsMenuOpen, selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
-import { carbState } from "../physics/carburetor.ts";
+import { carbState } from "../../engine-core/two-stroke/carburetor.ts";
 import { getElectricStarterPosition } from "../render/starter-render.js";
 import { HB } from "../render/transmission-render.js";
-import { engine, engineGeom } from "../physics/engine-state.ts";
+import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getTutorialState, setTutorialState } from "../../ui/profile/profile-store.ts";
 
 /**

@@ -1,8 +1,8 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, ctx, mixtureParticles, normalizeParticleSpecies } from "../core.js";
 import { buildUnifiedGrayPath, getPistonSolidBounds, getReedCageGeometry } from "../geometry/section-geometry.js";
-import { getPistonY } from "../physics/engine-geometry.ts";
-import { engineGeom } from "../physics/engine-state.ts";
+import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 
 function applyParticleRadius() {
   REG.mixtureParticleRadius = 2.0;

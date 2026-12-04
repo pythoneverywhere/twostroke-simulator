@@ -1,6 +1,6 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { engineAudio, mixtureParticles, pressureField } from "../core.js";
-import { engine, kickStarter, throttleHandle } from "../physics/engine-state.ts";
+import { engine, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 

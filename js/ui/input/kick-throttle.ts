@@ -1,9 +1,9 @@
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvasWrap as canvasWrapEl, getKickStarterPivotPosition, getWorldFromClient } from "../../app/core.js";
-import { kickStarter } from "../../app/physics/engine-state.ts";
-import { clamp01 } from "../../app/physics/engine-geometry.ts";
+import { kickStarter } from "../../engine-core/two-stroke/engine-state.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { kickDrag, pushRiderAction, riderControls } from "./rider-input.ts";
-import { KICK_GEAR_RATIO, KICK_PEDAL_SPEED_MAX, KICK_PEDAL_SWING_RAD, KICK_STROKE_MAX_S, addKickStroke } from "../../app/physics/controls.ts";
+import { KICK_GEAR_RATIO, KICK_PEDAL_SPEED_MAX, KICK_PEDAL_SWING_RAD, KICK_STROKE_MAX_S, addKickStroke } from "../../engine-core/two-stroke/controls.ts";
 
 const canvasWrap = canvasWrapEl as HTMLElement;
 

@@ -1,5 +1,5 @@
 import { REG } from "../registry.ts";
-import { EngineModel } from "../../engine-model.js";
+import { EngineModel } from "../geometry/engine-model.js";
 
 Object.defineProperty(REG, "reedValveLift", { get: () => reedValveLift, set: (v) => { reedValveLift = v; }, configurable: true, enumerable: true });
 
@@ -16,7 +16,7 @@ const CHAMBER_RATIO_AVG_WINDOW_MS = 900;
 // Условное атмосферное давление модели.
 const ambientPressure = 1.0;
 
-// Геометрия двигателя загружается из js/engine-model.js
+// Геометрия двигателя загружается из js/engine-core/geometry/engine-model.js
 const engineGeom = EngineModel.engineGeom;
 
 let CHAMBER_TOP_LEFT_CORNER_RADIUS = Math.max(0, engineGeom.chamberLeftR ?? 0);

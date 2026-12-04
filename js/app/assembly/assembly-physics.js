@@ -1,14 +1,14 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineSound } from "../audio/engine-sound.js";
 import { getEngineBodyGeom, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
-import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
+import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { getCastingFrame, getLeftCavityX } from "../render/engine-body-render.js";
 import { getCrankPinPos, getRenderMPerPx, getWristPinPos, rodDims } from "../render/crank-render.js";
 import { getPistonPartGeom } from "../render/engine-parts-render.js";
-import { engine, engineGeom } from "../physics/engine-state.ts";
-import { getPistonY } from "../physics/engine-geometry.ts";
-import { asmHas, getAssemblyPhysics } from "./assembly-state.js";
+import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { asmHas, getAssemblyPhysics } from "../../engine-core/assembly/assembly-state.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "freeRod", { get: () => freeRod, configurable: true, enumerable: true });

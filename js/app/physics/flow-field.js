@@ -1,11 +1,11 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
 import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
-import { getCarbSlideDownstreamX, getCarbSlideGap } from "./carburetor.ts";
-import { T_AMB, getExhaustPortWidthM, prepareGasModel } from "./gas-model.js";
-import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "./exhaust-pipe.js";
-import { engineGeom } from "./engine-state.ts";
-import { getPassThroughOpenings, getPistonY } from "./engine-geometry.ts";
+import { getCarbSlideDownstreamX, getCarbSlideGap } from "../../engine-core/two-stroke/carburetor.ts";
+import { T_AMB, getExhaustPortWidthM, prepareGasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { getPassThroughOpenings, getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "flowField", { get: () => flowField, configurable: true, enumerable: true });

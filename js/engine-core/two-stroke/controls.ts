@@ -1,4 +1,4 @@
-import { coreRider, coreTune } from "../../engine-core/env.ts";
+import { coreRider, coreTune } from "../env.ts";
 import { REG } from "../registry.ts";
 import { CHAMBER_RATIO_AVG_WINDOW_MS, engine, kickStarter, throttleHandle } from "./engine-state.ts";
 

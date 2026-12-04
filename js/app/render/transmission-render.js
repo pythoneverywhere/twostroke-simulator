@@ -1,12 +1,12 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, canvasWrap, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
-import { getClutchEngagement } from "../physics/drivetrain.js";
-import { isStarterButtonPressed } from "../physics/electric-starter.js";
+import { getClutchEngagement } from "../../engine-core/two-stroke/drivetrain.js";
+import { isStarterButtonPressed } from "../../engine-core/two-stroke/electric-starter.js";
 import { castingColor, drawBoltHead, getCastTemps } from "./engine-body-render.js";
-import { engine, engineGeom, isKillSwitchActive, kickStarter, throttleHandle } from "../physics/engine-state.ts";
-import { clamp01 } from "../physics/engine-geometry.ts";
-import { getThrottle } from "../physics/controls.ts";
-import { EngineModel } from "../../engine-model.js";
+import { engine, engineGeom, isKillSwitchActive, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
+import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { SHAFTS as LAYOUT_SHAFTS } from "../../engine-core/layout/yz125-layout.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

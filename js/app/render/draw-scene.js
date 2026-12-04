@@ -1,4 +1,4 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { drawBackground, drawEngine, drawKickStarter, drawReedValve, drawThrottleHandle } from "./section-render.js";
 import { drawMixtureParticles, drawPressureField } from "./gas-render.js";
@@ -11,7 +11,7 @@ import { drawExhaustSmoke } from "./exhaust-smoke.js";
 import { getWearShakeOffset, updateAndDrawWearEffects } from "./wear-effects.js";
 import { drawEngineExterior } from "./exterior-render.js";
 import { getCrankcaseOuterR } from "./engine-parts-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { drawAltEngineView } from "../views/engine-views.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

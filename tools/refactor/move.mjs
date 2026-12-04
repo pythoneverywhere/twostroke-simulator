@@ -113,7 +113,7 @@ for (const r of sm.globalScope.through) {
 }
 if (errors.length) throw new Error("переносимому коду нужны имена, остающиеся в " + srcFile + ": " + [...new Set(errors)].join(", "));
 
-const importLines = [...need].map(([f, s]) => `import { ${[...s].sort().join(", ")} } from "${f === "js/app/registry.ts" && false ? "" : rel(dstFile, f)}";`);
+const importLines = [...need].map(([f, s]) => `import { ${[...s].sort().join(", ")} } from "${f === "js/engine-core/registry.ts" && false ? "" : rel(dstFile, f)}";`);
 if (isNew) {
   dst = importLines.join("\n") + (importLines.length ? "\n\n" : "")
     + (regPieces.head.length ? regPieces.head.join("\n") + "\n\n" : "")

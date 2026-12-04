@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
 import { CHAMBER_TOP_LEFT_CORNER_RADIUS, engine, engineGeom } from "./engine-state.ts";
-import { GeometrySharedConfig } from "../../geometry-shared-config.js";
-import { EngineModel } from "../../engine-model.js";
+import { GeometrySharedConfig } from "../geometry/geometry-shared-config.js";
+import { EngineModel } from "../geometry/engine-model.js";
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));

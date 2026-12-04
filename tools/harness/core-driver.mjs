@@ -11,7 +11,7 @@ const url = (rel) => pathToFileURL(path.join(ROOT, rel)).href;
 
 /** Ядро в этом процессе (одно на процесс): методы обёрнуты в Promise, как у потока. */
 async function directCore() {
-  const { loadTwoStrokeCore } = await import(url("js/app/physics/two-stroke-headless.ts"));
+  const { loadTwoStrokeCore } = await import(url("js/engine-core/two-stroke/two-stroke-headless.ts"));
   const core = loadTwoStrokeCore();
   return {
     mode: "direct",
@@ -40,7 +40,7 @@ async function directCore() {
 /** Ядро в потоке worker_threads: своя копия модулей физики. */
 export async function workerCore() {
   const { WorkerEngineCore } = await import(url("js/engine-core/worker/client.ts"));
-  const w = new Worker(new URL(url("js/app/physics/two-stroke-worker.ts")));
+  const w = new Worker(new URL(url("js/engine-core/two-stroke/two-stroke-worker.ts")));
   const errors = [];
   w.on("error", (e) => errors.push(e.message));
   const core = new WorkerEngineCore({ post: (m) => w.postMessage(m), listen: (fn) => w.on("message", fn), terminate: () => w.terminate() });

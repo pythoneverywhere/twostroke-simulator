@@ -1,17 +1,17 @@
 import { REG } from "../registry.ts";
-import { engineSound } from "../../engine-core/sound-sink.ts";
-import { getExhaustOpenAreaM2, getExhaustWindowSpec } from "../geometry/cylinder-section.js";
+import { engineSound } from "../sound-sink.ts";
+import { getExhaustOpenAreaM2, getExhaustWindowSpec } from "./cylinder-section.js";
 import { CARB_CALIBRATION_AFR, addBellFuel, carbState, initCarburetor, stepCarburetor } from "./carburetor.ts";
 import { addThermalHeat, getBearingFmep, getCylinderHeatTransferCoeff, getFilmEvapRate, getFuelDepositFraction, getHohenbergSpeedFactor, getKnockDelaySec, getLeanLimitPhi, getOilViscosityFactor, getRingLeakArea, getScuffFmep, initEngineThermal, readThermalSettings, stepEngineThermal, thermalSpec, updateSeizure } from "./thermal.js";
 import { engineWear, getWearGasketLeakM2, getWearKnockAmp, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, isEngineWearLocked, stepEngineWear } from "./wear.js";
 import { ambientPressure, engine, engineGeom, isKillSwitchActive } from "./engine-state.ts";
-import { engineBuild, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
+import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
 import { EXHAUST_PORT_HALF_WIDTH, TRANSFER_SIDE_DUCT_DEPTH_MM, angleToDegrees, clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "./engine-geometry.ts";
 import { getThrottle, kickStarterTorque, recordChamberRatioSample } from "./controls.ts";
 import { getIgnitionAdvanceDeg } from "./ignition.ts";
-import { EngineModel } from "../../engine-model.js";
-import { PhysicsRng } from "../../physics-rng.ts";
-import { coreSim, coreTune } from "../../engine-core/env.ts";
+import { EngineModel } from "../geometry/engine-model.js";
+import { PhysicsRng } from "../physics-rng.ts";
+import { coreClock, coreSim, coreTune } from "../env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "P_AMB_SEA", { get: () => P_AMB_SEA, configurable: true, enumerable: true });
@@ -1573,7 +1573,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
   if (sparkHit > 0) {
     const rpm = (omega * 60) / (2 * Math.PI);
     // Свеча выкручена, но на проводе: искра проскакивает на массу на верстаке (проверка искры).
-    if (P.asm.plugOut && !P.killSwitch && rpm >= engineSpec.minSparkRpm && rpm <= P.revLimitRpm) engine.benchSpark = performance.now();
+    if (P.asm.plugOut && !P.killSwitch && rpm >= engineSpec.minSparkRpm && rpm <= P.revLimitRpm) engine.benchSpark = coreClock.uiMs(); // вспышка на картинке
     if (!P.killSwitch && !P.asm.noSpark && rpm >= engineSpec.minSparkRpm && rpm <= P.revLimitRpm && gasModel.burn.lastStartRev !== revIndex) {
       gasModel.burn.lastStartRev = revIndex;
       const fuel = startCombustion(getSparkKernelEnergyJ(rpm) * P.plugFactor);
@@ -1850,7 +1850,7 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
     engine.justSparked = true;
     engine.lastCombustedFuel = spark.fuel;
     if (!spark.pre) engine.sparkFlash = Math.max(engine.sparkFlash, spark.misfire ? 0.25 : 0.6 + Math.min(1.2, spark.fuel / 8e-6));
-    if (Number.isFinite(spark.afr)) recordChamberRatioSample(spark.afr, performance.now());
+    if (Number.isFinite(spark.afr)) recordChamberRatioSample(spark.afr, coreClock.uiMs()); // окно AFR индикатора
   }
   return angleToDegrees(engine.crankAngle);
 }

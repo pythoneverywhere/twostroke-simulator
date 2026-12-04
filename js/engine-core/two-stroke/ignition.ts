@@ -1,7 +1,7 @@
 import { engine } from "./engine-state.ts";
 import { REG } from "../registry.ts";
-import { coreTune } from "../../engine-core/env.ts";
-import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg } from "../../engine-core/tune/engine-tune.ts";
+import { coreTune } from "../env.ts";
+import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg } from "../tune/engine-tune.ts";
 
 /**
  * Карта зажигания: опережение (° до ВМТ) по оборотам, линейная интерполяция между точками.

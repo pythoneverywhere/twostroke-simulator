@@ -1,7 +1,7 @@
 import { ctx } from "../core.js";
-import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
+import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { getCrankcaseOuterR } from "./engine-parts-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getSlotPart } from "../../engine-core/parts/engine-build.ts";
 
 /**

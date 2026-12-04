@@ -5,7 +5,7 @@
  *
  * Вкладки «Конфиги» и «Ремонт» временно живут здесь: в Э1.9 они переезжают в гараж и на верстак.
  */
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { closeMobileMenu, masterVolumeInput, mobileMenuBackdrop, mobileMenuBtn } from "../../app/core.js";
 import { isSettingsMenuOpen, setSettingsMenuOpen } from "../../app/dom/settings-menu.js";
 import { applyMasterVolume } from "../../app/audio/volume.js";

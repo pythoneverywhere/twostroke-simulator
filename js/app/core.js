@@ -1,6 +1,6 @@
-import { REG } from "./registry.ts";
-import { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, throttleHandle } from "./physics/engine-state.ts";
-import { EngineModel } from "../engine-model.js";
+import { REG } from "../engine-core/registry.ts";
+import { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, throttleHandle } from "../engine-core/two-stroke/engine-state.ts";
+import { EngineModel } from "../engine-core/geometry/engine-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "mixtureParticleRadius", { get: () => mixtureParticleRadius, set: (v) => { mixtureParticleRadius = v; }, configurable: true, enumerable: true });

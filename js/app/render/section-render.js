@@ -1,8 +1,8 @@
 import { getEngineBodyGeom, getReedCageGeometry, reedPetalShape } from "../geometry/section-geometry.js";
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, getKickStarterPivotPosition, isMobileDevice, staticWalls } from "../core.js";
-import { getPistonY, getTransferPortLayout } from "../physics/engine-geometry.ts";
-import { engine, engineGeom, kickStarter } from "../physics/engine-state.ts";
+import { getPistonY, getTransferPortLayout } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { engine, engineGeom, kickStarter } from "../../engine-core/two-stroke/engine-state.ts";
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
 
 function drawReedValve() {

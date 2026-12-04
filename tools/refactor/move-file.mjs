@@ -74,7 +74,10 @@ for (const from of moves.keys()) {
   const needle = from.replace(/^js\//, "");
   try {
     const hits = execFileSync("git", ["grep", "-n", "-F", needle, "--", "js", "tools", "*.md", "*.html"], { encoding: "utf8" }).trim();
-    if (hits) mentions.push(hits);
+    // Строки, где уже стоит новый путь (переписанные импорты), — не упоминания старого.
+    const fresh = moves.get(from).replace(/^js\//, "");
+    const old = hits.split("\n").filter((l) => !l.includes(fresh));
+    if (old.length) mentions.push(old.join("\n"));
   } catch {
     // нет совпадений
   }

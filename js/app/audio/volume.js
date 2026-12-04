@@ -1,5 +1,5 @@
 import { AUDIO_RPM_SHIFT, MASTER_VOLUME_BASE_GAIN, engineAudio, masterVolumeInput, newRoarModeInput } from "../core.js";
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 
 REG.getMasterVolumeGain = getMasterVolumeGain;
 

@@ -1,5 +1,5 @@
 import { REG } from "../registry.ts";
-import { getEngineKind } from "../../engine-core/env.ts";
+import { getEngineKind } from "../env.ts";
 
 REG.isAssemblyEnabled = isAssemblyEnabled;
 REG.isPartInstalled = isPartInstalled;

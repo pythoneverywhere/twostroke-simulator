@@ -1,4 +1,4 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { engineSound } from "./engine-sound.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

@@ -75,7 +75,7 @@ function memStorage(init = {}) {
 const legacy = () => memStorage(fx.legacyStorage);
 const stripAt = (w) => ({ ...w, log: w.log.map(({ text, h }) => ({ text, h })) });
 /** Снимок, как его загрузил бы старый код из engine-wear.v1 (разбор — общий с wear.js). */
-const WEAR_PARTS_IDS = [...readFileSync(path.join(ROOT, "js/app/physics/wear.js"), "utf8").matchAll(/^\s*\{ id: "(\w+)", name:/gm)].map((m) => m[1]);
+const WEAR_PARTS_IDS = [...readFileSync(path.join(ROOT, "js/engine-core/two-stroke/wear.js"), "utf8").matchAll(/^\s*\{ id: "(\w+)", name:/gm)].map((m) => m[1]);
 const fxWear = (() => {
   const w = normalizeWearSnapshot(fx.legacyStorage["twostroke.engine-wear.v1"], WEAR_PARTS_IDS);
   return { ...w, log: w.log || [] };
@@ -403,7 +403,7 @@ await check("живой мотор: снять изношенный цилинд
   globalThis.localStorage = ls;
   const drv = await openCore({ mode: "direct" });
   const store = await import(url("js/ui/profile/profile-store.ts"));
-  const wearMod = await import(url("js/app/physics/wear.js"));
+  const wearMod = await import(url("js/engine-core/two-stroke/wear.js"));
   const build = await import(url("js/engine-core/parts/engine-build.ts"));
   const { selection, wear } = store.attachLiveEngine();
   await drv.core.init({ selection }, null, wear);

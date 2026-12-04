@@ -11,11 +11,12 @@ let loaded = null;
 export async function loadHeadless2T({ frameDtSec = 1 / Number(process.env.FRAME_HZ || 60), seed } = {}) {
   if (loaded) throw new Error("ядро 2Т — одно на процесс (модули-одиночки); запустите новый процесс");
   await import(pathToFileURL(path.join(ROOT, "js/engine-core/headless-env.ts")).href);
-  const list = [...readFileSync(path.join(ROOT, "js/engine-core/two-stroke.js"), "utf8").matchAll(/import "\.\.\/([^"]+)"/g)].map((m) => m[1]);
+  // Модули ядра — как их подключает js/engine-core/two-stroke.js (пути — от его папки).
+  const list = [...readFileSync(path.join(ROOT, "js/engine-core/two-stroke.js"), "utf8").matchAll(/import "(\.{1,2}\/[^"]+)"/g)].map((m) => m[1]);
   const spaces = [];
-  for (const m of list) spaces.push(await import(pathToFileURL(path.join(ROOT, "js", m)).href));
+  for (const m of list) spaces.push(await import(pathToFileURL(path.resolve(ROOT, "js/engine-core", m)).href));
   const env = await import(pathToFileURL(path.join(ROOT, "js/engine-core/env.ts")).href);
-  const { REG } = await import(pathToFileURL(path.join(ROOT, "js/app/registry.ts")).href);
+  const { REG } = await import(pathToFileURL(path.join(ROOT, "js/engine-core/registry.ts")).href);
   spaces.unshift(REG);
   spaces.push(env);
   const scope = new Proxy({}, {

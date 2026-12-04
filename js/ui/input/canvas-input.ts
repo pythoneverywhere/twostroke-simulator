@@ -4,7 +4,7 @@
  *   органы управления мотора (engine-input.ts) → листание/щипок пальцами (телефон).
  * Колесо: листание, Ctrl + колесо — зум к курсору. Стрелки — скорость времени.
  */
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import {
   applyDesktopViewTransform, beginMobilePan, beginMobilePinch, canvas as canvasEl, canvasWrap as canvasWrapEl,
   desktopPan, desktopView, engineAudio, isMobileDevice, mobileGesturePointers, updateMobilePan, updateMobilePinch

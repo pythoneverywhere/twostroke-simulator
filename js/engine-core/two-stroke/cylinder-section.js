@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
-import { engineGeom } from "../physics/engine-state.ts";
-import { EXHAUST_PORT_HALF_WIDTH, getGeometryMmPerPx } from "../physics/engine-geometry.ts";
-import { GeometrySharedConfig } from "../../geometry-shared-config.js";
+import { engineGeom } from "./engine-state.ts";
+import { EXHAUST_PORT_HALF_WIDTH, getGeometryMmPerPx } from "./engine-geometry.ts";
+import { GeometrySharedConfig } from "../geometry/geometry-shared-config.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getCylinderSectionGeom = getCylinderSectionGeom;

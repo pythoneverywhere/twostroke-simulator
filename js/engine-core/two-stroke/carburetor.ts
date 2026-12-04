@@ -1,9 +1,9 @@
 import { REG } from "../registry.ts";
-import { coreTune } from "../../engine-core/env.ts";
+import { coreTune } from "../env.ts";
 import { engineGeom } from "./engine-state.ts";
 import { getThrottle } from "./controls.ts";
 import { clamp01 } from "./engine-geometry.ts";
-import { PWK38S, areaToJetNumber, bowlLevel, carbStep, createCarbState, fillBowl, fuelProps, type CarbState as ModelState, type CarbTune } from "../../engine-core/carb-model.ts";
+import { PWK38S, areaToJetNumber, bowlLevel, carbStep, createCarbState, fillBowl, fuelProps, type CarbState as ModelState, type CarbTune } from "../carb-model.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "CARB_DEFAULTS", { get: () => CARB_DEFAULTS, configurable: true, enumerable: true });

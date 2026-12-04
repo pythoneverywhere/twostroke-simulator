@@ -1,6 +1,6 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
-import { WEAR_PARTS, canRepairEngine, engineWear, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../physics/wear.js";
+import { WEAR_PARTS, canRepairEngine, engineWear, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../../engine-core/two-stroke/wear.js";
 import { formatCompressionRow } from "../render/thermal-render.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

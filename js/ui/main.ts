@@ -7,7 +7,7 @@
  * Экраны регистрируются модулями js/ui/screens/*; первый переход — startScreens() после того,
  * как все модули сцены загружены (разборка, ракурсы и т.п. уже созданы).
  */
-import { REG } from "../app/registry.ts";
+import { REG } from "../engine-core/registry.ts";
 import { engineAudio } from "../app/core.js";
 import { isScreenId } from "./screens/screen.ts";
 import type { Screen, ScreenFeature, ScreenId } from "./screens/screen.ts";

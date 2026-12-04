@@ -1,4 +1,4 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { engineReady } from "../engine-ready.ts";
 import { ctx, initMixtureSettingsControls, initPressureSettingsControls } from "../core.js";
 import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
@@ -7,14 +7,14 @@ import { applyMasterVolume } from "../audio/volume.js";
 import { applyParticleRadius } from "../render/gas-render.js";
 import { initUserSettings } from "../settings/user-settings.js";
 import { initIgnitionMapControls } from "../settings/ignition-map.js";
-import { cloneExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile } from "../physics/exhaust-pipe.js";
+import { cloneExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { initGeometryEditorControls, resetSimulationForGeometry, resetSimulationState } from "../editor/geometry-editor.js";
-import { engine } from "../physics/engine-state.ts";
+import { engine } from "../../engine-core/two-stroke/engine-state.ts";
 import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
-import { EngineModel } from "../../engine-model.js";
+import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { drawCurrentScreen, screenAllows, startScreens } from "../../ui/main.ts";
 import { takeRiderInputs } from "../../ui/input/rider-input.ts";
-import { applyRiderInputs } from "../physics/rider-apply.ts";
+import { applyRiderInputs } from "../../engine-core/two-stroke/rider-apply.ts";
 import { getEngineKind } from "../../engine-core/env.ts";
 import { attachLiveEngine } from "../../ui/profile/profile-store.ts";
 
@@ -126,7 +126,7 @@ function frame(now) {
     timing.lastTime = now;
     return;
   }
-  // Физика идёт фиксированными тиками (physics-step.js), поэтому длинный кадр слабого устройства
+  // Физика идёт фиксированными тиками (engine-core/two-stroke/physics-step.ts), поэтому длинный кадр слабого устройства
   // (30 Гц = 0.033 с) отрабатывается полностью; предел 0.1 с — только от рывка после паузы вкладки.
   const dt = Math.min(MAX_FRAME_DT_SEC, Math.max(0, (now - timing.lastTime) / 1000));
   timing.lastTime = now;

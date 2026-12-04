@@ -3,6 +3,6 @@
  * копию модулей физики (свои одиночки) и отвечает на запросы протокола engine-core/worker.
  */
 import { loadTwoStrokeCore } from "./two-stroke-headless.ts";
-import { currentThreadEndpoint, serveEngineCore } from "../../engine-core/worker/host.ts";
+import { currentThreadEndpoint, serveEngineCore } from "../worker/host.ts";
 
 serveEngineCore(loadTwoStrokeCore(), currentThreadEndpoint());

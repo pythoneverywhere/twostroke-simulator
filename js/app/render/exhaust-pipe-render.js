@@ -1,11 +1,11 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { PRESSURE_VISUAL_GAIN, ctx } from "../core.js";
-import { getHotMetalColor } from "../physics/thermal.js";
-import { EXHAUST_PIPE_PROFILES, getExhaustPipeCell, getExhaustPipeLengthM } from "../physics/exhaust-pipe.js";
+import { getHotMetalColor } from "../../engine-core/two-stroke/thermal.js";
+import { EXHAUST_PIPE_PROFILES, getExhaustPipeCell, getExhaustPipeLengthM } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { castingColor } from "./engine-body-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
-import { getPassThroughOpenings } from "../physics/engine-geometry.ts";
-import { EngineModel } from "../../engine-model.js";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { getPassThroughOpenings } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { get: () => EXHAUST_PIPE_WALL_MM, configurable: true, enumerable: true });

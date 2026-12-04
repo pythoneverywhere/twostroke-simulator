@@ -1,4 +1,4 @@
-import { PhysicsRng } from "../physics-rng.ts";
+import { PhysicsRng } from "../engine-core/physics-rng.ts";
 
 /**
  * Четырёхтактный двигатель на основе Yamaha YZ250F (DOHC, 4 титановых клапана, карбюратор Keihin FCR-MX37).

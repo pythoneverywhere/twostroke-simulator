@@ -68,7 +68,7 @@ async function runAfter(core, read) {
 
 // Напрямую: ядро в этом процессе (одно на процесс) — только ранние чтения; сравнение — в потоках.
 {
-  const { loadTwoStrokeCore } = await import(pathToFileURL(path.join(ROOT, "js/app/physics/two-stroke-headless.ts")).href);
+  const { loadTwoStrokeCore } = await import(pathToFileURL(path.join(ROOT, "js/engine-core/two-stroke/two-stroke-headless.ts")).href);
   const c = loadTwoStrokeCore();
   const asyncCore = {
     init: async (...a) => c.init(...a),

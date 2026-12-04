@@ -1,13 +1,13 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx } from "../core.js";
 import { buildUnifiedGrayPath, getReedCageGeometry } from "../geometry/section-geometry.js";
-import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
-import { getHotMetalColor, rgbCss } from "../physics/thermal.js";
+import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
+import { getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { coolingWindState, getThermalWallZones } from "./thermal-render.js";
 import { castingColor, drawBoltHead, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX } from "./engine-body-render.js";
 import { clipToCastingPart, getCrankcaseOuterR } from "./engine-parts-render.js";
 import { TRANSMISSION_LAYOUT_MM, circlePoints, convexHull, getUnifiedCaseColor, getUnifiedCaseLugs, isInsideConvexPoly, tracePolys, undoEngineTiltTransform } from "./transmission-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { drawCarbExteriorMm } from "./carb-section.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

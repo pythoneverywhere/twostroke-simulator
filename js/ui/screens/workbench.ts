@@ -4,7 +4,7 @@
  * провернуть кикстартером и завести мотор прямо на верстаке. Панели настроек здесь нет —
  * настройка на стенде.
  */
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { setAssemblyMode } from "../../app/assembly/engine-assembly.js";
 import { registerScreen } from "../main.ts";
 import type { Screen } from "./screen.ts";

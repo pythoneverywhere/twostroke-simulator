@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
-import { engineSound } from "../../engine-core/sound-sink.ts";
+import { engineSound } from "../sound-sink.ts";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreStorage, coreTune } from "../../engine-core/env.ts";
+import { coreStorage, coreTune } from "../env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.isElectricStarterEnabled = isElectricStarterEnabled;
@@ -141,10 +141,10 @@ function saveElectricStarterState() {
   }
 }
 
+/** Зарядить АКБ (кнопка «Зарядить»; индикатор обновляет сам интерфейс — app/ui/physics-ui.js). */
 function chargeStarterBattery() {
   electricStarter.soc = 1;
   saveElectricStarterState();
-  if (typeof REG.updateElectricStarterReadout === "function") REG.updateElectricStarterReadout(true);
 }
 
 /** Параметры на кадр (DOM — один раз за кадр). Возвращает null, если стартера нет. */
@@ -162,8 +162,8 @@ function beginElectricStarterFrame() {
   s.frameI = 0;
   s.frameV = 0;
   s.frameT = 0;
-  const editor = typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive();
-  return { want: isStarterButtonPressed() && !s.interlock && !editor };
+  // Пока открыт редактор геометрии, шаг физики не вызывается вовсе (app/physics/update-step.js).
+  return { want: isStarterButtonPressed() && !s.interlock };
 }
 
 /** Тяговое реле: втягивается/отпадает с задержкой, порог — напряжение на обмотке. */

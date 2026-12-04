@@ -2,8 +2,8 @@ import { REG } from "../registry.ts";
 import { addThermalHeat, getOilViscosityFactor } from "./thermal.js";
 import { getWearClutchFactor } from "./wear.js";
 import { clamp01 } from "./engine-geometry.ts";
-import { coreRider } from "../../engine-core/env.ts";
-import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../../engine-core/layout/yz125-layout.ts";
+import { coreRider } from "../env.ts";
+import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../layout/yz125-layout.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "drivetrainSpec", { get: () => drivetrainSpec, configurable: true, enumerable: true });

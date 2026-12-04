@@ -3,9 +3,9 @@
  * настройки по умолчанию) — ДО модулей физики, затем сами модули (порядок как в приложении).
  * Модули — одиночки: ядро одно на загрузку (процесс или поток).
  */
-import "../../engine-core/headless-env.ts";
-import "../../engine-core/two-stroke.js";
-import type { EngineCore } from "../../engine-core/api.ts";
+import "../headless-env.ts";
+import "../two-stroke.js";
+import type { EngineCore } from "../api.ts";
 import { initEngineGeometry } from "./engine-geometry.ts";
 import { createTwoStrokeCore } from "./two-stroke-core.ts";
 

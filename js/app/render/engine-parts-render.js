@@ -1,13 +1,13 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { drawSideTransferPorts } from "./section-render.js";
-import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
-import { getHotMetalColor, lerpRgb, rgbCss } from "../physics/thermal.js";
+import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
+import { getHotMetalColor, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { drawThermalBody, drawThermalWalls, getPistonFillStyle } from "./thermal-render.js";
 import { getCastingFrame, getLeftCavityX } from "./engine-body-render.js";
 import { getWristPinPos } from "./crank-render.js";
-import { engineGeom } from "../physics/engine-state.ts";
-import { clamp01 } from "../physics/engine-geometry.ts";
+import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawEngineBodyStack = drawEngineBodyStack;

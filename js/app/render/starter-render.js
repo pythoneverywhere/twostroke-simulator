@@ -1,8 +1,8 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx, getKickStarterPivotPosition } from "../core.js";
-import { electricStarter } from "../physics/electric-starter.js";
+import { electricStarter } from "../../engine-core/two-stroke/electric-starter.js";
 import { drawBoltHead } from "./engine-body-render.js";
-import { clamp01 } from "../physics/engine-geometry.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.drawElectricStarterMotor = drawElectricStarterMotor;

@@ -17,7 +17,7 @@ import { updateClutchLever } from "./drivetrain.js";
 import { engine } from "./engine-state.ts";
 import { angleToDegrees } from "./engine-geometry.ts";
 // Длительность тика физики, с реального времени (240 Гц) — общая с записью ввода (engine-core/tick.ts).
-import { PHYSICS_TICK_SEC } from "../../engine-core/tick.ts";
+import { PHYSICS_TICK_SEC } from "../tick.ts";
 
 // Сравнение накопленного времени с тиком — с запасом на ошибки округления (1/60 = 4 тика).
 const TICK_EPS = 1e-9;
@@ -48,8 +48,6 @@ function physicsTick(simStepStart: number, continueFrame: boolean): PhysicsStepR
 }
 
 function stepEnginePhysics(dt: number, simStepStart: number): PhysicsStepResult {
-  // Редактор геометрии: двигатель стоит, коленвал повёрнут на выбранный угол.
-  if (REG.isGeometryEditorActive()) return { angleDeg: angleToDegrees(engine.crankAngle), simDt: 0 };
   // Пустой кадр (метка времени не сдвинулась) — физику не трогаем.
   if (!(dt > 0)) return { angleDeg: angleToDegrees(engine.crankAngle), simDt: 0 };
   physicsClock.carry += dt;

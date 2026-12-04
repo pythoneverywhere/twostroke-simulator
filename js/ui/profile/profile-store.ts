@@ -14,7 +14,7 @@ import type { EngineTune, RiderSetup } from "../../engine-core/tune/engine-tune.
 import type { WearSnapshot } from "../../engine-core/api.ts";
 import { SLOT_IDS, SLOT_KIND, getPart, getPartsForSlot } from "../../engine-core/parts/catalog-2t.ts";
 import { engineSelection, setBuildSink, setEnginePart } from "../../engine-core/parts/engine-build.ts";
-import { canRepairEngine, installWearNodes, makeWearSaveData, onWearRepaired, setWearSink } from "../../app/physics/wear.js";
+import { canRepairEngine, installWearNodes, makeWearSaveData, onWearRepaired, setWearSink } from "../../engine-core/two-stroke/wear.js";
 import { type Profile, type TutorialState, findInstance, getEngine, nextConfigId, storedInstances } from "../../game/profile.ts";
 import { type PartInstance, describeInstanceCondition } from "../../game/parts-instances.ts";
 import { type SwapChoice, type SwapResult, absorbWearSnapshot, composeWearSnapshot, engineSelectionOf, repairWearNodes, swapPart } from "../../game/inventory.ts";

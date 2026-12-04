@@ -6,7 +6,7 @@
  * Разовые действия делают ровно то, что раньше делали обработчики клавиш и мыши в момент
  * события; переключение передачи и краник — через реестр (4Т их подменяет).
  */
-import type { RiderAction, RiderControls, RiderInputs } from "../../engine-core/rider-inputs.ts";
+import type { RiderAction, RiderControls, RiderInputs } from "../rider-inputs.ts";
 import { REG } from "../registry.ts";
 import { KICK_PEDAL_SWING_RAD, addKickStroke } from "./controls.ts";
 import { kickStarter, killSwitch, throttleHandle } from "./engine-state.ts";

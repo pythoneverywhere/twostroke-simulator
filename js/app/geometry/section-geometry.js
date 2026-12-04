@@ -1,7 +1,7 @@
-import { clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds, initEngineGeometry } from "../physics/engine-geometry.ts";
+import { clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds, initEngineGeometry } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { ctx, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, staticWalls, unifiedGrayHitCtx } from "../core.js";
-import { CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engineGeom } from "../physics/engine-state.ts";
-import { REG } from "../registry.ts";
+import { CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { REG } from "../../engine-core/registry.ts";
 
 /** Полувысота выхода канала выпуска по осям стенок: внутренняя кромка стенки = кромка выхода к трубе. */
 function getExhaustDuctOuterHalf() {

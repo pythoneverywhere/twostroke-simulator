@@ -9,7 +9,7 @@
  * (Э1.5) и ещё более старые (user-settings.v2, ignition-map.v2, engine-core/tune/legacy.ts)
  * только читаются при переносе и не удаляются.
  */
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { setCoreSettings } from "../../engine-core/env.ts";
 import { cloneEngineSettings, migrateAmbient, migrateEngineSettings, migrateSimSettings } from "../../engine-core/tune/engine-tune.ts";
 import { getActiveTune, getRider, setActiveTune, setRider } from "../profile/profile-store.ts";

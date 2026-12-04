@@ -1,11 +1,11 @@
 import { REG } from "../registry.ts";
-import { engineSound } from "../../engine-core/sound-sink.ts";
+import { engineSound } from "../sound-sink.ts";
 import { THERMAL_T_REF, updateThermalClearances } from "./thermal.js";
 import { engine } from "./engine-state.ts";
-import { PhysicsRng } from "../../physics-rng.ts";
-import { coreSim, coreStorage } from "../../engine-core/env.ts";
-import { engineBuild } from "../../engine-core/parts/engine-build.ts";
-import { normalizeWearSnapshot } from "../../engine-core/wear-snapshot.ts";
+import { PhysicsRng } from "../physics-rng.ts";
+import { coreSim, coreStorage } from "../env.ts";
+import { engineBuild } from "../parts/engine-build.ts";
+import { normalizeWearSnapshot } from "../wear-snapshot.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getWearClearanceExtraM = getWearClearanceExtraM;
@@ -341,8 +341,13 @@ const WEAR_FAILURE_TEXT = {
   clutch: "СГОРЕЛО СЦЕПЛЕНИЕ"
 };
 
+/**
+ * Запись в журнал поломок. Время — модельное (at, мс модельного времени от загрузки ядра, как у
+ * отложенных событий; между загрузками — наработка h): журнал лежит в профиле, а профиль
+ * пересчитывает сервер — настоящих часов в нём быть не должно.
+ */
 function pushWearLog(text) {
-  engineWear.log.push({ text, h: engineWear.hours, at: Date.now() });
+  engineWear.log.push({ text, h: engineWear.hours, at: engineWear.simMs || 0 });
   if (engineWear.log.length > 20) engineWear.log.shift();
 }
 
@@ -360,7 +365,7 @@ function breakWearPart(id, cause, opts = {}) {
   const kind = opts.kind || id;
   const title = WEAR_FAILURE_TEXT[kind] || WEAR_FAILURE_TEXT[id] || "ПОЛОМКА";
   const rpm = Math.max(0, (REG.gasModel.omega * 60) / (2 * Math.PI));
-  engineWear.events.push({ kind, part: id, title, cause: s.cause, rpm, t: performance.now() });
+  engineWear.events.push({ kind, part: id, title, cause: s.cause, rpm, t: engineWear.simMs || 0 }); // t — модельные мс, как у shardHit
   pushWearLog(`${title}${s.cause ? ` — ${s.cause}` : ""}`);
   engineWear.dirty = true;
   const P = engineWear.parts;

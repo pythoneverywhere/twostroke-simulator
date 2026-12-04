@@ -1,15 +1,15 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas, combustionAudioQueue, ctx, getCrankcaseGasLeftBoundaryX, isMobileDevice, kickStarterBaseGeom, mixtureParticles } from "../core.js";
 import { applyExhaustDuctGeometry, getTubeOutline } from "../geometry/section-geometry.js";
 import { drawBackground, drawEngine, drawReedValve } from "../render/section-render.js";
 import { setStatText } from "../../ui/hud/stats.ts";
 import { drawCarburetor } from "../render/carburetor-render.js";
-import { getPistonKinematics, getScavengeSpec } from "../physics/gas-model.js";
-import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";
-import { engine, engineGeom, kickStarter, refreshChamberCornerRadii } from "../physics/engine-state.ts";
-import { getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "../physics/engine-geometry.ts";
+import { getPistonKinematics, getScavengeSpec } from "../../engine-core/two-stroke/gas-model.js";
+import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { engine, engineGeom, kickStarter, refreshChamberCornerRadii } from "../../engine-core/two-stroke/engine-state.ts";
+import { getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { cloneRawGeometry, geoEditor, isGeometryEditorActive } from "./editor-state.js";
-import { EngineModel } from "../../engine-model.js";
+import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { riderControls } from "../../ui/input/rider-input.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).

@@ -1,6 +1,6 @@
-import { REG } from "../registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
-import { engine, engineGeom } from "../physics/engine-state.ts";
+import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.getCrankAngleOffsetRad = getCrankAngleOffsetRad;

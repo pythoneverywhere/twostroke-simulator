@@ -8,11 +8,11 @@
  * Shift — сцепление, Q/E — передача вниз/вверх, S — тормоз.
  * Навигация по сцене (зум, листание, щипок) и разбор событий холста — canvas-input.ts.
  */
-import { REG } from "../../app/registry.ts";
+import { REG } from "../../engine-core/registry.ts";
 import { canvas as canvasEl, combustionAudioQueue, engineAudio, keyboardKick } from "../../app/core.js";
 import { initEngineAudio } from "../../app/audio/engine-sound.js";
 import { getClutchLeverFromPointer } from "../../app/render/transmission-render.js";
-import { clamp01 } from "../../app/physics/engine-geometry.ts";
+import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getKickPressFromPointer, isKickPedalFolded, isKickStarterHandleHit, isThrottleHandleHit, releaseKickStarterHold, updateKickStarterDrag } from "./kick-throttle.ts";
 import { getCanvasPos } from "../viewport/scene-fit.ts";
 import { kickDrag, pointerHolds, pushRiderAction, riderControls } from "./rider-input.ts";
