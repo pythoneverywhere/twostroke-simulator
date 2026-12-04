@@ -1,6 +1,5 @@
 /**
- * Главное меню (ТЗ Э1.1) и заглушки экранов, которых ещё нет (Гонка, Магазин, Гараж,
- * Онлайн). В меню и на заглушках физика и звук стоят на паузе — мотор ждёт в том состоянии,
+ * Главное меню (ТЗ Э1.1) и заглушки экранов, которых ещё нет (Гонка, Магазин, Онлайн). В меню и на заглушках физика и звук стоят на паузе — мотор ждёт в том состоянии,
  * в каком его оставили. Здесь же — выбор мотора (2Т/4Т) и полоска экранов на рабочих экранах.
  */
 import { navigate, onScreenChange, registerScreen } from "../main.ts";
@@ -13,7 +12,7 @@ const MENU_ITEMS: readonly MenuItem[] = [
   { id: "dyno", icon: "📈", title: "Стенд", desc: "Завести, прогреть, настроить карбюратор и зажигание" },
   { id: "race", icon: "🏁", title: "Гонка", desc: "Драг-рейсинг по прямой против бота", stage: "Э4" },
   { id: "shop", icon: "🛒", title: "Магазин", desc: "Новые и б/у детали, готовые моторы", stage: "Э5" },
-  { id: "garage", icon: "🏠", title: "Гараж", desc: "Мотоциклы, моторы и конфиги", stage: "Э8" },
+  { id: "garage", icon: "🏠", title: "Гараж", desc: "Конфиги — ваши рецепты настройки (мотоциклы и моторы — Э8)" },
   { id: "workshop", icon: "🛠", title: "Мастерская", desc: "Состояние деталей и ремонт (расточка окон, проточка ГБЦ, трубы на заказ — Э7)" },
   { id: "online", icon: "🌐", title: "Онлайн", desc: "Заезды против призраков других игроков", stage: "Э9" }
 ];
@@ -130,7 +129,7 @@ function makeStubScreen(item: MenuItem): Screen {
 
 // ───────────────────────────── полоска навигации ─────────────────────────────
 
-/** «≡ Меню · Верстак · Стенд · Мастерская» — на рабочих экранах (возможность «nav»). */
+/** «≡ Меню · Верстак · Стенд · Гараж · Мастерская» — на рабочих экранах (возможность «nav»). */
 function buildScreenNav(): void {
   const nav = document.createElement("nav");
   nav.id = "screenNav";
@@ -140,6 +139,7 @@ function buildScreenNav(): void {
     <button type="button" data-go="menu" title="Главное меню">≡ <span class="screen-nav-text">Меню</span></button>
     <button type="button" data-go="workbench" title="Верстак: разборка, сборка, ракурсы">🔧 <span class="screen-nav-text">Верстак</span></button>
     <button type="button" data-go="dyno" title="Стенд: запуск и настройка">📈 <span class="screen-nav-text">Стенд</span></button>
+    <button type="button" data-go="garage" title="Гараж: конфиги">🏠 <span class="screen-nav-text">Гараж</span></button>
     <button type="button" data-go="workshop" title="Мастерская: состояние деталей и ремонт">🛠 <span class="screen-nav-text">Мастерская</span><span class="tab-alert" id="repairTabAlert" title="Есть сломанная или сильно изношенная деталь" hidden>!</span></button>`;
   nav.addEventListener("click", (event) => {
     const b = (event.target as HTMLElement).closest<HTMLElement>("[data-go]");

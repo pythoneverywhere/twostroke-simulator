@@ -53,13 +53,13 @@ for (const kind of ["2t", "4t"]) {
   expect("старт не в главном меню", (await screenId()) === "menu");
   expect("меню не видно", await page.isVisible("#mainMenu"));
   { const t0 = await simClock(); await page.waitForTimeout(400); expect("в меню идёт физика", (await simClock()) === t0); }
-  for (const id of ["race", "shop", "garage", "online"]) {
+  for (const id of ["race", "shop", "online"]) {
     await go(id);
     expect(`заглушка ${id} не видна`, await page.isVisible("#stubScreen"));
     await go("menu");
   }
   // Рабочие экраны из меню (Э1.9): не заглушки, полоска экранов видна, физика на паузе.
-  for (const [id, el] of [["workshop", "#workshopScreen"]]) {
+  for (const [id, el] of [["garage", "#garageScreen"], ["workshop", "#workshopScreen"]]) {
     await go(id);
     expect(`экран ${id} не виден`, await page.isVisible(el));
     expect(`на экране ${id} заглушка`, !(await page.isVisible("#stubScreen")));
@@ -68,6 +68,18 @@ for (const kind of ["2t", "4t"]) {
   }
   await go("workbench");
   if (kind === "2t") expect("на верстаке не включилась разборка", await page.isVisible(".assembly-bar"));
+  // Полоска экранов (пять кнопок) не закрывает кнопки «Разборка» и «Целиком» и ракурсы.
+  if (kind === "2t") {
+    const hits = await page.evaluate(() => {
+      const r = (s) => { const e = document.querySelector(s); return e && e.offsetParent !== null ? e.getBoundingClientRect() : null; };
+      const cross = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const els = ["#screenNav", "#assemblyToggle", "#engineViewToggle", ".view-bar"];
+      const out = [];
+      for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) if (cross(r(els[i]), r(els[j]))) out.push(`${els[i]} × ${els[j]}`);
+      return out;
+    });
+    expect(`на верстаке кнопки наезжают: ${hits.join(", ")}`, hits.length === 0);
+  }
   expect("на верстаке видна панель настроек", !(await page.isVisible("#mobileMenuBtn")));
   await go("dyno");
   expect("на стенде видна разборка", !(await page.isVisible(".assembly-bar")));
@@ -297,6 +309,85 @@ for (const kind of ["2t", "4t"]) {
   expect("после перезагрузки — тот же износ", same(strip(w3).parts, strip(w2).parts) && w3.holed === w2.holed && w3.hours >= w2.hours);
   expect("после перезагрузки — тот же склад", (await profile()).inventory.length === 16);
   console.log(`склад и профиль (Э1.6–Э1.7): старое сохранение → профиль → ядро, цилиндр туда-обратно через склад, стоящую не заменить, перезагрузка — ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+// Э1.9: экран «Гараж» — бывшая вкладка «Конфиги». Сохранить → запись в profile.configs; «Применить» → настройки
+// ядра; ссылка #cfg=… открывает гараж и добавляет конфиг; у 4Т — пометка вместо конфигов.
+{
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("garage-seeded")) return;
+    sessionStorage.setItem("garage-seeded", "1");
+    localStorage.clear();
+    localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} }));
+  });
+  const expect = (label, ok) => { if (!ok) errors.push("гараж: " + label); };
+  const step = async (label, fn) => {
+    try { await fn(); } catch (e) { errors.push(`гараж, ${label}: ${e.message.split("\n")[0]}`); }
+  };
+  const settings = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readSettings());
+  const configs = () => page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.profile")).configs);
+  const simClock = () => page.evaluate(() => window.TwostrokeModules.store.timing.simClockSec);
+  const screen = () => page.evaluate(() => document.body.dataset.screen);
+  const nav = (id) => page.click(`#screenNav [data-go="${id}"]`, { timeout: 3000 }).then(() => page.waitForTimeout(400));
+  const setJet = (v) => page.evaluate((v) => { const el = document.getElementById("mainJet"); el.value = String(v); el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+  await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
+  await page.waitForTimeout(1500);
+  await step("стенд", async () => {
+    expect("на стенде осталась вкладка «Конфиги»", (await page.$$('.tab-btn[data-tab="configs"]')).length === 0);
+    await setJet(200);
+    expect("жиклёр 200 не дошёл до ядра", (await settings()).tune.carb.mainJet === 200);
+  });
+  const n0 = (await configs()).length;
+  await step("сохранить", async () => {
+    await nav("garage");
+    expect("экран не «Гараж»", (await screen()) === "garage");
+    expect("конфигов в гараже не видно", await page.isVisible("#garageScreen #configsGroup"));
+    expect("в гараже видна панель стенда", !(await page.isVisible("#settingsPanel")));
+    const t0 = await simClock(); await page.waitForTimeout(400);
+    expect("в гараже идёт физика", (await simClock()) === t0);
+    await page.fill("#configName", "Жиклёр 200");
+    await page.click("#configSaveBtn");
+    await page.waitForTimeout(300);
+    const list = await configs();
+    expect(`конфиг не записан в профиль (${n0} → ${list.length})`, list.length === n0 + 1 && list.some((c) => c.name === "Жиклёр 200"));
+    expect("конфига нет в списке", await page.isVisible('.config-card:has(b:text-is("Жиклёр 200"))'));
+  });
+  await step("применить", async () => {
+    await nav("dyno");
+    await setJet(150);
+    expect("жиклёр 150 не дошёл до ядра", (await settings()).tune.carb.mainJet === 150);
+    await nav("garage");
+    await page.click('.config-card:has(b:text-is("Жиклёр 200")) button:text-is("Применить")', { timeout: 3000 });
+    await page.waitForTimeout(400);
+    expect("«Применить» не вернуло жиклёр 200 в ядро", (await settings()).tune.carb.mainJet === 200);
+    await nav("dyno");
+    expect("поле жиклёра на стенде не обновилось", (await page.inputValue("#mainJet")) === "200");
+  });
+  await step("ссылка", async () => {
+    const code = await page.evaluate(async () => {
+      const m = window.TwostrokeModules.configs;
+      return m.encodeConfigCode(m.captureConfig("По ссылке", ["carb"]));
+    });
+    const n1 = (await configs()).length;
+    await page.goto(`http://localhost:5181/index.html?engine=2t&link=1#cfg=${code}`);
+    await page.waitForTimeout(1500);
+    expect(`ссылка с конфигом открыла не гараж, а ${await screen()}`, (await screen()) === "garage");
+    expect("конфиг по ссылке не добавлен", (await configs()).length === n1 + 1);
+    expect("нет сообщения про ссылку", (await page.textContent("#configStatus")).includes("По ссылке"));
+  });
+  await step("4Т", async () => {
+    await page.goto("http://localhost:5181/index.html?engine=4t#/garage");
+    await page.waitForTimeout(1500);
+    expect("у 4Т нет пометки «только у 2Т»", await page.isVisible('#garageScreen .work-notice[data-engine="4t"]'));
+    expect("у 4Т видны конфиги 2Т", !(await page.isVisible("#configsGroup")));
+  });
+  console.log(`гараж (Э1.9): сохранить → профиль, «Применить» → ядро, пауза физики, ссылка #cfg= → гараж, 4Т — ошибок ${errors.length}`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

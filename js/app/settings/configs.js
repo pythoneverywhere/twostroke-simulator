@@ -14,9 +14,10 @@ import { normalizeSelection } from "../../engine-core/parts/build-2t.ts";
 import { SLOT_IDS } from "../../engine-core/parts/catalog-2t.ts";
 import { getSavedConfigs, newConfigId, setSavedConfigs, swapSlotPart } from "../../ui/profile/profile-store.ts";
 import { onEnginePartsReplaced } from "../assembly/engine-assembly.js";
+import { requestScreen } from "../../ui/screens/screen-state.ts";
 
 /**
- * Конфиги: именованные снимки настроек (вкладка «Конфиги»).
+ * Конфиги: именованные снимки настроек (экран «Гараж», js/ui/screens/garage.ts; до Э1.9 — вкладка стенда).
  * При сохранении пользователь выбирает разделы — всё, только геометрию, только карбюратор и т.д.
  * Конфиг применяется на месте (без перезагрузки): настройки мотора (EngineSettings) уходят в ядро
  * и в поля, карта зажигания перерисовывается, геометрия и резонатор пересобираются тем же путём,
@@ -559,7 +560,7 @@ async function onImportConfigFile(event) {
   }
 }
 
-/** Конфиг, пришедший по ссылке (#cfg=…): добавить в список и показать вкладку. */
+/** Конфиг, пришедший по ссылке (#cfg=…): добавить в список и открыть гараж. */
 async function importConfigFromLocationHash() {
   const h = location.hash || "";
   if (!h.startsWith(`#${CONFIG_HASH_KEY}`)) return;
@@ -568,11 +569,8 @@ async function importConfigFromLocationHash() {
   } catch {
     // адрес не меняется — не страшно
   }
-  const settingsMenu = globalThis.TwostrokeModules?.settingsMenu;
-  if (settingsMenu) {
-    settingsMenu.selectSettingsTab("configs");
-    settingsMenu.setSettingsMenuOpen(true);
-  }
+  // Конфиги — в гараже (Э1.9): переход записью в адрес, маршрутизатор ловит hashchange.
+  requestScreen("garage");
   try {
     const cfg = addImportedConfig(await decodeConfigText(h));
     setConfigStatus(`По ссылке получен конфиг «${cfg.name}» — нажмите «Применить», чтобы загрузить.`, "ok");

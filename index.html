@@ -56,7 +56,6 @@
         <button type="button" class="tab-btn" data-engine="4t" data-tab="exhaust" role="tab"><span class="tab-ico">💨</span><span>Выпуск</span></button>
         <button type="button" class="tab-btn" data-tab="controls" role="tab"><span class="tab-ico">🎛</span><span>Управление</span></button>
         <button type="button" class="tab-btn" data-tab="physics" role="tab"><span class="tab-ico">🔬</span><span>Физика</span></button>
-        <button type="button" class="tab-btn" data-engine="2t" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
         <button type="button" class="tab-btn" data-tab="help" role="tab"><span class="tab-ico">❔</span><span>Справка</span></button>
       </nav>
       <div class="tab-panes">
@@ -750,40 +749,6 @@
         </div>
         <input id="wearAccel" data-persist type="range" min="0" max="30" step="1" value="0">
       </section>
-      <section class="tab-pane" data-engine="2t" data-tab="configs" id="configsGroup" hidden>
-        <h2 class="pane-title">Конфиги</h2>
-        <p class="settings-hint">Сохраняйте наборы настроек под своими названиями и переключайтесь между ними. В конфиг можно положить всё или только нужные разделы — например, одну геометрию с резонатором: при применении остальные настройки не трогаются.</p>
-        <div class="config-status" id="configStatus" hidden></div>
-
-        <h3 class="pane-subtitle">Новый конфиг</h3>
-        <input id="configName" class="config-text" type="text" maxlength="60" placeholder="Название (необязательно)" autocomplete="off">
-        <div class="config-presets" id="configPresets">
-          <button type="button" data-preset="all">Всё</button>
-          <button type="button" data-preset="geometry">Только геометрия</button>
-          <button type="button" data-preset="tune">Настройка мотора</button>
-          <button type="button" data-preset="none">Снять все</button>
-        </div>
-        <div class="config-sections" id="configSections"></div>
-        <div class="settings-buttons">
-          <button id="configSaveBtn" type="button" class="primary">Сохранить текущие настройки</button>
-        </div>
-
-        <h3 class="pane-subtitle">Сохранённые</h3>
-        <div class="config-share" hidden>
-          <textarea id="configShareText" class="config-text" rows="3" readonly></textarea>
-          <div class="settings-buttons"><button id="configShareCopyBtn" type="button">Копировать</button></div>
-        </div>
-        <div class="config-list" id="configList"></div>
-
-        <h3 class="pane-subtitle">Импорт</h3>
-        <p class="settings-hint">Вставьте полученную ссылку или код. Можно открыть и файл .json, скачанный кнопкой «Файл».</p>
-        <textarea id="configImportText" class="config-text" rows="3" placeholder="Ссылка или код конфига" autocomplete="off"></textarea>
-        <div class="settings-buttons">
-          <button id="configImportBtn" type="button">Добавить</button>
-          <button id="configImportFileBtn" type="button">Из файла…</button>
-        </div>
-        <input id="configImportFile" type="file" accept=".json,application/json" hidden>
-      </section>
       <section class="tab-pane" data-tab="help" hidden>
         <div data-engine="2t">
         <h2 class="pane-title">Обучение</h2>
@@ -878,6 +843,48 @@
         </div>
       </div>
     </main>
+  </div>
+  <!-- Экран «Гараж» (js/ui/screens/garage.ts): разметка конфигов, логика — js/app/settings/configs.js. -->
+  <div class="game-screen work-screen" id="garageScreen" hidden>
+    <div class="main-menu-card work-card">
+      <h1 class="main-menu-title">🏠 Гараж</h1>
+      <p class="work-note">Пока здесь только конфиги — ваши рецепты настройки. Мотоциклы и моторы появятся в Э8.</p>
+      <p class="work-notice" data-engine="4t">Конфиги пока есть только у 2Т YZ125. 4Т YZ250F переедет в гараж в Э8.</p>
+      <section class="work-pane" data-engine="2t" id="configsGroup">
+        <h2 class="pane-title">Конфиги</h2>
+        <p class="settings-hint">Сохраняйте наборы настроек под своими названиями и переключайтесь между ними. В конфиг можно положить всё или только нужные разделы — например, одну геометрию с резонатором: при применении остальные настройки не трогаются.</p>
+        <div class="config-status" id="configStatus" hidden></div>
+
+        <h3 class="pane-subtitle">Новый конфиг</h3>
+        <input id="configName" class="config-text" type="text" maxlength="60" placeholder="Название (необязательно)" autocomplete="off">
+        <div class="config-presets" id="configPresets">
+          <button type="button" data-preset="all">Всё</button>
+          <button type="button" data-preset="geometry">Только геометрия</button>
+          <button type="button" data-preset="tune">Настройка мотора</button>
+          <button type="button" data-preset="none">Снять все</button>
+        </div>
+        <div class="config-sections" id="configSections"></div>
+        <div class="settings-buttons">
+          <button id="configSaveBtn" type="button" class="primary">Сохранить текущие настройки</button>
+        </div>
+
+        <h3 class="pane-subtitle">Сохранённые</h3>
+        <div class="config-share" hidden>
+          <textarea id="configShareText" class="config-text" rows="3" readonly></textarea>
+          <div class="settings-buttons"><button id="configShareCopyBtn" type="button">Копировать</button></div>
+        </div>
+        <div class="config-list" id="configList"></div>
+
+        <h3 class="pane-subtitle">Импорт</h3>
+        <p class="settings-hint">Вставьте полученную ссылку или код. Можно открыть и файл .json, скачанный кнопкой «Файл».</p>
+        <textarea id="configImportText" class="config-text" rows="3" placeholder="Ссылка или код конфига" autocomplete="off"></textarea>
+        <div class="settings-buttons">
+          <button id="configImportBtn" type="button">Добавить</button>
+          <button id="configImportFileBtn" type="button">Из файла…</button>
+        </div>
+        <input id="configImportFile" type="file" accept=".json,application/json" hidden>
+      </section>
+    </div>
   </div>
   <!-- Экран «Мастерская» (js/ui/screens/workshop.ts): разметка ремонта, логика — js/app/settings/repair-tab.js и fs-mode.js (4Т). -->
   <div class="game-screen work-screen" id="workshopScreen" hidden>

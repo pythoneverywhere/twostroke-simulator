@@ -2690,15 +2690,18 @@ body.menu-open:not(.mobile-device) .screen-nav {
   opacity: 0;
   pointer-events: none;
 }
-/* Верстак: панели настроек нет — полоска встаёт в угол, кнопки вида и разборки — левее неё. */
+/* Верстак: панели настроек нет — полоска встаёт в угол, кнопки вида и разборки — под ней
+   (в полоске пять экранов, в один ряд с ракурсами они не помещаются). */
 body[data-screen="workbench"] .screen-nav {
   right: 14px;
 }
-body[data-screen="workbench"] .engine-view-switch {
-  right: 262px;
+body:not(.mobile-device)[data-screen="workbench"] .engine-view-switch {
+  top: 64px;
+  right: 14px;
 }
-body[data-screen="workbench"] .assembly-switch {
-  right: 384px;
+body:not(.mobile-device)[data-screen="workbench"] .assembly-switch {
+  top: 64px;
+  right: 124px;
 }
 body.mobile-device .screen-nav {
   top: calc(env(safe-area-inset-top, 0px) + 62px);
