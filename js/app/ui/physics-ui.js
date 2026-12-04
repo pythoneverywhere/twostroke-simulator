@@ -7,7 +7,6 @@ import { chargeStarterBattery, electricStarter, getStarterBatteryOcv, getStarter
 import { engineWear, saveEngineWear } from "../../engine-core/two-stroke/wear.js";
 import { riderControls } from "../../ui/input/rider-input.ts";
 
-REG.updateElectricStarterReadout = updateElectricStarterReadout;
 
 let starterReadoutLast = 0;
 function updateElectricStarterReadout(force) {

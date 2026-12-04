@@ -4,7 +4,6 @@ import { engine } from "../../engine-core/two-stroke/engine-state.ts";
 import { DEFAULT_IGNITION_MAP, IGNITION_MAP_MAX_DEG, IGNITION_MAP_MIN_DEG, IGNITION_MAP_RPM, clampIgnitionDeg, getIgnitionAdvanceAtRpm, getIgnitionAdvanceDeg, getIgnitionMap } from "../../engine-core/two-stroke/ignition.ts";
 import { setIgnitionMap } from "../../ui/settings/engine-settings.ts";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 REG.updateIgnitionMapView = updateIgnitionMapView;
 

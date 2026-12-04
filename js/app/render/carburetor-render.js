@@ -1,10 +1,11 @@
 import { carbSpec, carbState, getBowlFuelLevelM, getCarbLayout, getCarbSettings, getCarbSlideLiftFraction } from "../../engine-core/two-stroke/carburetor.ts";
 import { floatCloseLevel } from "../../engine-core/carb-model.ts";
-import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { carbSectionAnchors, drawCarbSection } from "./carb-section.js";
 import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
+import { getCylinderTiltRad } from "./transmission-render.js";
+import { isExteriorView } from "./exterior-render.js";
 
 /**
  * Карбюратор 2Т (Keihin PWK38S) в разрезе: бак, краник, шланг — в пикселях сцены; сам карбюратор —
@@ -26,7 +27,7 @@ function drawCarburetor() {
   const R = carbSpec.boreM * 500;
   const anc = carbSectionAnchors("pwk", R, lay.outMm);
   // Вид «целиком»: корпус рисует exterior-render.js (drawCarbExteriorMm) — разрез под ним не нужен.
-  const exterior = REG.isExteriorView();
+  const exterior = isExteriorView();
   const toPx = (p) => ({ x: slideX1 + p.x * k, y: midY + p.y * k });
 
   ctx.save();
@@ -62,7 +63,7 @@ function drawCarburetor() {
 
   // Бак стоит на раме: при наклоне двигателя он остаётся горизонтальным — поворачиваем
   // его вокруг краника (сам краник остаётся на месте, по нему по-прежнему кликают).
-  const tankTilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tankTilt = getCylinderTiltRad();
   ctx.save();
   if (tankTilt) {
     ctx.translate(tap.x, tap.y);

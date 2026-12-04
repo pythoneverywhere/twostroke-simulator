@@ -5,6 +5,16 @@ import { getPistonY, getTransferPortLayout } from "../../engine-core/two-stroke/
 import { engine, engineGeom, kickStarter } from "../../engine-core/two-stroke/engine-state.ts";
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { drawAsmPartInEngine, drawAssemblyFasteners, drawOpenCaseOverlay, isAssemblyPartInPlace, isEngineAssemblyIntact } from "../assembly/engine-assembly.js";
+import { drawCrankAndRod, getCrankAngleOffsetRad } from "./crank-render.js";
+import { drawElectricStarterMotor } from "./starter-render.js";
+import { drawEngineBodyLayer, drawEngineBodyStack, drawPistonPart, drawSparkPlugHole, drawSparkPlugPart } from "./engine-parts-render.js";
+import { drawFreeRodFx, drawFreeRodNicks, drawPistonOnFreeRod, freeRod, updateFreeRod } from "../assembly/assembly-physics.js";
+import { drawHandlebar, drawYzKickStarter } from "./transmission-render.js";
+import { drawMobileHandlebar } from "../input/mobile-controls.js";
+import { drawScuffAndSeizure } from "./thermal-render.js";
+import { drawWearEngineOverlay, getWearReedPetalFraction } from "./wear-effects.js";
+import { roundRectPath } from "./engine-body-render.js";
 
 function drawReedValve() {
   const g = getReedCageGeometry();
@@ -50,7 +60,7 @@ function drawReedValve() {
 
     // Лепесток (стеклотекстолит): прижат у основания, конец поднимается на lift.
     // Сколотый/отломанный лепесток короче (wear.js).
-    const petalFrac = typeof REG.getWearReedPetalFraction === "function" ? REG.getWearReedPetalFraction(side) : 1;
+    const petalFrac = getWearReedPetalFraction(side);
     ctx.beginPath();
     for (let i = 0; i <= N; i += 1) {
       const xi = (i / N) * petalFrac;
@@ -158,7 +168,7 @@ function drawSideTransferPorts(skirtBottomY) {
     grad.addColorStop(1, "#353d48");
     ctx.fillStyle = grad;
     ctx.beginPath();
-    REG.roundRectPath(x0, p.top, x1 - x0, h, Math.min(3, 0.25 * (x1 - x0)));
+    roundRectPath(x0, p.top, x1 - x0, h, Math.min(3, 0.25 * (x1 - x0)));
     ctx.fill();
     ctx.strokeStyle = "rgba(150, 170, 196, 0.55)";
     ctx.lineWidth = 0.8;
@@ -213,54 +223,51 @@ function drawEngine(angleDeg) {
   void angleDeg;
   const pistonY = getPistonY();
   const g = getEngineBodyGeom();
-  const asm = typeof REG.isAssemblyPartInPlace === "function";
-  const placed = (id) => !asm || REG.isAssemblyPartInPlace(id);
-  const intact = !asm || REG.isEngineAssemblyIntact();
+  const placed = (id) => isAssemblyPartInPlace(id);
+  const intact = isEngineAssemblyIntact();
   // Снимаемая деталь, пока она у мотора, рисуется в своём слое (engine-assembly.js).
-  const moving = (id) => asm && REG.drawAsmPartInEngine(id);
+  const moving = (id) => drawAsmPartInEngine(id);
 
   if (intact) {
-    REG.drawEngineBodyStack(g);
+    drawEngineBodyStack(g);
   } else {
     // Левая половина картера — основа: в ней лежит вал. Отливка картера в разрезе — она;
     // без правой половины видно её изнутри (прокладка, подшипник, сальник).
     if (placed("caseLeft")) {
-      REG.drawEngineBodyLayer("caseHalf", g, true);
-      REG.drawOpenCaseOverlay(g);
+      drawEngineBodyLayer("caseHalf", g, true);
+      drawOpenCaseOverlay(g);
     } else moving("caseLeft");
     for (const id of ["cylinder", "head"]) {
-      if (placed(id)) REG.drawEngineBodyLayer(id, g, true);
+      if (placed(id)) drawEngineBodyLayer(id, g, true);
       else moving(id);
     }
   }
   // Свеча стоит в головке.
-  if (placed("head") && placed("plug")) REG.drawSparkPlugPart(g);
+  if (placed("head") && placed("plug")) drawSparkPlugPart(g);
   else if (placed("head")) {
-    REG.drawSparkPlugHole(g);
+    drawSparkPlugHole(g);
     moving("plug");
   }
   // Износ цилиндра, прокладки, свечи, сальников (wear-effects.js).
-  if (placed("head") && placed("cylinder")) REG.drawWearEngineOverlay(g.sparkX, g.apexY);
-  if (asm) {
-    // Гайки, болты, пружины, стопор поршня — в движении; забоины от шатуна на кромке картера.
-    REG.drawAssemblyFasteners();
-    if (!placed("cylinder")) REG.drawFreeRodNicks();
-  }
+  if (placed("head") && placed("cylinder")) drawWearEngineOverlay(g.sparkX, g.apexY);
+  // Гайки, болты, пружины, стопор поршня — в движении; забоины от шатуна на кромке картера.
+  drawAssemblyFasteners();
+  if (!placed("cylinder")) drawFreeRodNicks();
 
   // Шатун без поршня/цилиндра болтается на шейке (assembly-physics.js).
-  const aVis = engine.crankAngle + REG.getCrankAngleOffsetRad();
-  const rodFree = asm && placed("crank") && placed("rod");
-  if (rodFree) REG.updateFreeRod(aVis);
-  const guided = !rodFree || REG.freeRod.mode === "guided";
+  const aVis = engine.crankAngle + getCrankAngleOffsetRad();
+  const rodFree = placed("crank") && placed("rod");
+  if (rodFree) updateFreeRod(aVis);
+  const guided = !rodFree || freeRod.mode === "guided";
   if (placed("piston")) {
-    if (guided) REG.drawPistonPart(pistonY);
-    else REG.drawPistonOnFreeRod(aVis);
-    if (placed("cylinder")) REG.drawScuffAndSeizure(g);
+    if (guided) drawPistonPart(pistonY);
+    else drawPistonOnFreeRod(aVis);
+    if (placed("cylinder")) drawScuffAndSeizure(g);
   } else moving("piston");
   // Коленвал, шатун, пальцы; при обрыве — обломки и осколки (crank-render.js).
-  if (placed("crank")) REG.drawCrankAndRod(pistonY, { rod: placed("rod"), piston: placed("piston"), rodChi: guided ? undefined : REG.freeRod.chi });
+  if (placed("crank")) drawCrankAndRod(pistonY, { rod: placed("rod"), piston: placed("piston"), rodChi: guided ? undefined : freeRod.chi });
   else moving("crank");
-  if (asm) REG.drawFreeRodFx();
+  drawFreeRodFx();
 
   // Вспышка искры — перед зеркалом и поршнем.
   if (engine.sparkFlash > 0.01 && placed("head") && placed("plug")) {
@@ -298,11 +305,11 @@ function drawStaticExhaust() {
 function drawKickStarter() {
   // Электростартер включён — кикстартера нет, на его месте мотор стартера.
   if (typeof REG.isElectricStarterEnabled === "function" && REG.isElectricStarterEnabled()) {
-    REG.drawElectricStarterMotor();
+    drawElectricStarterMotor();
     return;
   }
   if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) {
-    REG.drawYzKickStarter();
+    drawYzKickStarter();
     return;
   }
   const pivot = getKickStarterPivotPosition();
@@ -342,10 +349,10 @@ function drawKickStarter() {
 /** Руль с ручкой газа (и в полной модели — рычагами сцепления и тормоза): transmission-render.js. */
 function drawThrottleHandle() {
   if (isMobileDevice) {
-    if (typeof REG.drawMobileHandlebar === "function") REG.drawMobileHandlebar();
+    drawMobileHandlebar();
     return;
   }
-  REG.drawHandlebar();
+  drawHandlebar();
 }
 
 export { backgroundCache, drawBackground, drawEngine, drawKickStarter, drawReedValve, drawSideTransferPorts, drawStaticExhaust, drawThrottleHandle, renderBackgroundCache };

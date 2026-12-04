@@ -1,4 +1,3 @@
-import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx } from "../core.js";
 import { engineThermal, getHotMetalColor, kToC, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { describeWearNotes, getWearLockLabel } from "../../engine-core/two-stroke/wear.js";
@@ -6,12 +5,9 @@ import { engine } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getThrottle } from "../../engine-core/two-stroke/controls.ts";
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { CASTING, buildCastingFins, drawCastingFinGlow, drawEngineCasting } from "./engine-body-render.js";
+import { getRemovedPartNames } from "../assembly/engine-assembly.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.drawScuffAndSeizure = drawScuffAndSeizure;
-REG.updateThermalReadout = updateThermalReadout;
-REG.describeThermalCondition = describeThermalCondition;
-REG.describeEngineCondition = describeEngineCondition;
 
 /**
  * Отрисовка нагрева: толстые металлические стенки вокруг газовых полостей и рёбра охлаждения
@@ -81,8 +77,8 @@ function getThermalWallZones(g) {
 function drawThermalBody(g) {
   coolingWindState.geom = g;
   // Литой корпус с рёбрами, фланцами и крепежом (engine-body-render.js).
-  const fins = REG.buildCastingFins(g);
-  REG.drawEngineCasting(g, fins);
+  const fins = buildCastingFins(g);
+  drawEngineCasting(g, fins);
   if (!engineThermal.initialized) return;
 
   const zones = getThermalWallZones(g);
@@ -91,9 +87,9 @@ function drawThermalBody(g) {
   for (const z of zones) {
     const { rgb, glow } = getHotMetalColor(z.T);
     if (glow <= 0.01) continue;
-    strokeZone(z.clip, g.strokePath, rgbCss(rgb, 0.25 * glow), REG.CASTING.wall * 2 + 12);
+    strokeZone(z.clip, g.strokePath, rgbCss(rgb, 0.25 * glow), CASTING.wall * 2 + 12);
   }
-  for (const fin of fins) REG.drawCastingFinGlow(fin);
+  for (const fin of fins) drawCastingFinGlow(fin);
   ctx.globalCompositeOperation = prevOp;
 }
 
@@ -346,7 +342,7 @@ function describeEngineCondition() {
   if (!engineThermal.initialized) return "-";
   const th = engineThermal;
   const notes = [];
-  const removed = typeof REG.getRemovedPartNames === "function" ? REG.getRemovedPartNames() : [];
+  const removed = getRemovedPartNames();
   if (removed.length) notes.push(`разобран (снято: ${removed.join(", ")})`);
   if (th.rodBroken) notes.push("ОБРЫВ ШАТУНА — нужна переборка");
   else if (th.seized) notes.push("ЗАКЛИНИЛ — дайте остыть");

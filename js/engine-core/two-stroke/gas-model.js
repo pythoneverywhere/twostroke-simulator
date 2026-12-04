@@ -18,7 +18,6 @@ import { beginElectricStarterFrame, electricStarterAfterSubstep, electricStarter
 import { exhaustPipe, getExhaustPipeDiameterAt, initExhaustPipe, isExhaustPipeRemoved, resetExhaustPipeFrameVelocity, stepExhaustPipe, syncExhaustDuctVolume, updateExhaustPipeAverages } from "./exhaust-pipe.js";
 import { getAssemblyPhysics } from "../assembly/assembly-state.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 /**
  * Термодинамическая модель двухтактного двигателя (filling & emptying, 0D).

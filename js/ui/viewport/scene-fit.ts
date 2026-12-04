@@ -2,6 +2,9 @@ import { applyDesktopViewTransform, applyMobileViewTransform, canvas as canvasEl
 import { REG } from "../../engine-core/registry.ts";
 import { engineGeom, kickStarter, throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 import { getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
+import { buildExhaustPipeRoute, getExhaustPxPerMm } from "../../app/render/exhaust-pipe-render.js";
+import { getCasePieces, getCylinderTiltRad, getTransmissionLayout } from "../../app/render/transmission-render.js";
+import { getMobileControlsHeight, layoutMobileControls } from "../../app/input/mobile-controls.js";
 
 const canvas = canvasEl as HTMLCanvasElement;
 const canvasWrap = canvasWrapEl as HTMLElement;
@@ -18,7 +21,7 @@ function applyDeviceLayout() {
   if (isMobileDevice) {
     const portrait = window.innerHeight >= window.innerWidth;
     // Руль и кнопки — отдельный слой внизу экрана (mobile-controls.js).
-    if (typeof REG.layoutMobileControls === "function") REG.layoutMobileControls();
+    layoutMobileControls();
     // Large world map on mobile; user navigates it with pan + pinch zoom.
     canvas.width = 2400;
     canvas.height = portrait ? 1850 : 1300;
@@ -71,7 +74,7 @@ function applyDeviceLayout() {
  */
 function getSceneWorldBounds() {
   const pts: { x: number; y: number }[] = [];
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
   const c = Math.cos(tilt);
@@ -93,8 +96,8 @@ function getSceneWorldBounds() {
     const a = (i / 16) * Math.PI * 2;
     addLocal(cx + Math.cos(a) * rCase, cy + Math.sin(a) * rCase);
   }
-  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive() && typeof REG.getCasePieces === "function") {
-    const pieces = REG.getCasePieces(REG.getTransmissionLayout());
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) {
+    const pieces = getCasePieces(getTransmissionLayout());
     for (const poly of pieces.gearbox) for (const p of poly) addLocal(p.x, p.y);
   }
   {
@@ -102,9 +105,9 @@ function getSceneWorldBounds() {
     // Бак с карбюратором рисуются без наклона.
     pts.push({ x: lay.tank.x0 - 10, y: lay.tank.y0 - 10 }, { x: lay.bowl.x1, y: lay.bowl.y1 + 10 });
   }
-  if (typeof REG.buildExhaustPipeRoute === "function") {
-    const R = REG.buildExhaustPipeRoute();
-    const pad = 0.5 * 75 * (typeof REG.getExhaustPxPerMm === "function" ? REG.getExhaustPxPerMm() : 2);
+  {
+    const R = buildExhaustPipeRoute();
+    const pad = 0.5 * 75 * getExhaustPxPerMm();
     for (let i = 0; i < R.n; i += 4) {
       addLocal(R.x[i] - pad, R.y[i] - pad);
       addLocal(R.x[i] + pad, R.y[i] + pad);
@@ -136,7 +139,7 @@ function fitMobileViewToScene() {
   const landscape = W > H;
   // Сверху — счётчик оборотов и кнопки; в альбомной они по углам, мотор встаёт между ними.
   const topReserve = landscape ? 6 : 64;
-  const bottomReserve = (typeof REG.getMobileControlsHeight === "function" ? REG.getMobileControlsHeight() : 0) + (landscape ? 2 : 8);
+  const bottomReserve = getMobileControlsHeight() + (landscape ? 2 : 8);
   const margin = landscape ? 120 : 8;
   const availW = Math.max(120, W - 2 * margin);
   const availH = Math.max(120, H - topReserve - bottomReserve);

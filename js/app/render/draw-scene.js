@@ -9,12 +9,13 @@ import { applyEngineTiltTransform, drawEngineCasesBack } from "./transmission-re
 import { drawExhaustPipe } from "./exhaust-pipe-render.js";
 import { drawExhaustSmoke } from "./exhaust-smoke.js";
 import { getWearShakeOffset, updateAndDrawWearEffects } from "./wear-effects.js";
-import { drawEngineExterior } from "./exterior-render.js";
+import { drawEngineExterior, isExteriorView } from "./exterior-render.js";
 import { getCrankcaseOuterR } from "./engine-parts-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { drawAltEngineView } from "../views/engine-views.js";
+import { drawAsmPartInEngine, drawAssemblyOverlay, isAssemblyPartInPlace } from "../assembly/engine-assembly.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.drawScene = drawScene;
 
 function drawScene(angleDeg) {
@@ -33,7 +34,7 @@ function drawScene(angleDeg) {
   // Полная модель: картеры с коробкой и сцеплением — под разрезом (другая плоскость).
   if (full) {
     // Без левой половины картера (разборка) на месте картера коленвала в отливке — пусто.
-    const caseGone = typeof REG.isAssemblyPartInPlace === "function" && !REG.isAssemblyPartInPlace("caseLeft");
+    const caseGone = !isAssemblyPartInPlace("caseLeft");
     ctx.save();
     if (caseGone) {
       ctx.beginPath();
@@ -52,8 +53,8 @@ function drawScene(angleDeg) {
   drawEngine(angleDeg);
   // Разборка (engine-assembly.js): снаружи снятых деталей нет — под ними виден разрез. Газ в
   // полостях виден и у разобранного: области, которых больше нет, отрезаны (маска полостей).
-  const reedPlaced = typeof REG.isAssemblyPartInPlace !== "function" || REG.isAssemblyPartInPlace("reed");
-  if (REG.isExteriorView()) {
+  const reedPlaced = isAssemblyPartInPlace("reed");
+  if (isExteriorView()) {
     // Вид «целиком» (exterior-render.js): поверх разреза — двигатель снаружи; из частиц
     // видны только вылетевшие в атмосферу.
     drawCarburetor();
@@ -63,7 +64,7 @@ function drawScene(angleDeg) {
     drawPressureField();
     drawMixtureParticles();
     if (reedPlaced) drawReedValve();
-    else if (typeof REG.drawAsmPartInEngine === "function") REG.drawAsmPartInEngine("reed");
+    else drawAsmPartInEngine("reed");
     drawCarburetor();
   }
   // Обломки, искры, пламя из прокладки, масляный туман — поверх разреза.
@@ -75,7 +76,7 @@ function drawScene(angleDeg) {
   drawThrottleHandle();
   ctx.restore();
   // Верстак со снятыми деталями, детали в полёте, подсказки разборки (engine-assembly.js).
-  if (typeof REG.drawAssemblyOverlay === "function") REG.drawAssemblyOverlay();
+  drawAssemblyOverlay();
 }
 
 export { drawScene };

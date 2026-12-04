@@ -5,40 +5,20 @@
  * включённую возможность экрана (screen-has-settings и т.п.): по ним CSS прячет чужие панели.
  *
  * Экраны регистрируются модулями js/ui/screens/*; первый переход — startScreens() после того,
- * как все модули сцены загружены (разборка, ракурсы и т.п. уже созданы).
+ * как все модули сцены загружены (разборка, ракурсы и т.п. уже созданы). Текущий экран,
+ * screenAllows и onScreenChange — в screens/screen-state.ts (их берут и модули app/).
  */
-import { REG } from "../engine-core/registry.ts";
 import { engineAudio } from "../app/core.js";
 import { isScreenId } from "./screens/screen.ts";
+import { getCurrentScreen, getCurrentScreenId, notifyScreenChange, onScreenChange, screenAllows, setCurrentScreen } from "./screens/screen-state.ts";
 import type { Screen, ScreenFeature, ScreenId } from "./screens/screen.ts";
 
 const screens = new Map<ScreenId, Screen>();
-const listeners: ((id: ScreenId, from: ScreenId | null) => void)[] = [];
-let current: Screen | null = null;
 
 const ALL_FEATURES: readonly ScreenFeature[] = ["physics", "engineInput", "views", "assembly", "settings", "timeScale", "hud"];
 
 function registerScreen(screen: Screen): void {
   screens.set(screen.id, screen);
-}
-
-function getCurrentScreen(): Screen | null {
-  return current;
-}
-
-function getCurrentScreenId(): ScreenId | null {
-  return current ? current.id : null;
-}
-
-/** Включено ли на текущем экране (до запуска экранов — всё, как в прежнем симуляторе). */
-function screenAllows(feature: ScreenFeature): boolean {
-  return current ? current.features.has(feature) : true;
-}
-
-/** Подписка на смену экрана; если экран уже выбран — вызывается сразу. */
-function onScreenChange(cb: (id: ScreenId, from: ScreenId | null) => void): void {
-  listeners.push(cb);
-  if (current) cb(current.id, null);
 }
 
 function screenFromHash(): ScreenId {
@@ -64,16 +44,16 @@ function syncAudioWithPhysics(): void {
 
 function applyScreen(id: ScreenId): void {
   const next = screens.get(id);
-  if (!next || next === current) return;
-  const prev = current;
+  const prev = getCurrentScreen();
+  if (!next || next === prev) return;
   if (prev && prev.leave) prev.leave(id);
-  current = next;
+  setCurrentScreen(next);
   const body = document.body;
   body.dataset.screen = id;
   for (const f of ALL_FEATURES) body.classList.toggle(`screen-has-${f}`, next.features.has(f));
   if (next.enter) next.enter(prev ? prev.id : null);
   syncAudioWithPhysics();
-  for (const cb of listeners) cb(id, prev ? prev.id : null);
+  notifyScreenChange(id, prev ? prev.id : null);
 }
 
 /** Перейти на экран (запись в истории браузера). */
@@ -90,12 +70,8 @@ function startScreens(): void {
 
 /** Кадр текущего экрана. */
 function drawCurrentScreen(angleDeg: number): void {
+  const current = getCurrentScreen();
   if (current && current.draw) current.draw(angleDeg);
 }
-
-// Для модулей, подключённых раньше маршрутизатора (ракурсы, вид снаружи, обучение).
-REG.screenAllows = screenAllows;
-REG.onScreenChange = onScreenChange;
-REG.navigateScreen = navigate;
 
 export { drawCurrentScreen, getCurrentScreen, getCurrentScreenId, navigate, onScreenChange, registerScreen, screenAllows, startScreens };

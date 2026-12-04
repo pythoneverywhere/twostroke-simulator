@@ -4,7 +4,7 @@ import { selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js"
 import { getReedCageGeometry } from "../geometry/section-geometry.js";
 import { WEAR_REF_RPM, engineWear } from "../../engine-core/two-stroke/wear.js";
 import { coolingWindState } from "./thermal-render.js";
-import { getCrankPinPos, getWristPinPos } from "./crank-render.js";
+import { getCrankAngleOffsetRad, getCrankPinPos, getWristPinPos } from "./crank-render.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { drivetrain } from "../../engine-core/two-stroke/drivetrain.js";
@@ -12,10 +12,6 @@ import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 import { getCylinderSectionGeom } from "../../engine-core/two-stroke/cylinder-section.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.drawWearPistonOverlay = drawWearPistonOverlay;
-REG.drawWearEngineOverlay = drawWearEngineOverlay;
-REG.getWearReedPetalFraction = getWearReedPetalFraction;
 
 /**
  * Эффекты износа и разрушения (wear.js):
@@ -60,7 +56,7 @@ function getWearFxGeom() {
     rightOuter: g.rightWallX + 26,
     crank: { x: engineGeom.crankcaseCx, y: engineGeom.crankcaseCy, r: R },
     wrist: getWristPinPos(pistonY),
-    crankPin: getCrankPinPos(engine.crankAngle + REG.getCrankAngleOffsetRad())
+    crankPin: getCrankPinPos(engine.crankAngle + getCrankAngleOffsetRad())
   };
 }
 

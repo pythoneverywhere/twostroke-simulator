@@ -14,6 +14,8 @@ import { geoEditor } from "../../app/editor/editor-state.js";
 import { applyDeviceLayout, getCanvasPos } from "../viewport/scene-fit.ts";
 import { handleEnginePointerDown, handleEnginePointerMove, handleEnginePointerUp } from "./engine-input.ts";
 import { screenAllows } from "../main.ts";
+import { handleAssemblyPointerDown, handleAssemblyPointerMove } from "../../app/assembly/engine-assembly.js";
+import { isAltEngineView } from "../../app/views/engine-views.js";
 
 const canvas = canvasEl as HTMLCanvasElement;
 const canvasWrap = canvasWrapEl as HTMLElement;
@@ -57,16 +59,16 @@ function onCanvasPointerDown(event: PointerEvent): void {
     return;
   }
   // В ракурсах (views/engine-views.js) сцены разреза нет — работают только руль и рукоятки.
-  const altView = typeof REG.isAltEngineView === "function" && REG.isAltEngineView();
+  const altView = isAltEngineView();
   // Разборка: клик по детали в разрезе или по верстаку (engine-assembly.js).
-  if (!altView && screenAllows("assembly") && typeof REG.handleAssemblyPointerDown === "function" && REG.handleAssemblyPointerDown(event, pos)) return;
+  if (!altView && screenAllows("assembly") && handleAssemblyPointerDown(event, pos)) return;
   if (handleEnginePointerDown(event, pos, altView)) return;
   if (altView) return;
   if (isMobileDevice) addMobileGesturePointer(event);
 }
 
 function onWindowPointerMove(event: PointerEvent): void {
-  if (typeof REG.handleAssemblyPointerMove === "function") REG.handleAssemblyPointerMove(event);
+  handleAssemblyPointerMove(event);
   if (!isMobileDevice && pan.active && pan.pointerId === event.pointerId) {
     desktopView.tx = pan.startTx + (event.clientX - pan.startX);
     desktopView.ty = pan.startTy + (event.clientY - pan.startY);

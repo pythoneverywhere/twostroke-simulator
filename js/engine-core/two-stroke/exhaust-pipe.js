@@ -6,7 +6,6 @@ import { EngineModel } from "../geometry/engine-model.js";
 import { coreStorage } from "../env.ts";
 import { isAssemblyEnabled, isPartInstalled } from "../assembly/assembly-state.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 /**
  * Резонатор (расширительная камера) — нестационарная квазиодномерная газодинамика.

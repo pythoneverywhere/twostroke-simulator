@@ -4,6 +4,7 @@ import { kickStarter } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { kickDrag, pushRiderAction, riderControls } from "./rider-input.ts";
 import { KICK_GEAR_RATIO, KICK_PEDAL_SPEED_MAX, KICK_PEDAL_SWING_RAD, KICK_STROKE_MAX_S, addKickStroke } from "../../engine-core/two-stroke/controls.ts";
+import { getFullKickGeom, getHandlebarHit, getYzKickPoints } from "../../app/render/transmission-render.js";
 
 const canvasWrap = canvasWrapEl as HTMLElement;
 
@@ -14,7 +15,7 @@ REG.getKickGeom = getKickGeom;
  * кикстартера YZ125 за сцеплением (transmission-render.js), рычаг назад-вверх.
  */
 function getKickGeom() {
-  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return REG.getFullKickGeom();
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return getFullKickGeom();
   return {
     pivot: getKickStarterPivotPosition(),
     length: kickStarter.length,
@@ -31,7 +32,7 @@ function getKickLeverAngle() {
 
 function getKickHandlePosition() {
   // Полная модель: педаль там, где она нарисована (рычаг складной).
-  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return REG.getYzKickPoints().pedal;
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return getYzKickPoints().pedal;
   const kg = REG.getKickGeom();
   const angle = getKickLeverAngle();
   return {
@@ -53,7 +54,7 @@ function getThrottleHandlePosition() {
 }
 
 function isThrottleHandleHit(x: number, y: number) {
-  return REG.getHandlebarHit(x, y) === "throttle";
+  return getHandlebarHit(x, y) === "throttle";
 }
 
 function getKickPressFromPointer(x: number, y: number) {

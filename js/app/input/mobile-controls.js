@@ -3,18 +3,15 @@ import { canvas, engineAudio, isMobileDevice } from "../core.js";
 import { initEngineAudio } from "../audio/engine-sound.js";
 import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
 import { carbState } from "../../engine-core/two-stroke/carburetor.ts";
-import { HB } from "../render/transmission-render.js";
+import { HB, drawHandlebar } from "../render/transmission-render.js";
 import { performQuickKick } from "../../ui/input/engine-input.ts";
 import { pointerHolds, pushRiderAction, riderControls } from "../../ui/input/rider-input.ts";
 import { throttleHandle } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { drivetrain, getGearLabel } from "../../engine-core/two-stroke/drivetrain.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.getMobileControlsHeight = getMobileControlsHeight;
-REG.layoutMobileControls = layoutMobileControls;
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.updateMobileButtons = updateMobileButtons;
-REG.drawMobileHandlebar = drawMobileHandlebar;
 
 /**
  * Телефон/планшет: руль — отдельный слой внизу экрана во всю ширину (не двигается вместе со
@@ -275,7 +272,7 @@ function drawMobileHandlebar() {
   const dr = mobileBar.dr;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, handlebarCanvas.width, handlebarCanvas.height);
-  REG.drawHandlebar({ ctx: g, o: { x: 0, y: -MC_Y0 * u }, u, dr });
+  drawHandlebar({ ctx: g, o: { x: 0, y: -MC_Y0 * u }, u, dr });
 
   // Подписи зон под пальцы.
   const full = REG.isFullDrivetrainActive();

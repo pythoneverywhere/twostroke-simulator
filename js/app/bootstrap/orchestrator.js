@@ -22,7 +22,7 @@ import { engineCore } from "../physics/update-step.js";
 import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.recoverSimulation = recoverSimulation;
 
 // Счётчик сбоев физики (ui/hud/fault-banner.ts) и время последней ошибки отрисовки.

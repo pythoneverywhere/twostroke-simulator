@@ -1,7 +1,7 @@
 import { REG } from "../../engine-core/registry.ts";
 import { engineSound } from "./engine-sound.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.runAudioStep = runAudioStep;
 
 function runAudioStep() {

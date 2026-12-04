@@ -6,7 +6,7 @@ import { clamp01 } from "./engine-geometry.ts";
 import { PWK38S, areaToJetNumber, bowlLevel, carbStep, createCarbState, fillBowl, fuelProps, type CarbState as ModelState, type CarbTune } from "../carb-model.ts";
 import { P_AMB } from "./gas-model.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.toggleFuelTap = toggleFuelTap;
 REG.isFuelTapHit = isFuelTapHit;
 

@@ -3,7 +3,6 @@ import { EXHAUST_PORT_HALF_WIDTH, getGeometryMmPerPx } from "./engine-geometry.t
 import { GeometrySharedConfig } from "../geometry/geometry-shared-config.js";
 import { gasModel } from "./gas-model.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 /**
  * Геометрия разреза цилиндра 2Т в одном месте (по мотивам Yamaha YZ125):

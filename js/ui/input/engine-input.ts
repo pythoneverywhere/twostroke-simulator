@@ -11,7 +11,7 @@
 import { REG } from "../../engine-core/registry.ts";
 import { activePointerId, canvas as canvasEl, combustionAudioQueue, engineAudio, keyboardKick, setActivePointerId } from "../../app/core.js";
 import { initEngineAudio } from "../../app/audio/engine-sound.js";
-import { getClutchLeverFromPointer } from "../../app/render/transmission-render.js";
+import { getClutchLeverFromPointer, getHandlebarHit } from "../../app/render/transmission-render.js";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getKickPressFromPointer, isKickPedalFolded, isKickStarterHandleHit, isThrottleHandleHit, releaseKickStarterHold, updateKickStarterDrag } from "./kick-throttle.ts";
 import { getCanvasPos } from "../viewport/scene-fit.ts";
@@ -53,7 +53,7 @@ function handleEnginePointerDown(event: PointerEvent, pos: WorldPos, altView: bo
     pushRiderAction({ type: "fuelTap" });
     return true;
   }
-  const barHit = REG.getHandlebarHit(pos.x, pos.y);
+  const barHit = getHandlebarHit(pos.x, pos.y);
   if (barHit === "kill") {
     capturePointer(event);
     riderControls.killPointer = true;

@@ -12,8 +12,11 @@ import { cloneRawGeometry, geoEditor, isGeometryEditorActive } from "./editor-st
 import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { riderControls } from "../../ui/input/rider-input.ts";
 import { resetDrivetrainMotion } from "../../engine-core/two-stroke/drivetrain.js";
+import { EXHAUST_PIPE_WALL_MM, buildExhaustPipeRoute, exhaustPipeRoute, getExhaustPipePoint, getExhaustPxPerMm, traceExhaustPipeBand } from "../render/exhaust-pipe-render.js";
+import { exhaustSmoke } from "../render/exhaust-smoke.js";
+import { flowField } from "../physics/flow-field.js";
+import { getCylinderTiltRad } from "../render/transmission-render.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 REG.handleGeometryEditorPointerDown = handleGeometryEditorPointerDown;
 REG.handleGeometryEditorPointerMove = handleGeometryEditorPointerMove;
@@ -288,8 +291,8 @@ const GEO_HANDLES = [
 function getPipeHandleFrame(i) {
   const pts = geoEditor.pipe || EXHAUST_PIPE_PROFILES.expansion;
   const p = pts[i];
-  const c = REG.getExhaustPipePoint(p.s, 0, {});
-  const r = 0.5 * p.d * REG.getExhaustPxPerMm();
+  const c = getExhaustPipePoint(p.s, 0, {});
+  const r = 0.5 * p.d * getExhaustPxPerMm();
   // Сторона «справа» по ходу газа — наружная (под днищем это низ трубы).
   const nx = c.ty;
   const ny = -c.tx;
@@ -322,7 +325,7 @@ function getAllGeometryHandles() {
 /** Сдвиг мыши (dx, dy) от захвата → новый профиль. */
 function applyPipeHandleDrag(i, start, dx, dy, frame) {
   const L = EXHAUST_PIPE_LIMITS;
-  const k = REG.getExhaustPxPerMm();
+  const k = getExhaustPxPerMm();
   const pts = cloneExhaustPipeProfile(start);
   const ds = (dx * frame.tx + dy * frame.ty) / k;
   const dr = (dx * frame.nx + dy * frame.ny) / k;
@@ -457,7 +460,7 @@ function updatePipeProfileInfo() {
   const el = document.getElementById("pipeProfileInfo");
   if (!el || !geoEditor.pipe) return;
   renderPipeProfileTable();
-  const ductMm = (engineGeom.rightSpurW ?? 80) / REG.getExhaustPxPerMm();
+  const ductMm = (engineGeom.rightSpurW ?? 80) / getExhaustPxPerMm();
   const t = getPortTimingSummary();
   const sum = getExhaustPipeProfileSummary(geoEditor.pipe, ductMm, t.exDeg);
   const lines = [
@@ -599,11 +602,11 @@ function collectEditableScenePoints() {
   const hw = (g.purgeHalfWidth ?? 16) + 8;
   for (const pt of g.purgePath || []) engine.push({ x: pt.x - hw, y: pt.y - hw }, { x: pt.x + hw, y: pt.y + hw });
   if (Number.isFinite(g.intakeTop)) engine.push({ x: g.intakeRight, y: g.intakeTop - 10 }, { x: g.intakeRight, y: g.intakeBottom + 10 });
-  if (typeof REG.buildExhaustPipeRoute === "function") {
-    const R = REG.buildExhaustPipeRoute();
-    const k = REG.getExhaustPxPerMm();
+  {
+    const R = buildExhaustPipeRoute();
+    const k = getExhaustPxPerMm();
     for (let i = 0; i < R.n; i += 2) {
-      const r = (0.5 * getExhaustPipeDiameterAt(R.s[i], "expansion") + REG.EXHAUST_PIPE_WALL_MM + 2) * k;
+      const r = (0.5 * getExhaustPipeDiameterAt(R.s[i], "expansion") + EXHAUST_PIPE_WALL_MM + 2) * k;
       pipe.push({ x: R.x[i] - R.ty[i] * r, y: R.y[i] + R.tx[i] * r }, { x: R.x[i] + R.ty[i] * r, y: R.y[i] - R.tx[i] * r });
     }
     const j = R.n - 1;
@@ -623,7 +626,7 @@ function getSceneFieldProblem() {
   const m = 8;
   const { engine, pipe } = collectEditableScenePoints();
   const tilts = [0];
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   if (tilt) tilts.push(tilt);
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -691,9 +694,9 @@ function resetSimulationState() {
   refreshChamberCornerRadii();
   applyExhaustDuctGeometry();
   setUnifiedGrayPath(null);
-  REG.flowField.staticSignature = "";
-  REG.flowField.particlesPerDensityArea = 0;
-  REG.flowField.particlesPerDensityAreaSimplified = 0;
+  flowField.staticSignature = "";
+  flowField.particlesPerDensityArea = 0;
+  flowField.particlesPerDensityAreaSimplified = 0;
   mixtureParticles.length = 0;
   engine.rpm = 0;
   engine.crankAngle = 0;
@@ -704,8 +707,8 @@ function resetSimulationState() {
   gasModel.avgPower = 0;
   gasModel.avgTorque = 0;
   exhaustPipe.initialized = false;
-  if (typeof REG.exhaustPipeRoute !== "undefined") REG.exhaustPipeRoute.key = "";
-  if (typeof REG.exhaustSmoke !== "undefined") REG.exhaustSmoke.puffs.length = 0;
+  exhaustPipeRoute.key = "";
+  exhaustSmoke.puffs.length = 0;
   resetDrivetrainMotion();
   if (typeof combustionAudioQueue !== "undefined") combustionAudioQueue.length = 0;
   // Ядро — сразу в рабочем состоянии под новую геометрию (предварительно, до первого тика).
@@ -1080,16 +1083,16 @@ function drawGeometryHandles() {
 /** Резонатор в редакторе: силуэт по редактируемому профилю, швы на стыках конусов. */
 function drawEditorExhaustPipe() {
   if (!geoEditor.pipe) return;
-  const R = REG.buildExhaustPipeRoute();
-  const k = REG.getExhaustPxPerMm();
-  const wall = REG.EXHAUST_PIPE_WALL_MM;
+  const R = buildExhaustPipeRoute();
+  const k = getExhaustPxPerMm();
+  const wall = EXHAUST_PIPE_WALL_MM;
   const dAt = (s) => getExhaustPipeDiameterAt(s, "expansion");
   ctx.save();
   ctx.lineJoin = "round";
-  REG.traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s) + wall);
+  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s) + wall);
   ctx.fillStyle = "rgb(120, 124, 132)";
   ctx.fill();
-  REG.traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s));
+  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s));
   ctx.fillStyle = "rgb(22, 27, 36)";
   ctx.fill();
   const tmp = {};
@@ -1098,7 +1101,7 @@ function drawEditorExhaustPipe() {
   ctx.strokeStyle = "rgba(255, 154, 60, 0.6)";
   ctx.setLineDash([4, 4]);
   for (let j = 1; j < pts.length; j += 1) {
-    const a = REG.getExhaustPipePoint(pts[j].s, 0, tmp);
+    const a = getExhaustPipePoint(pts[j].s, 0, tmp);
     const r = (0.5 * pts[j].d + wall) * k;
     ctx.beginPath();
     ctx.moveTo(a.x - a.ty * r, a.y + a.tx * r);

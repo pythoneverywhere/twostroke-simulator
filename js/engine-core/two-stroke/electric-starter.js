@@ -5,7 +5,7 @@ import { coreStorage, coreTune } from "../env.ts";
 import { drivetrain } from "./drivetrain.js";
 import { engineThermal } from "./thermal.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.isElectricStarterEnabled = isElectricStarterEnabled;
 
 /**

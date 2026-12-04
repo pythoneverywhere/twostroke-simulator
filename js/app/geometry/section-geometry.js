@@ -1,8 +1,8 @@
 import { clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds, initEngineGeometry } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { ctx, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, setUnifiedGrayPath, staticWalls, unifiedGrayHitCtx, unifiedGrayPath } from "../core.js";
 import { CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
-import { REG } from "../../engine-core/registry.ts";
 import { getCylinderSectionGeom, getPistonCrownTopY } from "../../engine-core/two-stroke/cylinder-section.js";
+import { flowField } from "../physics/flow-field.js";
 
 /** Полувысота выхода канала выпуска по осям стенок: внутренняя кромка стенки = кромка выхода к трубе. */
 function getExhaustDuctOuterHalf() {
@@ -253,7 +253,7 @@ function buildUnifiedGrayPath() {
 
 function isInsideSolidMechanicsAt(x, y, pistonY) {
   // Разборка (assembly-physics.js): снятого поршня / коленвала в полостях нет.
-  const mask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  const mask = flowField.asmMask;
   if ((!mask || mask.pistonGuided) && isInsidePistonSolid(x, y, getPistonSolidBounds(pistonY, 0))) return true;
   if (mask && mask.noCrank) return false;
   const dx = x - engineGeom.crankcaseCx;

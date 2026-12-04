@@ -6,7 +6,7 @@ import { coreRider } from "../env.ts";
 import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../layout/yz125-layout.ts";
 import { gasModel } from "./gas-model.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.isFullDrivetrainActive = isFullDrivetrainActive;
 REG.requestGearShift = requestGearShift;
 

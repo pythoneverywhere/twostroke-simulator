@@ -3,8 +3,9 @@ import { createTwoStrokeCore } from "../../engine-core/two-stroke/two-stroke-cor
 import { updateMixtureParticles, updatePressureField } from "./flow-field.js";
 import { angleToDegrees, getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { engine } from "../../engine-core/two-stroke/engine-state.ts";
+import { updateExhaustSmoke } from "../render/exhaust-smoke.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+// Подмена 4Т (реестр REG, до Э8): js/fourstroke/fs-mode.js заменяет эти функции своими.
 REG.runSimulationStep = runSimulationStep;
 
 /**
@@ -37,7 +38,7 @@ function runSimulationStep(dt, simStepStart, inputs) {
   const pistonY = getPistonY();
   updatePressureField(simDt, pistonY, angleDeg);
   updateMixtureParticles(simDt, angleDeg);
-  REG.updateExhaustSmoke(dt);
+  updateExhaustSmoke(dt);
   return angleDeg;
 }
 

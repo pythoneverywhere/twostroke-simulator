@@ -1,24 +1,18 @@
-import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineSound } from "../audio/engine-sound.js";
 import { getEngineBodyGeom, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { getCastingFrame, getLeftCavityX } from "../render/engine-body-render.js";
 import { getCrankPinPos, getRenderMPerPx, getWristPinPos, rodDims } from "../render/crank-render.js";
-import { getPistonPartGeom } from "../render/engine-parts-render.js";
+import { drawPistonPart, getPistonPartGeom } from "../render/engine-parts-render.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { asmHas, getAssemblyPhysics } from "../../engine-core/assembly/assembly-state.js";
 import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
+import { getCylinderTiltRad } from "../render/transmission-render.js";
+import { getRodConstraint, isEngineAssemblyIntact, showAssemblyMessage } from "./engine-assembly.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "freeRod", { get: () => freeRod, configurable: true, enumerable: true });
 
-REG.getAssemblyFlowMask = getAssemblyFlowMask;
-REG.updateFreeRod = updateFreeRod;
-REG.drawFreeRodNicks = drawFreeRodNicks;
-REG.drawFreeRodFx = drawFreeRodFx;
-REG.drawPistonOnFreeRod = drawPistonOnFreeRod;
 
 /**
  * Физика разобранного двигателя 2Т (детали снимает engine-assembly.js).
@@ -71,7 +65,7 @@ const freeRod = {
 
 /** Маска полостей для частиц и карты давления; null — мотор собран. */
 function getAssemblyFlowMask() {
-  if (typeof REG.isEngineAssemblyIntact === "function" && REG.isEngineAssemblyIntact()) return null;
+  if (isEngineAssemblyIntact()) return null;
   const g = getEngineBodyGeom();
   const f = getCastingFrame(g);
   const mm = getSectionMmPerPx();
@@ -97,7 +91,7 @@ function getAssemblyFlowMask() {
 
 /** Ускорение свободного падения в координатах разреза (мотор наклонён на раме). */
 function getLocalGravity() {
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   return { x: 9.81 * Math.sin(tilt), y: 9.81 * Math.cos(tilt) };
 }
 
@@ -174,7 +168,7 @@ function findFreeRodContact(pin, chi, withPiston, W) {
  */
 function updateFreeRod(crankAngleVis) {
   const R = freeRod;
-  const c = typeof REG.getRodConstraint === "function" ? REG.getRodConstraint() : { mode: "guided" };
+  const c = getRodConstraint();
   const now = performance.now();
   const realDt = Math.min(0.05, Math.max(0, (now - (R.lastNow || now)) / 1000));
   R.lastNow = now;
@@ -290,9 +284,9 @@ function onFreeRodImpact(vn, x, y) {
       if (R.nicks.length > 40) R.nicks.shift();
     }
   }
-  if (!R.warned && vn > 2.5 && typeof REG.showAssemblyMessage === "function") {
+  if (!R.warned && vn > 2.5) {
     R.warned = true;
-    REG.showAssemblyMessage(R.withPiston
+    showAssemblyMessage(R.withPiston
       ? "Поршень без цилиндра болтается на шатуне и лупит по шпилькам и кромке картера!"
       : "Шатун без поршня бьёт по горловине картера — на кромке остаются забоины", true);
   }
@@ -382,7 +376,7 @@ function drawPistonOnFreeRod(crankAngleVis) {
   ctx.translate(w.x, w.y);
   ctx.rotate(w.theta);
   ctx.translate(-wr.x, -wr.y);
-  REG.drawPistonPart(yRef);
+  drawPistonPart(yRef);
   ctx.restore();
 }
 
@@ -414,6 +408,5 @@ function drawBenchPlugSpark(g) {
   ctx.restore();
 }
 
-Object.defineProperty(REG, "freeRod", { value: freeRod, writable: false, configurable: true, enumerable: true });
 
 export { FREE_ROD, asmHas, drawBenchPlugSpark, drawFreeRodFx, drawFreeRodNicks, drawPistonOnFreeRod, findFreeRodContact, freeRod, getAssemblyFlowMask, getAssemblyPhysics, getFreeRodProbePoints, getFreeRodWalls, getFreeRodWrist, getGuidedRodChi, getLocalGravity, isFreeRodSolidAt, onFreeRodImpact, stepFreeRodFx, updateFreeRod };

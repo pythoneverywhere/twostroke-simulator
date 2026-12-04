@@ -1,12 +1,8 @@
-import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 import { gasModel, getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.getCrankAngleOffsetRad = getCrankAngleOffsetRad;
-REG.drawCrankAndRod = drawCrankAndRod;
 
 /**
  * Кривошипно-шатунный механизм: полноразмерная щека коленвала с противовесом,

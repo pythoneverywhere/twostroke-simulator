@@ -4,17 +4,17 @@ import { buildUnifiedGrayPath, getReedCageGeometry } from "../geometry/section-g
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { engineThermal, getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { coolingWindState, getThermalWallZones } from "./thermal-render.js";
-import { castingColor, drawBoltHead, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX } from "./engine-body-render.js";
+import { buildCastingFins, castingColor, drawBoltHead, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX, roundRectPath } from "./engine-body-render.js";
 import { clipToCastingPart, getCrankcaseOuterR } from "./engine-parts-render.js";
-import { TRANSMISSION_LAYOUT_MM, circlePoints, convexHull, getUnifiedCaseColor, getUnifiedCaseLugs, isInsideConvexPoly, tracePolys, undoEngineTiltTransform } from "./transmission-render.js";
+import { TRANSMISSION_LAYOUT_MM, circlePoints, convexHull, getCasePieces, getFullKickGeom, getTransmissionLayout, getUnifiedCaseColor, getUnifiedCaseLugs, isInsideConvexPoly, tracePolys, undoEngineTiltTransform } from "./transmission-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { drawCarbExteriorMm } from "./carb-section.js";
 import { getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
 import { getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { screenAllows } from "../../ui/screens/screen-state.ts";
+import { EXHAUST_PIPE_WALL_MM, buildExhaustPipeRoute, getExhaustPxPerMm } from "./exhaust-pipe-render.js";
+import { isAssemblyPartInPlace, isEngineAssemblyIntact } from "../assembly/engine-assembly.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.isExteriorView = isExteriorView;
-REG.drawExhaustPipeExteriorShading = drawExhaustPipeExteriorShading;
 
 /**
  * Вид двигателя «целиком» — снаружи, справа (со стороны сцепления и кика), вместо разреза.
@@ -41,7 +41,7 @@ const EXT_OUTLINE = "rgba(14, 19, 28, 0.9)";
 function isExteriorView() {
   if (engineView.mode !== "exterior") return false;
   // Вид «целиком» — ракурс верстака; на стенде всегда разрез.
-  if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return false;
+  if (!screenAllows("views")) return false;
   if (window.ENGINE_KIND === "4t") return false;
   return !(typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive());
 }
@@ -83,7 +83,7 @@ function initEngineViewControls() {
     const t = event.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return;
-    if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return;
+    if (!screenAllows("views")) return;
     toggleEngineViewMode();
   });
 }
@@ -209,10 +209,10 @@ function drawExteriorBolt(x, y, Tc) {
 
 /** Полная модель: общая отливка картера и коробки, правая крышка над сцеплением. */
 function drawUnifiedCaseExterior() {
-  const lay = REG.getTransmissionLayout();
+  const lay = getTransmissionLayout();
   const L = TRANSMISSION_LAYOUT_MM;
   const k = lay.k;
-  const pieces = REG.getCasePieces(lay);
+  const pieces = getCasePieces(lay);
   const all = [...pieces.gearbox, pieces.crank];
   const T = getCastTemps();
   ctx.save();
@@ -292,8 +292,8 @@ function drawUnifiedCaseExterior() {
   for (const b of bolts) drawExteriorBolt(b.x, b.y, T.crank);
 
   // Бобышка вала кикстартера (рычаг рисуется дальше, поверх).
-  if (typeof REG.getFullKickGeom === "function") {
-    const kg = REG.getFullKickGeom();
+  {
+    const kg = getFullKickGeom();
     ctx.beginPath();
     ctx.arc(kg.pivot.x, kg.pivot.y, 15, 0, Math.PI * 2);
     ctx.fillStyle = castingColor(T.crank, 0.92);
@@ -345,7 +345,7 @@ function insetPolyPoints(poly, inset, step) {
 
 /** Рёбра с боку видны пластинами поперёк всей ширины: между ними — тень у тела цилиндра. */
 function drawCylinderExterior(g, f, T, parts = { head: true, barrel: true }) {
-  const fins = REG.buildCastingFins(g);
+  const fins = buildCastingFins(g);
   const rows = new Map();
   for (const fin of fins) {
     if (fin.top) continue;
@@ -378,7 +378,7 @@ function drawCylinderExterior(g, f, T, parts = { head: true, barrel: true }) {
   // Головка: блок, тело между рёбрами темнее.
   if (parts.head) {
     ctx.beginPath();
-    REG.roundRectPath(f.headL, f.headTopY, f.headR - f.headL, f.gasketY - f.headTopY, 7);
+    roundRectPath(f.headL, f.headTopY, f.headR - f.headL, f.gasketY - f.headTopY, 7);
     ctx.fillStyle = castingColor(T.head, 0.55);
     ctx.fill();
     ctx.strokeStyle = EXT_OUTLINE;
@@ -403,7 +403,7 @@ function drawCylinderExterior(g, f, T, parts = { head: true, barrel: true }) {
   const baseL = getLeftCavityX(g, f.baseY - 4) - f.w - 9;
   const baseR = g.rightWallX + f.w + 9;
   ctx.beginPath();
-  REG.roundRectPath(baseL, f.baseY - 9, baseR - baseL, 9, 2);
+  roundRectPath(baseL, f.baseY - 9, baseR - baseL, 9, 2);
   ctx.fillStyle = castingColor(T.barrel, 0.84);
   ctx.fill();
   ctx.strokeStyle = EXT_OUTLINE;
@@ -421,7 +421,7 @@ function drawFinPlate(x0, x1, y, Tf, root) {
   if (!(x1 > x0 + 2)) return;
   const h = Math.max(3.2, (root || 5) * 0.75);
   ctx.beginPath();
-  REG.roundRectPath(x0, y - h / 2, x1 - x0, h, h / 2);
+  roundRectPath(x0, y - h / 2, x1 - x0, h, h / 2);
   ctx.fillStyle = castingColor(Tf, 0.95);
   ctx.fill();
   ctx.strokeStyle = "rgba(14, 19, 28, 0.6)";
@@ -480,7 +480,7 @@ function drawExhaustBossExterior(g, f, T) {
   const exTop = top1 - 10;
   const exBot = bot1 + 10;
   ctx.beginPath();
-  REG.roundRectPath(x1 - 7, exTop, 9, exBot - exTop, 3);
+  roundRectPath(x1 - 7, exTop, 9, exBot - exTop, 3);
   ctx.fillStyle = castingColor(T.pipe, 0.82);
   ctx.fill();
   ctx.strokeStyle = EXT_OUTLINE;
@@ -516,7 +516,7 @@ function drawPlugCapExterior() {
   ctx.restore();
   // Колпачок: изогнутый резиновый наконечник.
   ctx.beginPath();
-  REG.roundRectPath(sparkX - 11, capTop, 22, capBot - capTop, 8);
+  roundRectPath(sparkX - 11, capTop, 22, capBot - capTop, 8);
   const gr = ctx.createLinearGradient(sparkX - 11, 0, sparkX + 11, 0);
   gr.addColorStop(0, "#1c1f25");
   gr.addColorStop(0.35, "#4a505b");
@@ -548,7 +548,7 @@ function drawIntakeExterior(f, T) {
   const blkTop = reed.top - f.w - 8;
   const blkBot = reed.bottom + f.w + 8;
   ctx.beginPath();
-  REG.roundRectPath(blkX0, blkTop, 14, blkBot - blkTop, 3);
+  roundRectPath(blkX0, blkTop, 14, blkBot - blkTop, 3);
   ctx.fillStyle = castingColor(T.crank, 0.86);
   ctx.fill();
   ctx.strokeStyle = EXT_OUTLINE;
@@ -598,7 +598,10 @@ function drawCarbExterior(lay) {
   ctx.save();
   ctx.translate(lay.slideX1, (lay.T + lay.B) * 0.5);
   ctx.scale(k, k);
-  drawCarbExteriorMm(ctx, { kind: "pwk", geo: REG.carbSpec || { boreM: lay.H / k / 1000 }, outMm: lay.outMm, edge: EXT_OUTLINE });
+  // Раньше здесь было REG.carbSpec || …, но ключ carbSpec в реестр никто не записывал — всегда
+  // работала эта ветка (диаметр по высоте карбюратора на схеме). Брать carbSpec из
+  // engine-core/two-stroke/carburetor.ts — отдельное решение: изменит картинку (ТЗ Э1.9, журнал).
+  drawCarbExteriorMm(ctx, { kind: "pwk", geo: { boreM: lay.H / k / 1000 }, outMm: lay.outMm, edge: EXT_OUTLINE });
   ctx.restore();
 }
 
@@ -606,9 +609,9 @@ function drawCarbExterior(lay) {
 
 /** Полоса вдоль трубы между долями радиуса a…b (−1 — верхняя кромка в повёрнутом виде). */
 function traceExhaustPipeStrip(a, b) {
-  const R = REG.buildExhaustPipeRoute();
-  const k = REG.getExhaustPxPerMm();
-  const wall = REG.EXHAUST_PIPE_WALL_MM;
+  const R = buildExhaustPipeRoute();
+  const k = getExhaustPxPerMm();
+  const wall = EXHAUST_PIPE_WALL_MM;
   const sideA = [];
   const sideB = [];
   for (let i = 0; i < R.n; i += 1) {
@@ -651,8 +654,8 @@ function drawEngineExterior() {
   const T = getCastTemps();
   // Разборка (engine-assembly.js): снятой детали снаружи нет — под ней виден разрез (поршень,
   // шатун, полости). Без правой половины картера в картер смотрим через разъём.
-  const placed = (id) => typeof REG.isAssemblyPartInPlace !== "function" || REG.isAssemblyPartInPlace(id);
-  const intact = typeof REG.isEngineAssemblyIntact !== "function" || REG.isEngineAssemblyIntact();
+  const placed = (id) => isAssemblyPartInPlace(id);
+  const intact = isEngineAssemblyIntact();
   const caseOpen = !placed("caseHalf");
   const caseGone = !placed("caseLeft");
   const inCasting = (id, fn) => {

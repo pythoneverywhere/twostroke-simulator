@@ -2,6 +2,9 @@ import { REG } from "../../engine-core/registry.ts";
 import { canvas, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
 import { drivetrain, getClutchEngagement } from "../../engine-core/two-stroke/drivetrain.js";
 import { GEARBOX_CENTER_MM, GEAR_TEETH, GROUP_NAMES, PRIMARY, SHAFTS, getYz125Layout } from "../../engine-core/layout/yz125-layout.ts";
+import { screenAllows } from "../../ui/screens/screen-state.ts";
+import { getHandlebarHit } from "../render/transmission-render.js";
+import { isAssemblyPartInPlace } from "../assembly/engine-assembly.js";
 
 /**
  * Ракурсы мотора (технический рисунок): справа, слева, сверху, снизу, спереди, сзади и
@@ -16,7 +19,6 @@ import { GEARBOX_CENTER_MM, GEAR_TEETH, GROUP_NAMES, PRIMARY, SHAFTS, getYz125La
  * Клавиши 1–8 — ракурсы, X — «рентген» (наружные детали прозрачные).
  */
 
-REG.isAltEngineView = isAltEngineView;
 
 const VIEW_STORAGE_KEY = "twostroke.engine-views.v1";
 const DEG = Math.PI / 180;
@@ -63,7 +65,7 @@ function saveViews() {
 function isAltEngineView() {
   if (window.ENGINE_KIND === "4t") return false;
   // Ракурсы — только на экранах, где они включены (верстак, ui/main.ts); на стенде всегда живой разрез.
-  if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return false;
+  if (!screenAllows("views")) return false;
   if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return false;
   return views.current !== "section" || Boolean(views.anim && views.anim.from !== "section");
 }
@@ -143,7 +145,7 @@ function matColor(mat, shade) {
 
 function isPartPresent(part) {
   if (!part.asm) return true;
-  return typeof REG.isAssemblyPartInPlace !== "function" || REG.isAssemblyPartInPlace(part.asm);
+  return isAssemblyPartInPlace(part.asm);
 }
 
 function getPartMat(part) {
@@ -1019,7 +1021,7 @@ function initEngineViews() {
     const t = event.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return;
-    if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return;
+    if (!screenAllows("views")) return;
     const m = /^Digit([1-8])$/.exec(event.code);
     if (m) {
       setEngineView(VIEWS[Number(m[1]) - 1].id);
@@ -1036,7 +1038,7 @@ function initEngineViews() {
     if (!isAltEngineView()) return;
     updateHover(e.clientX, e.clientY);
     const pos = getWorldFromClient(e.clientX, e.clientY);
-    if (typeof REG.getHandlebarHit === "function" && REG.getHandlebarHit(pos.x, pos.y)) return;
+    if (getHandlebarHit(pos.x, pos.y)) return;
     views.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, px: views.pan.x, py: views.pan.y };
   });
   window.addEventListener("pointermove", (e) => {

@@ -3,11 +3,11 @@ import { canvas, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
 import { drawReedValve } from "../render/section-render.js";
 import { getEngineBodyGeom, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
-import { drawBoltHead, drawNutSide, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX } from "../render/engine-body-render.js";
-import { drawCrankBenchPart, drawRodBenchPart, drawWristPin, getCrankPinPos, getCrankWebRadius, getWristPinPos, rodDims } from "../render/crank-render.js";
-import { clipToCastingPart, getCrankcaseOuterR, getPistonPartGeom } from "../render/engine-parts-render.js";
-import { drawExhaustPipeBenchPart, getExhaustPipeBenchBBox } from "../render/exhaust-pipe-render.js";
-import { drawBenchPlugSpark, getFreeRodWrist, getGuidedRodChi } from "./assembly-physics.js";
+import { CASTING, drawBoltHead, drawNutSide, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX, roundRectPath } from "../render/engine-body-render.js";
+import { drawCrankBenchPart, drawRodBenchPart, drawWristPin, getCrankAngleOffsetRad, getCrankPinPos, getCrankWebRadius, getWristPinPos, rodDims } from "../render/crank-render.js";
+import { clipToCastingPart, drawEngineBodyLayer, drawPistonPart, drawSparkPlugHole, drawSparkPlugPart, getCrankcaseOuterR, getPistonPartGeom } from "../render/engine-parts-render.js";
+import { buildExhaustPipeRoute, drawExhaustPipeBenchPart, getExhaustPipeBenchBBox, getExhaustPxPerMm } from "../render/exhaust-pipe-render.js";
+import { drawBenchPlugSpark, freeRod, getFreeRodWrist, getGuidedRodChi } from "./assembly-physics.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01, getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { ASM_BY_ID, ASM_PARTS, engineAssembly, isAssemblyEnabled, isPartInstalled, isPartPhysicallyPresent } from "../../engine-core/assembly/assembly-state.js";
@@ -16,24 +16,11 @@ import { countNonStockParts, engineBuild, getEngineBuildIssues, getSlotPart, onE
 import { getSlotInstance, instanceLabel, listSlotChoices, parseSlotChoice, swapSlotPart } from "../../ui/profile/profile-store.ts";
 import { exhaustPipe, getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { getCylinderTiltRad } from "../render/transmission-render.js";
+import { getExhaustPipeBounds } from "../physics/flow-field.js";
+import { getMobileControlsHeight } from "../input/mobile-controls.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
-REG.isAssemblyPartInPlace = isAssemblyPartInPlace;
-REG.isEngineAssemblyIntact = isEngineAssemblyIntact;
-REG.isAsmFastenerOn = isAsmFastenerOn;
-REG.areCaseBoltsVisible = areCaseBoltsVisible;
-REG.getRemovedPartNames = getRemovedPartNames;
-REG.getRodConstraint = getRodConstraint;
-REG.showAssemblyMessage = showAssemblyMessage;
-REG.applyPose = applyPose;
-REG.getAsmEngineLocalPose = getAsmEngineLocalPose;
-REG.drawAssemblyFasteners = drawAssemblyFasteners;
-REG.drawAsmPartInEngine = drawAsmPartInEngine;
-REG.drawOpenCaseOverlay = drawOpenCaseOverlay;
-REG.drawAssemblyOverlay = drawAssemblyOverlay;
-REG.handleAssemblyPointerDown = handleAssemblyPointerDown;
-REG.handleAssemblyPointerMove = handleAssemblyPointerMove;
 
 /**
  * Разборка и сборка двигателя 2Т (порядок и приёмы — как на YZ125).
@@ -90,7 +77,7 @@ function loadEngineAssembly() {
     }
     if (raw && Number.isFinite(raw.crankAngle)) engineAssembly.crankAngle = raw.crankAngle;
     if (raw && Number.isFinite(raw.rodChi)) engineAssembly.rodChi = raw.rodChi;
-    if (raw && Number.isFinite(raw.freeChi) && typeof REG.freeRod !== "undefined") REG.freeRod.chi = raw.freeChi;
+    if (raw && Number.isFinite(raw.freeChi)) freeRod.chi = raw.freeChi;
     sanitizeAssemblyState();
   } catch {
     /* хранилище недоступно — мотор собран */
@@ -117,7 +104,7 @@ function saveEngineAssembly() {
       installed: engineAssembly.installed,
       crankAngle: engineAssembly.crankAngle,
       rodChi: engineAssembly.rodChi,
-      freeChi: typeof REG.freeRod !== "undefined" ? REG.freeRod.chi : -Math.PI / 2
+      freeChi: freeRod.chi
     }));
   } catch {
     /* без хранилища */
@@ -190,7 +177,7 @@ function getRodConstraint() {
 }
 
 function getVisCrankAngle() {
-  return (typeof engine !== "undefined" ? engine.crankAngle : 0) + REG.getCrankAngleOffsetRad();
+  return (typeof engine !== "undefined" ? engine.crankAngle : 0) + getCrankAngleOffsetRad();
 }
 
 // ───────────────────────────── правила ─────────────────────────────
@@ -288,13 +275,13 @@ function startAssemblyOp(id, dir, opts = {}) {
     id, dir, def,
     t0: performance.now(),
     dur: def.dur / (opts.fast ? ASM_QUEUE_SPEED : 1),
-    chi0: typeof REG.freeRod !== "undefined" ? REG.freeRod.chi : -Math.PI / 2,
+    chi0: freeRod.chi,
     fromPose: opts.fromPose || null
   };
   op.path = getPartPath(id);
   op.fasteners = getPartFasteners(id);
   engineAssembly.op = op;
-  if (typeof REG.freeRod !== "undefined") REG.freeRod.warned = false;
+  freeRod.warned = false;
   return op;
 }
 
@@ -306,7 +293,7 @@ function removeAssemblyPart(id, quiet = false, opts = {}) {
   }
   if (id === "crank") {
     engineAssembly.crankAngle = getVisCrankAngle();
-    engineAssembly.rodChi = typeof REG.freeRod !== "undefined" ? REG.freeRod.chi : -Math.PI / 2;
+    engineAssembly.rodChi = freeRod.chi;
   }
   // Путь цилиндра зависит от того, где стоит поршень — считаем до снятия флага.
   startAssemblyOp(id, "remove", opts);
@@ -358,16 +345,16 @@ function onAssemblyChanged() {
 /** Коленвал снова в картере: щёки стоят так, как их вынули. */
 function restoreCrankAngleFromBench() {
   if (typeof engine === "undefined") return;
-  engine.crankAngle = ((engineAssembly.crankAngle - REG.getCrankAngleOffsetRad()) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  engine.crankAngle = ((engineAssembly.crankAngle - getCrankAngleOffsetRad()) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
   if (gasModel.initialized) {
     const turns = Math.floor(gasModel.totalAngle / (2 * Math.PI));
     gasModel.theta = engine.crankAngle;
     gasModel.totalAngle = turns * 2 * Math.PI + engine.crankAngle;
   }
-  if (typeof REG.freeRod !== "undefined") {
-    REG.freeRod.chi = engineAssembly.rodChi;
-    REG.freeRod.w = 0;
-    REG.freeRod.prevTotal = null;
+  {
+    freeRod.chi = engineAssembly.rodChi;
+    freeRod.w = 0;
+    freeRod.prevTotal = null;
   }
 }
 
@@ -449,7 +436,7 @@ function getPartLocalBBox(id) {
   const plugTop = f.headTopY - 1.6 - 8.5 / mm - 27 / mm;
   switch (id) {
     case "plug": {
-      const hw = (0.5 * REG.CASTING.plugHexMm) / mm + 2;
+      const hw = (0.5 * CASTING.plugHexMm) / mm + 2;
       return { x0: g.sparkX - hw, x1: g.sparkX + hw, y0: plugTop, y1: g.apexY + 4 };
     }
     case "head": {
@@ -523,24 +510,24 @@ function drawAssemblyPartLocal(id) {
   const g = getEngineBodyGeom();
   switch (id) {
     case "head":
-      REG.drawEngineBodyLayer("head", g, false);
+      drawEngineBodyLayer("head", g, false);
       if (isPartInstalled("plug") && !isPartAnimating("plug")) {
-        REG.drawSparkPlugPart(g);
+        drawSparkPlugPart(g);
         if (engineAssembly.drawingBench) drawBenchPlugSpark(g);
-      } else REG.drawSparkPlugHole(g);
+      } else drawSparkPlugHole(g);
       break;
     case "plug":
-      REG.drawSparkPlugPart(g);
+      drawSparkPlugPart(g);
       drawBenchPlugSpark(g);
       break;
-    case "cylinder": REG.drawEngineBodyLayer("cylinder", g, false); break;
+    case "cylinder": drawEngineBodyLayer("cylinder", g, false); break;
     case "caseHalf":
-      REG.drawEngineBodyLayer("caseHalf", g, false);
+      drawEngineBodyLayer("caseHalf", g, false);
       drawCaseChildrenLocal("caseHalf", g);
       break;
     case "caseLeft":
       // Левая половина изнутри: литьё, тень полости, на разъёме — прокладка, по оси — гнёзда.
-      REG.drawEngineBodyLayer("caseHalf", g, false);
+      drawEngineBodyLayer("caseHalf", g, false);
       drawCaseInsideShade(g);
       drawCaseChildrenLocal("caseLeft", g);
       break;
@@ -553,7 +540,7 @@ function drawAssemblyPartLocal(id) {
       drawCrankSeal(engineGeom.crankcaseCx, engineGeom.crankcaseCy);
       break;
     case "caseGasket": drawCaseGasket(g, getCaseGasketBolts(g)); break;
-    case "piston": REG.drawPistonPart(getPistonRefY()); break;
+    case "piston": drawPistonPart(getPistonRefY()); break;
     case "crank": drawCrankBenchPart(engineAssembly.crankAngle, isPartInstalled("rod") && !isPartAnimating("rod"), engineAssembly.rodChi); break;
     case "rod": {
       const pin = getCrankPinPos(engineAssembly.crankAngle);
@@ -597,7 +584,7 @@ function getPartPath(id) {
   const mm = getSectionMmPerPx();
   switch (id) {
     case "pipe": return { dx: 56, dy: 14 };
-    case "plug": return { dx: 0, dy: -(REG.CASTING.plugReachMm / mm + 8), spin: 15 };
+    case "plug": return { dx: 0, dy: -(CASTING.plugReachMm / mm + 8), spin: 15 };
     case "head": return { dx: 0, dy: -78 };
     case "cylinder": {
       // Поднять над поршнем (и шпильками) — сколько именно, зависит от того, где стоит поршень.
@@ -665,7 +652,7 @@ function getPartFasteners(id) {
 
 /** Пружины крепления трубы к фланцу цилиндра: крючок на фланце → крючок на трубе. */
 function getPipeSprings() {
-  const b = REG.getExhaustPipeBounds();
+  const b = getExhaustPipeBounds();
   return [
     { x0: b.exitX - 8, y0: b.top - 8, x1: b.exitX + 30, y1: b.top - 4, out: -1 },
     { x0: b.exitX - 8, y0: b.bottom + 8, x1: b.exitX + 30, y1: b.bottom + 4, out: 1 }
@@ -690,7 +677,7 @@ function rotVec(x, y, a) {
 
 /** Разрез → мир: поворот наклона цилиндра вокруг оси коленвала. */
 function poseToWorld(p) {
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   if (!tilt) return p;
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -699,7 +686,7 @@ function poseToWorld(p) {
 }
 
 function poseToLocal(p) {
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   if (!tilt) return p;
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -715,7 +702,7 @@ function getHomeLocalPose(id, anchor) {
     let wx;
     let wy;
     let th = 0;
-    const mode = typeof REG.freeRod !== "undefined" ? REG.freeRod.mode : "guided";
+    const mode = freeRod.mode;
     if (mode === "free" || mode === "held") {
       const w = getFreeRodWrist(getVisCrankAngle());
       wx = w.x;
@@ -848,7 +835,7 @@ function getBenchLayout() {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const mobile = typeof isMobileDevice !== "undefined" && isMobileDevice;
-  const bottomReserve = mobile && typeof REG.getMobileControlsHeight === "function" ? REG.getMobileControlsHeight() + 8 : 16;
+  const bottomReserve = mobile ? getMobileControlsHeight() + 8 : 16;
   const n = ASM_PARTS.length;
   const rightReserve = mobile ? 8 : 300;
   const avail = W - 16 - rightReserve - 16;
@@ -955,7 +942,7 @@ function drawBenchFrame(L) {
   ctx.save();
   // Столешница: тёмная сталь с кромкой, на ней резиновый коврик.
   ctx.beginPath();
-  REG.roundRectPath(a.x, a.y, b.x - a.x, b.y - a.y, 12 / k);
+  roundRectPath(a.x, a.y, b.x - a.x, b.y - a.y, 12 / k);
   const top = ctx.createLinearGradient(0, a.y, 0, b.y);
   top.addColorStop(0, "rgba(46, 52, 62, 0.96)");
   top.addColorStop(1, "rgba(22, 26, 33, 0.96)");
@@ -972,7 +959,7 @@ function drawBenchFrame(L) {
   const m0 = screenToWorld(L.x + 6, L.y + 6 + L.titleH);
   const m1 = screenToWorld(L.x + L.w - 6, L.y + L.h - 6);
   ctx.beginPath();
-  REG.roundRectPath(m0.x, m0.y, m1.x - m0.x, m1.y - m0.y, 8 / k);
+  roundRectPath(m0.x, m0.y, m1.x - m0.x, m1.y - m0.y, 8 / k);
   ctx.fillStyle = "rgba(14, 26, 24, 0.9)";
   ctx.fill();
   ctx.save();
@@ -1009,7 +996,7 @@ function drawBenchFrame(L) {
     const p1 = screenToWorld(s.x + s.w - 3, s.y + s.w - 3);
     if (hov) {
       ctx.beginPath();
-      REG.roundRectPath(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 8 / k);
+      roundRectPath(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 8 / k);
       ctx.fillStyle = engineAssembly.hover.ok ? "rgba(90, 170, 255, 0.16)" : "rgba(255, 110, 90, 0.12)";
       ctx.fill();
       ctx.strokeStyle = engineAssembly.hover.ok ? "rgba(150, 200, 255, 0.85)" : "rgba(255, 140, 120, 0.7)";
@@ -1018,7 +1005,7 @@ function drawBenchFrame(L) {
     } else if (!off) {
       // Пустое место на коврике: контур, куда положить деталь.
       ctx.beginPath();
-      REG.roundRectPath(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 8 / k);
+      roundRectPath(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 8 / k);
       ctx.setLineDash([3 / k, 4 / k]);
       ctx.strokeStyle = "rgba(120, 170, 160, 0.25)";
       ctx.lineWidth = 1 / k;
@@ -1058,7 +1045,7 @@ function drawEngineHoverHighlight() {
     ctx.restore();
   }
   ctx.beginPath();
-  REG.roundRectPath(bb.x0 - 4, bb.y0 - 4, bb.x1 - bb.x0 + 8, bb.y1 - bb.y0 + 8, 8);
+  roundRectPath(bb.x0 - 4, bb.y0 - 4, bb.x1 - bb.x0 + 8, bb.y1 - bb.y0 + 8, 8);
   ctx.setLineDash([6 / k, 4 / k]);
   ctx.strokeStyle = h.ok ? "rgba(130, 190, 255, 0.9)" : "rgba(255, 120, 100, 0.85)";
   ctx.lineWidth = 1.6 / k / pose.sc;
@@ -1087,7 +1074,7 @@ function drawDragGhost() {
   }
   ctx.globalAlpha = 1;
   ctx.beginPath();
-  REG.roundRectPath(bb.x0 - 5, bb.y0 - 5, bb.x1 - bb.x0 + 10, bb.y1 - bb.y0 + 10, 9);
+  roundRectPath(bb.x0 - 5, bb.y0 - 5, bb.x1 - bb.x0 + 10, bb.y1 - bb.y0 + 10, 9);
   ctx.setLineDash([7 / k, 5 / k]);
   ctx.lineDashOffset = -performance.now() / 40;
   ctx.strokeStyle = !ok ? "rgba(255, 120, 100, 0.9)" : near ? "rgba(120, 255, 170, 0.95)" : "rgba(130, 190, 255, 0.7)";
@@ -1115,7 +1102,7 @@ function drawAssemblyTooltip() {
   const up = ptr.y - 18 - hgt * k < 4;
   const p = screenToWorld(leftward ? ptr.x - 16 - w * k : ptr.x + 16, up ? ptr.y + 22 + hgt * k : ptr.y - 14);
   ctx.beginPath();
-  REG.roundRectPath(p.x, p.y - hgt, w, hgt, 7 / k);
+  roundRectPath(p.x, p.y - hgt, w, hgt, 7 / k);
   ctx.fillStyle = "rgba(12, 16, 26, 0.94)";
   ctx.fill();
   ctx.strokeStyle = h.ok ? "rgba(120, 176, 255, 0.8)" : "rgba(255, 120, 100, 0.8)";
@@ -1150,7 +1137,7 @@ function drawOpCaption() {
   const w = ctx.measureText(text).width + 22 / k;
   const h = 22 / k;
   ctx.beginPath();
-  REG.roundRectPath(p.x - w / 2, p.y - h, w, h, 11 / k);
+  roundRectPath(p.x - w / 2, p.y - h, w, h, 11 / k);
   ctx.fillStyle = "rgba(40, 30, 14, 0.9)";
   ctx.fill();
   ctx.strokeStyle = "rgba(230, 180, 90, 0.8)";
@@ -1473,7 +1460,7 @@ function getEnginePartAt(x, y) {
     const a = getVisCrankAngle();
     const pin = getCrankPinPos(a);
     if (isAssemblyPartInPlace("rod")) {
-      const chi = typeof REG.freeRod !== "undefined" && REG.freeRod.mode !== "guided" ? REG.freeRod.chi : getGuidedRodChi(a);
+      const chi = freeRod.mode !== "guided" ? freeRod.chi : getGuidedRodChi(a);
       const L = engineGeom.rodLength;
       if (pointToSegmentDist(x, y, pin.x, pin.y, pin.x + Math.cos(chi) * L, pin.y + Math.sin(chi) * L) < rodDims().shankBig + 4) {
         // Шатун снимается только с коленвалом.
@@ -1502,9 +1489,9 @@ function getEnginePartAt(x, y) {
 
 /** Точка на трубе (координаты разреза): рядом с осью трассы в пределах радиуса. */
 function isPointOnExhaustPipe(x, y) {
-  if (typeof REG.buildExhaustPipeRoute !== "function" || !exhaustPipe.initialized) return false;
-  const R = REG.buildExhaustPipeRoute();
-  const k = REG.getExhaustPxPerMm();
+  if (!exhaustPipe.initialized) return false;
+  const R = buildExhaustPipeRoute();
+  const k = getExhaustPxPerMm();
   for (let i = 0; i < R.n; i += 2) {
     const r = (0.5 * getExhaustPipeDiameterAt(R.s[i]) + 2) * k;
     const dx = x - R.x[i];
@@ -1864,7 +1851,6 @@ function initEngineAssembly() {
   };
   onEngineBuildChange(updateAssemblyUi);
   onEngineBuildChange(updatePartsReadout);
-  REG.onEnginePartsReplaced = onEnginePartsReplaced;
   updatePartsReadout();
   setInterval(() => {
     const m = engineAssembly.message;
@@ -1888,4 +1874,4 @@ function initEngineAssembly() {
 
 initEngineAssembly();
 
-export { ASM_ASSEMBLY_ORDER, ASM_BY_ID, ASM_DISASSEMBLY_ORDER, ASM_PARTS, ASM_QUEUE_SPEED, ASM_TOWARD_VIEWER, ASSEMBLY_STORAGE_KEY, applyPose, areCaseBoltsVisible, composeChildPose, computeAssemblyHover, drawAsmPartInEngine, drawAssemblyFasteners, drawAssemblyOverlay, drawAssemblyPartLocal, drawAssemblyTooltip, drawBenchFrame, drawBenchShadow, drawDragGhost, drawEngineHoverHighlight, drawExhaustSpring, drawOpCaption, drawOpenCaseOverlay, drawPartAtPose, drawPistonPinFasteners, drawSpinningBolt, drawSpinningNut, easeInOut, engineAssembly, getAsmEngineLocalPose, getBboxAnchor, getBenchHit, getBenchLayout, getBenchPose, getCommonBlocker, getDragPose, getEnginePartAt, getFastenerNoun, getFastenerProgress, getHomeLocalPose, getHomeWorldPose, getInstallBlocker, getOpStage, getOpStageText, getOpTime, getOpU, getPartFasteners, getPartLocalBBox, getPartPath, getPartPoseState, getPartRowState, getPipeSprings, getPistonRefY, getRemoveBlocker, getRemovedPartNames, getRodConstraint, getViewScale, getVisCrankAngle, handleAssemblyPointerDown, handleAssemblyPointerMove, handleAssemblyPointerUp, initEngineAssembly, installAssemblyPart, isAsmFastenerOn, isAssemblyEnabled, isAssemblyPartInPlace, isBenchVisible, isDragNearHome, isEngineAssemblyIntact, isEngineGasPathClosed, isEngineTurning, isHomeInEngine, isPartAnimating, isPartInstalled, isPartPhysicallyPresent, isPointOnExhaustPipe, lerpPose, loadEngineAssembly, offsetPose, onAssemblyChanged, pointToSegmentDist, poseToLocal, poseToWorld, removeAssemblyPart, restoreCrankAngleFromBench, rotVec, sanitizeAssemblyState, saveEngineAssembly, screenToWorld, setAssemblyMode, showAssemblyMessage, startAssemblyOp, startAssemblySequence, stepAssembly, syncAssemblyUiProgress, updateAssemblyUi, worldToScreen };
+export { ASM_ASSEMBLY_ORDER, ASM_BY_ID, ASM_DISASSEMBLY_ORDER, ASM_PARTS, ASM_QUEUE_SPEED, ASM_TOWARD_VIEWER, ASSEMBLY_STORAGE_KEY, applyPose, areCaseBoltsVisible, composeChildPose, computeAssemblyHover, drawAsmPartInEngine, drawAssemblyFasteners, drawAssemblyOverlay, drawAssemblyPartLocal, drawAssemblyTooltip, drawBenchFrame, drawBenchShadow, drawDragGhost, drawEngineHoverHighlight, drawExhaustSpring, drawOpCaption, drawOpenCaseOverlay, drawPartAtPose, drawPistonPinFasteners, drawSpinningBolt, drawSpinningNut, easeInOut, engineAssembly, getAsmEngineLocalPose, getBboxAnchor, getBenchHit, getBenchLayout, getBenchPose, getCommonBlocker, getDragPose, getEnginePartAt, getFastenerNoun, getFastenerProgress, getHomeLocalPose, getHomeWorldPose, getInstallBlocker, getOpStage, getOpStageText, getOpTime, getOpU, getPartFasteners, getPartLocalBBox, getPartPath, getPartPoseState, getPartRowState, getPipeSprings, getPistonRefY, getRemoveBlocker, getRemovedPartNames, getRodConstraint, getViewScale, getVisCrankAngle, handleAssemblyPointerDown, handleAssemblyPointerMove, handleAssemblyPointerUp, initEngineAssembly, installAssemblyPart, isAsmFastenerOn, isAssemblyEnabled, isAssemblyPartInPlace, isBenchVisible, isDragNearHome, isEngineAssemblyIntact, isEngineGasPathClosed, isEngineTurning, isHomeInEngine, isPartAnimating, isPartInstalled, isPartPhysicallyPresent, isPointOnExhaustPipe, lerpPose, loadEngineAssembly, offsetPose, onAssemblyChanged, onEnginePartsReplaced, pointToSegmentDist, poseToLocal, poseToWorld, removeAssemblyPart, restoreCrankAngleFromBench, rotVec, sanitizeAssemblyState, saveEngineAssembly, screenToWorld, setAssemblyMode, showAssemblyMessage, startAssemblyOp, startAssemblySequence, stepAssembly, syncAssemblyUiProgress, updateAssemblyUi, worldToScreen };

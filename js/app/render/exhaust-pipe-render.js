@@ -7,14 +7,10 @@ import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPassThroughOpenings } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { EngineModel } from "../../engine-core/geometry/engine-model.js";
 import { P_AMB, engineSpec } from "../../engine-core/two-stroke/gas-model.js";
+import { applyPose, getAsmEngineLocalPose, isAssemblyPartInPlace } from "../assembly/engine-assembly.js";
+import { drawExhaustPipeExteriorShading, isExteriorView } from "./exterior-render.js";
+import { getCylinderTiltRad } from "./transmission-render.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { get: () => EXHAUST_PIPE_WALL_MM, configurable: true, enumerable: true });
-Object.defineProperty(REG, "exhaustPipeRoute", { get: () => exhaustPipeRoute, configurable: true, enumerable: true });
-REG.getExhaustPxPerMm = getExhaustPxPerMm;
-REG.buildExhaustPipeRoute = buildExhaustPipeRoute;
-REG.getExhaustPipePoint = getExhaustPipePoint;
-REG.traceExhaustPipeBand = traceExhaustPipeBand;
 
 /**
  * Отрисовка резонатора и его трассы.
@@ -54,8 +50,13 @@ function getExhaustFlangeLocal() {
   return { x: ex.x, y: (ex.outY1 + ex.outY2) * 0.5 };
 }
 
+/**
+ * @param {number} [lengthOverrideMm]
+ * @returns {{ key: string, n: number, s: Float64Array, x: Float64Array, y: Float64Array, tx: Float64Array, ty: Float64Array, lengthMm: number, wallT: Float64Array | null }}
+ *   трасса всегда построена (массивы заполнены); кэш — exhaustPipeRoute / exhaustPipeBenchRoute
+ */
 function buildExhaustPipeRoute(lengthOverrideMm) {
-  const tilt = REG.getCylinderTiltRad();
+  const tilt = getCylinderTiltRad();
   const F = getExhaustFlangeLocal();
   // В редакторе — длина редактируемого профиля, иначе — та, что посчитана в 1D-модели.
   const editing = typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive();
@@ -204,12 +205,12 @@ function drawExhaustPipe() {
   const P = exhaustPipe;
   if (!P.initialized) return;
   // Снятая труба лежит на верстаке (engine-assembly.js → drawExhaustPipeBenchPart).
-  if (typeof REG.isAssemblyPartInPlace === "function" && !REG.isAssemblyPartInPlace("pipe")) {
+  if (!isAssemblyPartInPlace("pipe")) {
     // Трубу только что сняли / ставят: она ещё у мотора — стягивается с патрубка.
-    const pose = typeof REG.getAsmEngineLocalPose === "function" ? REG.getAsmEngineLocalPose("pipe") : null;
+    const pose = getAsmEngineLocalPose("pipe");
     if (pose) {
       ctx.save();
-      REG.applyPose(pose);
+      applyPose(pose);
       drawExhaustPipeBenchPart();
       ctx.restore();
     }
@@ -248,8 +249,8 @@ function drawExhaustPipe() {
     ctx.restore();
   }
   // Вид «целиком»: труба сплошная — без газа и давления внутри, с бликом вдоль.
-  if (typeof REG.isExteriorView === "function" && REG.isExteriorView()) {
-    REG.drawExhaustPipeExteriorShading();
+  if (isExteriorView()) {
+    drawExhaustPipeExteriorShading();
     ctx.restore();
     return;
   }
@@ -345,7 +346,5 @@ function drawExhaustPipeBenchPart() {
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.exhaustPipeRoute = exhaustPipeRoute;
 
-Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { value: EXHAUST_PIPE_WALL_MM, writable: false, configurable: true, enumerable: true });
-Object.defineProperty(REG, "exhaustPipeRoute", { value: exhaustPipeRoute, writable: false, configurable: true, enumerable: true });
 
 export { EXHAUST_PIPE_STEP_MM, EXHAUST_PIPE_WALL_MM, EXHAUST_ROUTE_MM, buildExhaustPipeRoute, drawExhaustPipe, drawExhaustPipeBenchPart, exhaustPipeBenchRoute, exhaustPipeRoute, getExhaustFlangeLocal, getExhaustPipeBenchBBox, getExhaustPipePoint, getExhaustPxPerMm, traceExhaustPipeBand, updateExhaustPipeWallProfile };

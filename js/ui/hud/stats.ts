@@ -8,6 +8,9 @@ import { AFR_STOICH, gasModel, getEngineDimensions } from "../../engine-core/two
 import { describeDrivetrain, drivetrain, drivetrainSpec, getGearLabel, getTotalDriveRatio } from "../../engine-core/two-stroke/drivetrain.js";
 import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 import { exhaustPipe } from "../../engine-core/two-stroke/exhaust-pipe.js";
+import { describeEngineCondition, describeThermalCondition, updateThermalReadout } from "../../app/render/thermal-render.js";
+import { updateCarbReadout } from "../../app/settings/user-settings.js";
+import { updateElectricStarterReadout } from "../../app/ui/physics-ui.js";
 
 REG.updateStats = updateStats;
 
@@ -88,8 +91,8 @@ function updateStats(angleDeg: number) {
   else if (misfiring) quality = "пропуски зажигания";
   setStatText("mixtureQuality", quality);
   const dtNotes = REG.isFullDrivetrainActive() ? describeDrivetrain() : "";
-  const cond = REG.describeEngineCondition();
-  setStatText("thermalCondition", REG.describeThermalCondition());
+  const cond = describeEngineCondition();
+  setStatText("thermalCondition", describeThermalCondition());
   setStatText("engineCondition", dtNotes ? (cond === "исправен" ? dtNotes : `${cond}; ${dtNotes}`) : cond);
   if (REG.isFullDrivetrainActive()) {
     const d = drivetrain;
@@ -104,9 +107,9 @@ function updateStats(angleDeg: number) {
       `Скорость ${(d.v * 3.6).toFixed(1)} км/ч, пройдено ${(d.distanceM / 1000).toFixed(2)} км`
     ].join("\n"));
   }
-  REG.updateThermalReadout();
-  if (typeof REG.updateCarbReadout === "function") REG.updateCarbReadout();
-  if (typeof REG.updateElectricStarterReadout === "function") REG.updateElectricStarterReadout();
+  updateThermalReadout();
+  updateCarbReadout();
+  updateElectricStarterReadout();
 }
 
 export { currentPhaseName, describeMixture, getAirFuelRatioFromCounts, getAverageChamberAirFuelRatio, setStatText, updateStats };

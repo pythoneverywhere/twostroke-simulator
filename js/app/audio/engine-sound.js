@@ -1,6 +1,6 @@
-import { REG } from "../../engine-core/registry.ts";
 import { engineAudio } from "../core.js";
 import { connectSoundSink } from "../../engine-core/sound-sink.ts";
+import { getMasterVolumeGain } from "./volume.js";
 
 /**
  * Звук двигателя, порождённый физической моделью (а не нарисованный осцилляторами).
@@ -626,7 +626,7 @@ function initEngineAudio() {
   engineSound.sr = ctx.sampleRate;
 
   const master = ctx.createGain();
-  master.gain.value = REG.getMasterVolumeGain();
+  master.gain.value = getMasterVolumeGain();
   // Как у микрофона с автоуровнем: сжимает разницу ХХ ↔ полный газ, но не «плющит» удары.
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -20;

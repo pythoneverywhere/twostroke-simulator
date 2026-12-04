@@ -1,13 +1,12 @@
-import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 import { exhaustPipe, getExhaustPipeDiameterAt } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { getTimeScale } from "../../engine-core/two-stroke/gas-model.js";
+import { buildExhaustPipeRoute, getExhaustPipePoint, getExhaustPxPerMm } from "./exhaust-pipe-render.js";
+import { getCylinderTiltRad } from "./transmission-render.js";
+import { getExhaustPipeBounds } from "../physics/flow-field.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "exhaustSmoke", { get: () => exhaustSmoke, configurable: true, enumerable: true });
-REG.updateExhaustSmoke = updateExhaustSmoke;
 
 /**
  * Шлейф выхлопа из стингера резонатора.
@@ -36,7 +35,7 @@ const SMOKE_BUOYANCY = 420;         // px/с² при (T − T_атм)/T = 1
 const exhaustSmoke = { puffs: [], carry: 0, sprites: null };
 
 function worldFromEngineLocal(x, y) {
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   if (!tilt) return { x, y };
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -76,17 +75,17 @@ function getSmokeSprites() {
 /** Срез стингера в мире: точка и направление оси. */
 function getStingerExitWorld() {
   // Резонатор снят (engine-assembly.js): выхлоп бьёт прямо из фланца цилиндра.
-  if (exhaustPipe.removed && typeof REG.getExhaustPipeBounds === "function") {
-    const b = REG.getExhaustPipeBounds();
+  if (exhaustPipe.removed) {
+    const b = getExhaustPipeBounds();
     const w = worldFromEngineLocal(b.exitX, 0.5 * (b.top + b.bottom));
-    const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+    const tilt = getCylinderTiltRad();
     return { x: w.x, y: w.y, tx: Math.cos(tilt), ty: Math.sin(tilt), rPx: 0.5 * (b.bottom - b.top) };
   }
-  const R = REG.buildExhaustPipeRoute();
+  const R = buildExhaustPipeRoute();
   const tmp = {};
-  const e = REG.getExhaustPipePoint(R.lengthMm, 0, tmp);
+  const e = getExhaustPipePoint(R.lengthMm, 0, tmp);
   const w = worldFromEngineLocal(e.x, e.y);
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   const c = Math.cos(tilt);
   const s = Math.sin(tilt);
   return {
@@ -94,7 +93,7 @@ function getStingerExitWorld() {
     y: w.y,
     tx: e.tx * c - e.ty * s,
     ty: e.tx * s + e.ty * c,
-    rPx: 0.5 * getExhaustPipeDiameterAt(R.lengthMm) * REG.getExhaustPxPerMm()
+    rPx: 0.5 * getExhaustPipeDiameterAt(R.lengthMm) * getExhaustPxPerMm()
   };
 }
 
@@ -211,6 +210,5 @@ function drawExhaustSmoke() {
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.exhaustSmoke = exhaustSmoke;
 
-Object.defineProperty(REG, "exhaustSmoke", { value: exhaustSmoke, writable: false, configurable: true, enumerable: true });
 
 export { SMOKE_BUOYANCY, SMOKE_MAX_PUFFS, SMOKE_MIX_LEN_PX, SMOKE_PUFFS_PER_KG, SMOKE_SPREAD, drawExhaustSmoke, exhaustSmoke, getSmokeSprites, getStingerExitWorld, updateExhaustSmoke, worldFromEngineLocal };

@@ -4,10 +4,12 @@ import { isSettingsMenuOpen, selectSettingsTab, setSettingsMenuOpen } from "../d
 import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
 import { carbState, getCarbLayout } from "../../engine-core/two-stroke/carburetor.ts";
 import { getElectricStarterPosition } from "../render/starter-render.js";
-import { HB } from "../render/transmission-render.js";
+import { HB, getCylinderTiltRad } from "../render/transmission-render.js";
 import { engine, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getTutorialState, setTutorialState } from "../../ui/profile/profile-store.ts";
 import { drivetrain } from "../../engine-core/two-stroke/drivetrain.js";
+import { onScreenChange } from "../../ui/screens/screen-state.ts";
+import { describeEngineCondition } from "../render/thermal-render.js";
 
 /**
  * Интерактивное обучение для новичков.
@@ -73,7 +75,7 @@ function tutorialWorldToClient(x, y) {
 
 /** Точка в координатах разреза двигателя (до наклона цилиндра) → мир. */
 function tutorialEngineLocalToWorld(x, y) {
-  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+  const tilt = getCylinderTiltRad();
   if (!tilt) return { x, y };
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -227,7 +229,7 @@ const TUTORIAL_STEPS = [
     check: () => tut.running(),
     holdSec: 1.2,
     hint: () => {
-      const cond = typeof REG.describeEngineCondition === "function" ? REG.describeEngineCondition() : "";
+      const cond = describeEngineCondition();
       const broken = cond && cond !== "исправен" ? ` Сейчас HUD пишет: «${cond}» — возможно, нужна вкладка «Ремонт».` : "";
       return `Не заводится? ${tut.estart() ? "Держите кнопку дольше" : "Бейте чаще и серией"}, проверьте краник. Холодный мотор иногда любит чуть газа (${tut.mobile() ? "палец на верх правой грипсы" : tut.key("W")}) на четверть.${broken}`;
     },
@@ -776,8 +778,7 @@ function initTutorial() {
       invited = true;
       setTimeout(showTutorialInvite, 700);
     };
-    if (typeof REG.onScreenChange === "function") REG.onScreenChange(inviteOnDyno);
-    else inviteOnDyno("dyno");
+    onScreenChange(inviteOnDyno);
   }
 }
 

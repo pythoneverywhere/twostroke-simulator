@@ -14,6 +14,8 @@ import { createFaultCounter, reportPhysicsFault } from "../ui/hud/fault-banner.t
 import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../engine-core/two-stroke/controls.ts";
 import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
 import { AFR_STOICH, getTimeScale } from "../engine-core/two-stroke/gas-model.js";
+import { getExhaustPxPerMm } from "../app/render/exhaust-pipe-render.js";
+import { getMobileControlsHeight } from "../app/input/mobile-controls.js";
 
 /**
  * 4Т YZ250F в сцене 2Т (index.html?engine=4t).
@@ -43,7 +45,7 @@ import { AFR_STOICH, getTimeScale } from "../engine-core/two-stroke/gas-model.js
 
   /* ───────────── Где стоит мотор в мире 2Т ───────────── */
   // Мир 2Т — пиксели холста; 1 мм = столько же пикселей, сколько у 2Т (ход 54.5 мм ↔ DEFAULT_STROKE_PX).
-  const K = typeof REG.getExhaustPxPerMm === "function" ? REG.getExhaustPxPerMm() : 2.2385;
+  const K = getExhaustPxPerMm();
   // Сцена отступает от краёв холста: вид 2Т не уводит холст за край, а сверху нужен запас под
   // счётчик и кнопки (телефон) или руль (ПК).
   const OX = 520 - FR.SCENE.x0 * K;
@@ -709,7 +711,7 @@ import { AFR_STOICH, getTimeScale } from "../engine-core/two-stroke/gas-model.js
     const Wd = window.innerWidth, H = window.innerHeight;
     const landscape = Wd > H;
     const topReserve = landscape ? 6 : 64;
-    const bottomReserve = (typeof REG.getMobileControlsHeight === "function" ? REG.getMobileControlsHeight() : 0) + (landscape ? 2 : 8);
+    const bottomReserve = getMobileControlsHeight() + (landscape ? 2 : 8);
     const margin = landscape ? 120 : 8;
     const availW = Math.max(120, Wd - 2 * margin);
     const availH = Math.max(120, H - topReserve - bottomReserve);

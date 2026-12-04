@@ -202,7 +202,6 @@ function updateCarbReadout() {
     `${k("Поплавковая камера:")} <span class="${lvl < close * 0.6 ? "bad" : lvl < close * 0.9 ? "warn" : "ok"}">${lvl.toFixed(1)} мм</span> (поплавок закрывает на ${close.toFixed(1)}) · краник ${cs.tapOpen ? "открыт" : '<span class="warn">закрыт</span>'}`
   ].join("<br>");
 }
-REG.updateCarbReadout = updateCarbReadout;
 
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.userSettings = {
@@ -211,4 +210,4 @@ globalThis.TwostrokeModules.userSettings = {
   resetCarbSettings
 };
 
-export { MOBILE_DEFAULT_CHECKED, USER_SETTINGS_STORAGE_KEY, applyMobileDefaults, formatTurns, getPersistedInputs, initUserSettings, readUserSettings, resetCarbSettings, resetInputsToMarkupDefaults, restoreUserSettingsToInputs, saveUserSettingsFromInputs, updateCarbSettingLabels, updateThermalSettingLabels, writeUserSettings };
+export { MOBILE_DEFAULT_CHECKED, USER_SETTINGS_STORAGE_KEY, applyMobileDefaults, formatTurns, getPersistedInputs, initUserSettings, readUserSettings, resetCarbSettings, resetInputsToMarkupDefaults, restoreUserSettingsToInputs, saveUserSettingsFromInputs, updateCarbReadout, updateCarbSettingLabels, updateThermalSettingLabels, writeUserSettings };

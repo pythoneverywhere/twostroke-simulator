@@ -7,7 +7,6 @@ import { P_AMB_SEA, gasModel, setAmbientPressure } from "./gas-model.js";
 import { getEffectiveCoolingAirSpeed } from "./drivetrain.js";
 import { getWearBearingFmepPa, getWearClearanceExtraM, getWearRingGapExtraM, getWearRingLeakExtraM2 } from "./wear.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 /**
  * Тепловая модель двигателя воздушного охлаждения (сосредоточенные теплоёмкости).

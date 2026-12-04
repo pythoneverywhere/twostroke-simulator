@@ -1,4 +1,3 @@
-import { REG } from "../../engine-core/registry.ts";
 import { isMobileDevice } from "../core.js";
 import { saveUserSettingsFromInputs, updateCarbSettingLabels } from "./user-settings.js";
 import { applyEngineSettings, getEngineSettings } from "../../ui/settings/engine-settings.ts";
@@ -14,6 +13,7 @@ import { engineSelection } from "../../engine-core/parts/engine-build.ts";
 import { normalizeSelection } from "../../engine-core/parts/build-2t.ts";
 import { SLOT_IDS } from "../../engine-core/parts/catalog-2t.ts";
 import { getSavedConfigs, newConfigId, setSavedConfigs, swapSlotPart } from "../../ui/profile/profile-store.ts";
+import { onEnginePartsReplaced } from "../assembly/engine-assembly.js";
 
 /**
  * Конфиги: именованные снимки настроек (вкладка «Конфиги»).
@@ -168,7 +168,7 @@ function applyConfigParts(parts) {
     const r = swapSlotPart(slot, { newDefId: sel[slot] });
     if (!r.ok) return `деталь на месте ${slot} не заменена: ${r.error}`;
   }
-  if (typeof REG.onEnginePartsReplaced === "function") REG.onEnginePartsReplaced(changed);
+  onEnginePartsReplaced(changed);
   return "";
 }
 

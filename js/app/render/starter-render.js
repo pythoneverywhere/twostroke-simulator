@@ -4,9 +4,8 @@ import { electricStarter } from "../../engine-core/two-stroke/electric-starter.j
 import { drawBoltHead } from "./engine-body-render.js";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { gasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { getFullKickGeom, getTransmissionLayout } from "./transmission-render.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.drawElectricStarterMotor = drawElectricStarterMotor;
 
 /**
  * Мотор электростартера на сцене (вместо кикстартера). Ось мотора поперёк мотоцикла, поэтому
@@ -204,8 +203,8 @@ function drawElectricStarterMotor() {
 function getElectricStarterPosition() {
   const full = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
   if (full) {
-    const kg = REG.getFullKickGeom();
-    return { x: kg.pivot.x, y: kg.pivot.y, k: REG.getTransmissionLayout().k, cableDir: -1 };
+    const kg = getFullKickGeom();
+    return { x: kg.pivot.x, y: kg.pivot.y, k: getTransmissionLayout().k, cableDir: -1 };
   }
   const p = getKickStarterPivotPosition();
   const k = 1 / Math.max(1e-6, (gasModel.mPerPx || 0.00035) * 1000);

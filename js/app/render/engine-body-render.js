@@ -6,13 +6,9 @@ import { engineThermal, getHotMetalColor, rgbCss } from "../../engine-core/two-s
 import { getThermalWallZones } from "./thermal-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getTransferWindowBounds } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { areCaseBoltsVisible, isAsmFastenerOn } from "../assembly/engine-assembly.js";
+import { drawUnifiedCaseSeam } from "./transmission-render.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "CASTING", { get: () => CASTING, configurable: true, enumerable: true });
-REG.buildCastingFins = buildCastingFins;
-REG.drawCastingFinGlow = drawCastingFinGlow;
-REG.roundRectPath = roundRectPath;
-REG.drawEngineCasting = drawEngineCasting;
 
 /**
  * Внешний корпус двигателя (литьё): толстые стенки вокруг газовых полостей, отдельная
@@ -354,7 +350,7 @@ function drawEngineCasting(g, fins) {
   g.strokePath();
   ctx.stroke();
   // Полная модель: картер коленвала и коробка — одна отливка, наружной кромки между ними нет.
-  if (unified && typeof REG.drawUnifiedCaseSeam === "function") REG.drawUnifiedCaseSeam();
+  if (unified) drawUnifiedCaseSeam();
   const zones = typeof getThermalWallZones === "function" && engineThermal.initialized
     ? getThermalWallZones(g)
     : [{ clip: { x0: -W, y0: -H, x1: 2 * W, y1: 2 * H }, T: 293 }];
@@ -452,7 +448,7 @@ function drawEngineCasting(g, fins) {
   ctx.fillStyle = "#2c3340";
   ctx.fillRect(baseL, f.baseY - 0.6, baseR - baseL, 1.8);
   // Крепёж снятой (или снимаемой) детали рисует engine-assembly.js — гайки откручиваются.
-  const fastenerOn = (id) => typeof REG.isAsmFastenerOn !== "function" || REG.isAsmFastenerOn(id);
+  const fastenerOn = (id) => isAsmFastenerOn(id);
   if (fastenerOn("cylinder")) {
     drawNutSide(baseL + 6, f.baseY - 15, 10, 7);
     drawNutSide(baseR - 6, f.baseY - 15, 10, 7);
@@ -510,7 +506,7 @@ function drawEngineCasting(g, fins) {
   }
 
   // Болты по разъёму картера (при раскрытом картере вывернуты — engine-assembly.js).
-  const caseBolts = typeof REG.areCaseBoltsVisible === "function" ? REG.areCaseBoltsVisible() : true;
+  const caseBolts = areCaseBoltsVisible();
   for (const b of caseBolts ? getCrankcaseBolts(g, caseOuterR, lugs) : []) {
     ctx.beginPath();
     ctx.arc(b.x, b.y, 7.5, 0, Math.PI * 2);
@@ -538,6 +534,5 @@ function drawEngineCasting(g, fins) {
   }
 }
 
-Object.defineProperty(REG, "CASTING", { value: CASTING, writable: false, configurable: true, enumerable: true });
 
 export { CASTING, buildCastingFins, castingColor, drawBoltHead, drawCastingFin, drawCastingFinGlow, drawEngineCasting, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX, roundRectPath, traceFin };

@@ -187,18 +187,6 @@ const REG_ALLOWED_GROUPS = [
     "drawScene", "engineLocalFromWorld", "fitMobileViewToScene", "getIdleThrottleBase", "getKickGeom", "getSceneWorldBounds", "handleGeometryEditorPointerDown", "handleGeometryEditorPointerMove",
     "handleGeometryEditorPointerUp", "isElectricStarterEnabled", "isFuelTapHit", "isFullDrivetrainActive", "isGeometryEditorActive", "recoverSimulation", "requestGearShift", "runAudioStep",
     "runSimulationStep", "toggleFuelTap", "updateIgnitionMapView", "updateMobileButtons", "updateRepairTab", "updateStats"
-  ]],
-  ["ссылка «вперёд» на модуль приложения — Э1.9: прямой import", [
-    "applyPose", "areCaseBoltsVisible", "buildCastingFins", "buildExhaustPipeRoute", "carbSpec", "CASTING", "describeEngineCondition", "describeThermalCondition",
-    "drawAsmPartInEngine", "drawAssemblyFasteners", "drawAssemblyOverlay", "drawCastingFinGlow", "drawCrankAndRod", "drawElectricStarterMotor", "drawEngineBodyLayer", "drawEngineBodyStack",
-    "drawEngineCasting", "drawExhaustPipeExteriorShading", "drawFreeRodFx", "drawFreeRodNicks", "drawHandlebar", "drawMobileHandlebar", "drawOpenCaseOverlay", "drawPistonOnFreeRod",
-    "drawPistonPart", "drawScuffAndSeizure", "drawSparkPlugHole", "drawSparkPlugPart", "drawUnifiedCaseSeam", "drawWearEngineOverlay", "drawWearPistonOverlay", "drawYzKickStarter",
-    "EXHAUST_PIPE_WALL_MM", "exhaustPipeRoute", "exhaustSmoke", "flowField", "freeRod", "getAsmEngineLocalPose", "getAssemblyFlowMask", "getCasePieces",
-    "getCrankAngleOffsetRad", "getCylinderTiltRad", "getExhaustPipeBounds", "getExhaustPipePoint", "getExhaustPxPerMm", "getFullKickGeom", "getHandlebarHit", "getIntakeRunnerBounds",
-    "getMasterVolumeGain", "getMobileControlsHeight", "getRemovedPartNames", "getRodConstraint", "getTransmissionLayout", "getWearReedPetalFraction", "getYzKickPoints", "handleAssemblyPointerDown",
-    "handleAssemblyPointerMove", "isAltEngineView", "isAsmFastenerOn", "isAssemblyPartInPlace", "isEngineAssemblyIntact", "isExteriorView", "layoutMobileControls", "navigateScreen",
-    "onEnginePartsReplaced", "onScreenChange", "roundRectPath", "screenAllows", "showAssemblyMessage", "traceExhaustPipeBand", "updateCarbReadout", "updateElectricStarterReadout",
-    "updateExhaustSmoke", "updateFreeRod", "updateThermalReadout"
   ]]
 ];
 const REG_ALLOWED = Object.fromEntries(REG_ALLOWED_GROUPS.flatMap(([why, keys]) => keys.map((k) => [k, why])));

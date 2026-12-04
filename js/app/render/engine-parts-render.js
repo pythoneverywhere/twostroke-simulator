@@ -1,20 +1,15 @@
-import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
 import { drawSideTransferPorts } from "./section-render.js";
 import { getCylinderSectionGeom, getPistonCrownTopY, getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { engineThermal, getHotMetalColor, lerpRgb, rgbCss } from "../../engine-core/two-stroke/thermal.js";
 import { drawThermalBody, drawThermalWalls, getPistonFillStyle } from "./thermal-render.js";
-import { getCastingFrame, getLeftCavityX } from "./engine-body-render.js";
+import { CASTING, getCastingFrame, getLeftCavityX, roundRectPath } from "./engine-body-render.js";
 import { getWristPinPos } from "./crank-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
+import { drawWearPistonOverlay } from "./wear-effects.js";
+import { isAssemblyPartInPlace } from "../assembly/engine-assembly.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-REG.drawEngineBodyStack = drawEngineBodyStack;
-REG.drawEngineBodyLayer = drawEngineBodyLayer;
-REG.drawSparkPlugPart = drawSparkPlugPart;
-REG.drawSparkPlugHole = drawSparkPlugHole;
-REG.drawPistonPart = drawPistonPart;
 
 /**
  * Детали двигателя по отдельности (для разборки — engine-assembly.js):
@@ -64,7 +59,7 @@ function getCastingSplitLines(g) {
 
 /** Наружный радиус литья картера коленвала. */
 function getCrankcaseOuterR() {
-  return engineGeom.crankcaseRx + 6 + REG.CASTING.wall;
+  return engineGeom.crankcaseRx + 6 + CASTING.wall;
 }
 
 /** Отсечь область отливки id ∈ {head, cylinder, caseHalf} (нужен ctx.save() снаружи). */
@@ -106,13 +101,13 @@ function drawEngineBodyLayer(id, g, inPlace) {
   clipToCastingPart(id, g);
   drawEngineBodyStack(g);
   ctx.restore();
-  if (!inPlace || typeof REG.isAssemblyPartInPlace !== "function") return;
+  if (!inPlace) return;
   const f = getCastingFrame(g);
-  if (id === "cylinder" && !REG.isAssemblyPartInPlace("head")) {
+  if (id === "cylinder" && !isAssemblyPartInPlace("head")) {
     // Деку цилиндра видно сверху: шпильки головки и чистая плоскость стыка.
     for (const x of [g.boreX - f.w * 0.5, g.rightWallX + f.w * 0.5]) drawStud(x, g.jointY, 26);
   }
-  if (id === "caseHalf" && !REG.isAssemblyPartInPlace("cylinder")) {
+  if (id === "caseHalf" && !isAssemblyPartInPlace("cylinder")) {
     const baseL = getLeftCavityX(g, f.baseY - 4) - f.w - 9;
     const baseR = g.rightWallX + f.w + 9;
     for (const x of [baseL + 6, baseR - 6]) drawStud(x, f.baseY, 34);
@@ -212,7 +207,7 @@ function drawExhaustPortWindows(g) {
     grad.addColorStop(1, "#323a45");
     ctx.fillStyle = grad;
     ctx.beginPath();
-    REG.roundRectPath(ax0, a.top, ax1 - ax0, a.bottom - a.top, r);
+    roundRectPath(ax0, a.top, ax1 - ax0, a.bottom - a.top, r);
     ctx.fill();
     ctx.strokeStyle = "rgba(150, 172, 200, 0.55)";
     ctx.lineWidth = 0.8;
@@ -231,7 +226,7 @@ function drawSparkPlugPart(g) {
   const seatY = getCastingFrame(g).headTopY;
   const px = (v) => v / mm;
   const threadHalf = px(7);
-  const hexHalf = px(REG.CASTING.plugHexMm * 0.5);
+  const hexHalf = px(CASTING.plugHexMm * 0.5);
   const hexH = px(8.5);
   const insTop = seatY - hexH - px(22);
   ctx.save();
@@ -428,7 +423,7 @@ function drawPistonPart(pistonY) {
   ctx.restore();
 
   // Износ и поломки поршня и кольца (wear-effects.js).
-  REG.drawWearPistonOverlay(P.left, P.right, pistonY, P.bottom);
+  drawWearPistonOverlay(P.left, P.right, pistonY, P.bottom);
 }
 
 /** Канавки и сечения кольца в обеих стенках; цвет — температура кольца (thermal.js). */

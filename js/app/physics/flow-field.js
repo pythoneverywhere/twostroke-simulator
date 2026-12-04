@@ -1,4 +1,3 @@
-import { REG } from "../../engine-core/registry.ts";
 import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticleRadius, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
 import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getCarbSlideDownstreamX, getCarbSlideGap } from "../../engine-core/two-stroke/carburetor.ts";
@@ -7,11 +6,9 @@ import { exhaustPipe, getExhaustPipeCell, getExhaustPipeFrameVelocity, isExhaust
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPassThroughOpenings, getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { getCylinderSectionGeom, getPistonCrownTopY } from "../../engine-core/two-stroke/cylinder-section.js";
+import { getAssemblyFlowMask } from "../assembly/assembly-physics.js";
+import { getExhaustPipePoint, getExhaustPxPerMm } from "../render/exhaust-pipe-render.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
-Object.defineProperty(REG, "flowField", { get: () => flowField, configurable: true, enumerable: true });
-REG.getExhaustPipeBounds = getExhaustPipeBounds;
-REG.getIntakeRunnerBounds = getIntakeRunnerBounds;
 
 /**
  * Визуальный слой газа поверх термодинамической модели (gas-model.js).
@@ -207,7 +204,7 @@ function classifyFlowRegionAt(cx, cy, staticCls, pistonY) {
 }
 
 function rebuildFlowRegions(pistonY) {
-  flowField.asmMask = typeof REG.getAssemblyFlowMask === "function" ? REG.getAssemblyFlowMask() : null;
+  flowField.asmMask = getAssemblyFlowMask();
   const { cols, rows, cell, staticClass, region } = flowField;
   for (const list of flowField.regionCells) list.length = 0;
   for (let y = 0; y < rows; y += 1) {
@@ -1063,7 +1060,7 @@ const pipeTracerTmp = {};
 function isPipeTracerModelReady() {
   // Снятый резонатор: частиц в трубе нет, выхлоп вылетает из фланца.
   if (exhaustPipe.removed) return false;
-  return exhaustPipe.initialized && typeof REG.getExhaustPipePoint === "function";
+  return exhaustPipe.initialized;
 }
 
 /** Частица уходит из канала выпуска через фланец в трубу. */
@@ -1084,7 +1081,7 @@ function enterPipeTracer(p) {
 }
 
 function placePipeTracer(p) {
-  const pt = REG.getExhaustPipePoint(p.ps, p.lat, pipeTracerTmp);
+  const pt = getExhaustPipePoint(p.ps, p.lat, pipeTracerTmp);
   p.x = pt.x;
   p.y = pt.y;
   return pt;
@@ -1146,7 +1143,7 @@ function reconcilePipeTracers() {
   const P = exhaustPipe;
   const k = getParticlesPerDensityArea() * PIPE_TRACER_DENSITY_SCALE;
   const dxMm = P.dx * 1000;
-  const pxPerMm = REG.getExhaustPxPerMm();
+  const pxPerMm = getExhaustPxPerMm();
   const nBins = Math.ceil((P.n - P.nDuct) / PIPE_TRACER_BIN);
   const lists = [];
   for (let b = 0; b < nBins; b += 1) lists.push({ O: [], F: [], E: [] });
@@ -1220,6 +1217,5 @@ function reconcilePipeTracers() {
 globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
 globalThis.TwostrokeModules.flowField = flowField;
 
-Object.defineProperty(REG, "flowField", { value: flowField, writable: false, configurable: true, enumerable: true });
 
 export { EXHAUST_FLAME_T, EXHAUST_FREE_TAU, EXHAUST_TRACER_TAU, FLOW_REGION_CRANK, FLOW_REGION_CYL, FLOW_REGION_EXHAUST, FLOW_REGION_INTAKE, FLOW_REGION_NONE, FLOW_SOLVER_ITERATIONS, FLOW_SOR_OMEGA, FLOW_STATIC_GRAY, FLOW_STATIC_NONE, FLOW_STATIC_PIPE, FLOW_STATIC_RUNNER, PARTICLE_FREE_TTL, PARTICLE_MAX_MOVE_PER_FRAME, PARTICLE_TARGET_COUNT, PARTICLE_TARGET_COUNT_SIMPLIFIED, PIPE_TRACER_BIN, PIPE_TRACER_DENSITY_SCALE, PIPE_TRACER_MAX, PIPE_TRACER_MAX_MOVE_MM, PIPE_TRACER_MAX_SIMPLIFIED, PORT_PAIRS, advectPipeTracer, advectTracer, applyPortFluxes, buildFlowBoundaryConditions, classifyFlowRegionAt, collectSideTransferCells, ensureFlowFieldGrid, enterPipeTracer, flowField, getExhaustPipeBounds, getFlowCellIndex, getFlowRegionAt, getIntakeRunnerBounds, getParticlesPerDensityArea, getPipeCellIndexAt, getPortCentroid, getRegionGasT, getRegionPortFlows, getSinkPoint, getSinkPort, getSparkPlugPoint, isAssemblyVentFace, isFacePassable, isPipeTracerModelReady, isThroughAssemblyVent, pickSpawnPoint, pipeTracerTmp, placePipeTracer, pushParticleOutOfSolid, randomPointInCell, rebuildFlowRegions, rebuildFlowStaticClasses, reconcilePipeTracers, reconcileTracers, relaxTracerDensity, releaseTracerThroughVent, releaseTracerToAtmosphere, sampleFlowVelocity, sampleTracerVelocity, sampleTumbleVelocity, setFaceOutVelocity, solveFlowPotential, spawnTracer, updateMixtureParticles, updatePressureField, updatePressureVisualization, updateScavengeTumble };

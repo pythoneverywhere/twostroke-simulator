@@ -9,7 +9,6 @@ import { normalizeWearSnapshot } from "../wear-snapshot.ts";
 import { AFR_STOICH, gasModel, getTimeScale } from "./gas-model.js";
 import { drivetrain } from "./drivetrain.js";
 
-// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
 /**
  * Износ и разрушение деталей двигателя.

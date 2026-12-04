@@ -1,10 +1,11 @@
-import { REG } from "../../engine-core/registry.ts";
 import { PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, ctx, mixtureParticleRadius, mixtureParticles, normalizeParticleSpecies, setMixtureParticleRadius, setUnifiedGrayPath, unifiedGrayPath } from "../core.js";
 import { buildUnifiedGrayPath, getPistonSolidBounds, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { AFR_STOICH, P_AMB, gasModel } from "../../engine-core/two-stroke/gas-model.js";
 import { getCylinderSectionGeom, getPistonCrownTopY } from "../../engine-core/two-stroke/cylinder-section.js";
+import { flowField, getExhaustPipeBounds, getIntakeRunnerBounds } from "../physics/flow-field.js";
+import { isExteriorView } from "./exterior-render.js";
 
 function applyParticleRadius() {
   setMixtureParticleRadius(2.0);
@@ -80,8 +81,8 @@ function drawPressureField() {
   const cCrank = colorOf(vol.crank.p);
   const cCyl = colorOf(vol.cyl.p);
   const cExhaust = colorOf(vol.exhaust.p);
-  const runner = REG.getIntakeRunnerBounds();
-  const pipe = REG.getExhaustPipeBounds();
+  const runner = getIntakeRunnerBounds();
+  const pipe = getExhaustPipeBounds();
   const pistonY = getPistonY();
   const boreLeft = engineGeom.cylinderX + 16;
   const boreRight = engineGeom.cylinderX + engineGeom.cylinderW - 16;
@@ -127,7 +128,7 @@ function drawPressureField() {
   g.lineTo(ps.right, ps.bottom);
   g.quadraticCurveTo((ps.left + ps.right) * 0.5, ps.bottom - 2 * ps.concavity, ps.left, ps.bottom);
   g.closePath();
-  const asmMask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  const asmMask = flowField.asmMask;
   if (!asmMask || asmMask.pistonGuided) g.fill();
   if (!asmMask || !asmMask.noCrank) {
     g.beginPath();
@@ -136,7 +137,7 @@ function drawPressureField() {
   }
   // Снятые головка / цилиндр: там, где они были, газа больше нет — атмосфера.
   if (asmMask && (asmMask.noHead || asmMask.noCylinder)) {
-    const r = REG.getIntakeRunnerBounds();
+    const r = getIntakeRunnerBounds();
     g.beginPath();
     g.rect(-BIG, -BIG, 2 * BIG, BIG + (asmMask.noCylinder ? asmMask.deckY : asmMask.jointY));
     if (asmMask.noCylinder) g.rect(r.left - 40, r.top - 4, r.right - r.left + 80, r.bottom - r.top + 8);
@@ -154,7 +155,7 @@ function drawPressureField() {
 // Пределы воспламенения те же, что в gas-model: 0.55 < φ < 1.9.
 function getRegionMixturePhi() {
   const phis = [1, 1, 1, 1, 1];
-  const keys = REG.flowField && REG.flowField.regionVolumeKey;
+  const keys = flowField && flowField.regionVolumeKey;
   if (!keys || !gasModel || !gasModel.vol) return phis;
   for (let r = 1; r <= 4; r += 1) {
     const v = gasModel.vol[keys[r]];
@@ -219,7 +220,7 @@ function drawMixtureParticles() {
   const pistonY = getPistonY();
   const mixturePhi = getRegionMixturePhi();
   // Вид «целиком»: внутренности закрыты, видно только выхлоп в атмосфере.
-  const exterior = typeof REG.isExteriorView === "function" && REG.isExteriorView();
+  const exterior = isExteriorView();
   for (const p of mixtureParticles) {
     // Снаружи свежий заряд (воздух, пары бензина) не виден — только дым выхлопа в атмосфере.
     // Исключение — смесь, бьющая из отверстия свечи / раскрытого мотора (разборка).
@@ -278,7 +279,7 @@ function drawMixtureParticles() {
   }
 
   if (exterior) return;
-  const asmMask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  const asmMask = flowField.asmMask;
   if (asmMask && (asmMask.noCylinder || asmMask.noHead || !asmMask.pistonGuided)) return;
   // Light highlight shows what portion is trapped above piston before spark.
   ctx.fillStyle = "rgba(140, 255, 190, 0.06)";
