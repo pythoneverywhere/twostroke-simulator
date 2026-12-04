@@ -177,7 +177,9 @@ import { coreStorage } from "../env.ts";
       const raw = coreStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       return JSON.parse(raw);
-    } catch {
+    } catch (err) {
+      // Не молча (Э1.12): сохранённая геометрия потеряна — мотор будет заводским.
+      console.warn(`Геометрия редактора (${STORAGE_KEY}) повреждена или недоступна — взята заводская.`, err);
       return null;
     }
   }

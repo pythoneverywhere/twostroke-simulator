@@ -296,18 +296,55 @@ for (const kind of ["2t", "4t"]) {
     await page.waitForTimeout(600);
   }
   console.log(`перезагрузки #/dyno: ${RELOADS} раз подряд — ошибок ${errors.length}`);
-  // Сервер разработки: сбой физики громкий — в консоль со стеком и баннер (собранная версия — тихо).
-  if (!process.env.SMOKE_PREVIEW) {
-    const seen = [];
-    page.on("console", (m) => { if (m.type() === "error") seen.push(m.text()); });
-    await page.evaluate(() => window.TwostrokeRegistry.recoverSimulation("проверка smoke", new Error("искусственный сбой")));
-    await page.waitForTimeout(200);
-    const loud = seen.some((t) => t.includes("сбой №") && t.includes("искусственный сбой") && t.includes("at "));
-    const banner = await page.evaluate(() => (document.getElementById("faultBanner")?.textContent || "").includes("искусственный сбой"));
-    errors.length = 0; // эта ошибка — ожидаемая
-    if (!loud || !banner) errors.push(`сбой физики в dev не громкий: консоль со стеком ${loud}, баннер ${banner}`);
-    console.log(`сбой физики на сервере разработки: в консоли со стеком — ${loud ? "да" : "нет"}, баннер — ${banner ? "да" : "нет"}`);
-  }
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+// Э1.12: сбой физики не проходит молча — ни на сервере разработки, ни в собранной версии (SMOKE_PREVIEW),
+// ни у 2Т, ни у 4Т. Настоящим путём: исключение в шаге физики (кадр orchestrator.js → recoverSimulation),
+// затем NaN без исключения. Ждём: консоль (у исключения — со стеком) и баннер.
+for (const kind of ["2t", "4t"]) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  const seen = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") seen.push(m.text()); });
+  await page.addInitScript(() => localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} })));
+  await page.goto(`http://localhost:5181/index.html?engine=${kind}#/dyno`);
+  await page.waitForTimeout(1500);
+  seen.length = 0;
+  const banner = () => page.evaluate(() => document.getElementById("faultBanner")?.textContent || "");
+  // 1) исключение в шаге: подменённый шаг бросает один раз
+  await page.evaluate(() => {
+    const R = window.TwostrokeRegistry;
+    const real = R.runSimulationStep;
+    R.runSimulationStep = () => { R.runSimulationStep = real; throw new Error("искусственный сбой"); };
+  });
+  await page.waitForTimeout(400);
+  const exLog = seen.some((t) => t.includes("сбой физики №") && t.includes("искусственный сбой") && t.includes("at "));
+  const exBanner = (await banner()).includes("искусственный сбой");
+  // 2) NaN без исключения (через 2.5 с — новая серия: в собранной версии в консоль пишется первый сбой серии)
+  await page.waitForTimeout(2500);
+  seen.length = 0;
+  await page.evaluate((kind) => {
+    if (kind === "4t") window.FourStrokeState.omega = NaN;
+    else window.TwostrokeModules.thermal.engineThermal.T.head = NaN; // ω газовой модели каждый кадр берётся из оборотов
+  }, kind);
+  await page.waitForTimeout(400);
+  // NaN ловит проверка кадра («NaN в физике») — или раньше исключение в коде, который его прочёл; оба — громко.
+  const nanLog = seen.some((t) => t.includes("сбой физики №"));
+  const nanBanner = (await banner()).includes("сбой физики №");
+  seen.length = 0;
+  // после сброса мотор снова считается
+  await page.waitForTimeout(600); // несколько кадров после сброса: и физика, и картинка — без новых ошибок
+  const afterReset = [...seen];
+  const finite = afterReset.length === 0 && await page.evaluate((kind) => kind === "4t"
+    ? Number.isFinite(window.FourStrokeState.omega) && Number.isFinite(window.FourStrokeState.th)
+    : Number.isFinite(window.TwostrokeModules.gasModel.omega) && Number.isFinite(window.TwostrokeModules.thermal.engineThermal.T.head), kind);
+  for (const t of afterReset) errors.push("после сброса: " + t.slice(0, 300));
+  const mode = process.env.SMOKE_PREVIEW ? "собранная версия" : "сервер разработки";
+  console.log(`сбой физики ${kind}, ${mode}: исключение — консоль со стеком ${exLog ? "да" : "НЕТ"}, баннер ${exBanner ? "да" : "НЕТ"}; NaN — консоль ${nanLog ? "да" : "НЕТ"}, баннер ${nanBanner ? "да" : "НЕТ"}; после сброса числа конечные и ошибок нет — ${finite ? "да" : "НЕТ"}`);
+  if (!exLog || !exBanner || !nanLog || !nanBanner || !finite) errors.push(`сбой физики ${kind} прошёл молча или не сбросился`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

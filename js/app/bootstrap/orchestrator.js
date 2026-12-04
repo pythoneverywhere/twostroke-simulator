@@ -17,11 +17,13 @@ import { takeRiderInputs } from "../../ui/input/rider-input.ts";
 import { applyRiderInputs } from "../../engine-core/two-stroke/rider-apply.ts";
 import { getEngineKind } from "../../engine-core/env.ts";
 import { attachLiveEngine } from "../../ui/profile/profile-store.ts";
+import { createFaultCounter, reportPhysicsFault, showFaultBanner } from "../../ui/hud/fault-banner.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
 
-const frameGuard = { faults: 0, lastFaultMs: -1e9 };
+// Счётчик сбоев физики (ui/hud/fault-banner.ts) и время последней ошибки отрисовки.
+const frameGuard = Object.assign(createFaultCounter(), { lastDrawFaultMs: -1e9 });
 
 /** NaN/∞ в ключевых величинах физики — модель «взорвалась», дальше считать бессмысленно. */
 function isSimulationStateBroken() {
@@ -34,53 +36,26 @@ function isSimulationStateBroken() {
   return false;
 }
 
-/** Сообщение поверх сцены (сбой физики и что с ним сделано). */
-function showFaultBanner(text) {
-  let el = document.getElementById("faultBanner");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "faultBanner";
-    el.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;max-width:min(720px,92vw);"
-      + "padding:10px 14px;border-radius:10px;background:rgba(120,30,30,.92);color:#fff;font:13px/1.4 system-ui,sans-serif;"
-      + "white-space:pre-line;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4)";
-    el.title = "Нажмите, чтобы закрыть";
-    el.addEventListener("click", () => el.remove());
-    document.body.appendChild(el);
-  }
-  el.textContent = text;
-}
-
 /**
  * Восстановление после сбоя. Одиночный сбой — сброс симуляции. Если сбои идут подряд
  * (каждый кадр), сброс не помогает: виновата сама геометрия — откатываемся к заводской
  * (сохранённая сохраняется в резервный ключ) и, если и это не помогло, сбрасываем тепло.
+ *
+ * Сбой не проходит молча (Э1.12) ни на сервере разработки, ни в собранной версии: каждый —
+ * баннер и консоль со стеком (в собранной версии консоль — первый сбой серии и сводка раз в 2 с).
  */
-// Сервер разработки (vite dev): сбои физики не прячутся — каждый в консоль со стеком и баннером.
-// В собранной версии — как раньше: в консоль не чаще раза в 2 с, баннер — когда сбои повторяются.
-const DEV_LOUD_FAULTS = Boolean(import.meta.env && import.meta.env.DEV);
-
 function recoverSimulation(reason, err) {
-  frameGuard.faults += 1;
-  const now = performance.now();
-  const msg = err ? `${reason}: ${err && err.message ? err.message : err}` : reason;
-  if (DEV_LOUD_FAULTS) {
-    // NaN без исключения — стека нет: показываем, что «взорвалось».
-    const state = err ? "" : ` (об/мин ${engine.rpm}, угол ${engine.crankAngle}, ω газовой модели ${REG.gasModel && REG.gasModel.omega})`;
-    console.error(`Симуляция сброшена (сбой №${frameGuard.faults}): ${reason}${state}\n${err && err.stack ? err.stack : err || ""}`);
-    showFaultBanner(`Сбой физики №${frameGuard.faults} — симуляция сброшена (сервер разработки, подробности в консоли).\n${msg}`);
-  }
-  if (now - frameGuard.lastFaultMs > 2000) {
-    if (!DEV_LOUD_FAULTS) console.error("Симуляция сброшена:", reason, err || "");
-    frameGuard.burst = 0;
-  }
-  frameGuard.burst = (frameGuard.burst || 0) + 1;
-  frameGuard.lastFaultMs = now;
-  frameGuard.lastMessage = msg;
+  // NaN без исключения — стека нет: показываем, что «взорвалось».
+  const state = err ? "" : `об/мин ${engine.rpm}, угол ${engine.crankAngle}, ω газовой модели ${REG.gasModel && REG.gasModel.omega}`;
+  const burst = reportPhysicsFault(frameGuard, "Симуляция 2Т", reason, err, state, "симуляция сброшена");
+  const msg = frameGuard.lastMessage;
   try {
-    if (frameGuard.burst === 5 && typeof geoEditor !== "undefined") {
+    if (burst === 5 && typeof geoEditor !== "undefined") {
       try {
         localStorage.setItem("twostroke.geometry-editor-config.broken-backup", JSON.stringify(geoEditor.appliedRaw));
-      } catch { /* хранилище недоступно */ }
+      } catch (e) {
+        console.error("Резервная копия геометрии не сохранена", e);
+      }
       const defaults = cloneRawGeometry(globalThis.GeometrySharedConfig.normalizeGeometry(globalThis.GeometrySharedConfig.DEFAULT_GEOMETRY));
       EngineModel.rebuildEngineGeometry(defaults);
       geoEditor.appliedRaw = cloneRawGeometry(defaults);
@@ -89,7 +64,9 @@ function recoverSimulation(reason, err) {
       if (typeof setExhaustPipeProfile === "function") {
         try {
           localStorage.setItem("twostroke.exhaust-pipe-profile.broken-backup", JSON.stringify({ points: geoEditor.appliedPipe }));
-        } catch { /* хранилище недоступно */ }
+        } catch (e) {
+          console.error("Резервная копия профиля трубы не сохранена", e);
+        }
         geoEditor.appliedPipe = cloneExhaustPipeProfile(setExhaustPipeProfile(null));
         saveExhaustPipeProfile(geoEditor.appliedPipe);
       }
@@ -97,8 +74,9 @@ function recoverSimulation(reason, err) {
       console.error("Сбои повторяются — геометрия возвращена к заводской. Последняя ошибка:", msg, err && err.stack ? err.stack : "");
       showFaultBanner(`Физика сбоила на каждом кадре — геометрия двигателя и резонатор возвращены к заводским (ваши сохранены в резерв).\nОшибка: ${msg}`);
     }
-    if (frameGuard.burst === 15 && typeof REG.engineThermal !== "undefined") {
+    if (burst === 15 && typeof REG.engineThermal !== "undefined") {
       REG.engineThermal.initialized = false;
+      console.error("Сбои повторяются и с заводской геометрией — сброшено тепловое состояние. Последняя ошибка:", msg);
       showFaultBanner(`Физика продолжает сбоить даже с заводской геометрией — сброшено тепловое состояние.\nОшибка: ${msg}`);
     }
     if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
@@ -110,6 +88,7 @@ function recoverSimulation(reason, err) {
     engine.crankAngle = 0;
   } catch (e) {
     console.error("Не удалось сбросить симуляцию", e);
+    showFaultBanner(`Сбой физики, и сбросить симуляцию не удалось — перезагрузите страницу.\n${msg}\nСброс: ${e && e.message ? e.message : e}`);
   }
 }
 
@@ -208,4 +187,4 @@ function startApp() {
 
 startApp();
 
-export { frame, frameGuard, isSimulationStateBroken, recoverSimulation, showFaultBanner, startApp };
+export { frame, frameGuard, isSimulationStateBroken, recoverSimulation, startApp };

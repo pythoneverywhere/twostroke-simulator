@@ -3428,5 +3428,14 @@ import { floatCloseLevel } from "../engine-core/carb-model.ts";
     return Math.hypot(p.x - c.x, p.y - c.y) <= Math.max(9, 14 / view.s);
   }
 
-  root.FourStrokeRender = { edit: EDIT, draw, KICK, sump, fitView, view, SCENE, toWorld, hitColdStart, hitColdStartPx, hitHotStartPx, hitTapPx, particles: PS };
+  /** После сбоя физики (fs-mode.js recoverSimulation, Э1.12): состояние картинки могло набрать NaN — заново. */
+  function resetVisuals() {
+    sump.eta.fill(0);
+    sump.vel.fill(0);
+    sump.tilt = 0;
+    sump.base = null;
+    Object.assign(PS, FP.create());
+    Object.assign(oilVis, { phase: {}, drops: [], carry: {}, drain: null, wave: 0 });
+  }
+  root.FourStrokeRender = { edit: EDIT, draw, KICK, sump, fitView, view, SCENE, toWorld, hitColdStart, hitColdStartPx, hitHotStartPx, hitTapPx, particles: PS, resetVisuals };
 })(window);

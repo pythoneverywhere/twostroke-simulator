@@ -10,6 +10,7 @@ import { isStarterButtonPressed } from "../engine-core/two-stroke/electric-start
 import { showWearBanner } from "../app/render/wear-effects.js";
 import { isKillSwitchActive, kickStarter, throttleHandle } from "../engine-core/two-stroke/engine-state.ts";
 import { geoEditor } from "../app/editor/editor-state.js";
+import { createFaultCounter, reportPhysicsFault } from "../ui/hud/fault-banner.ts";
 import { kickStarterTorque, updateKickStarter, updateThrottleHandle } from "../engine-core/two-stroke/controls.ts";
 import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
 
@@ -584,14 +585,21 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
   };
   W.updateIgnitionMapView = () => {};
   W.runAudioStep = () => {};
+  // Сбой шага 4Т (Э1.12): после исключения состояние могло остаться недосчитанным — мотор
+  // сбрасывается всегда, не только при NaN; баннер и консоль со стеком — как у 2Т.
+  const fsFaults = createFaultCounter();
   W.recoverSimulation = (reason, err) => {
-    console.error("4Т: сбой шага", reason, err || "");
-    if (!Number.isFinite(st.omega) || !Number.isFinite(st.th)) {
-      const fresh = FS.createEngine();
-      Object.assign(st, fresh);
-      applyInputs();
-      notify("Физика сбилась — мотор сброшен.", "danger");
-    }
+    const state = err ? "" : `ω ${st.omega}, угол ${st.th}`;
+    reportPhysicsFault(fsFaults, "4Т", reason, err, state, "мотор сброшен");
+    const fresh = FS.createEngine();
+    // Поля, которые физика и картинка создают лениво (сеть маслоканалов oilNet, fxT, …), тоже могли
+    // набрать NaN: убираем всё, чего нет у нового мотора, кроме привязки кикстартера (ставится один раз).
+    const kickTorqueFn = st.kickTorqueFn;
+    for (const k of Object.keys(st)) if (!(k in fresh)) delete st[k];
+    Object.assign(st, fresh, { kickTorqueFn });
+    applyInputs();
+    FR.resetVisuals();
+    notify("Физика сбилась — мотор сброшен.", "danger");
   };
 
   /* ───────────── Сборка на рисунке: точки тянут мышью/пальцем (как редактор геометрии 2Т) ───────────── */
@@ -736,6 +744,11 @@ import { PHYSICS_TICK_SEC } from "../engine-core/two-stroke/physics-step.ts";
     }
     if (fsClock.carry < 0) fsClock.carry = 0;
     if (st.sound) engineSound.flush();
+    // NaN без исключения (общая проверка кадра смотрит на состояние 2Т) — не молча (Э1.12).
+    if (!Number.isFinite(st.omega) || !Number.isFinite(st.th)) {
+      W.recoverSimulation("NaN в физике");
+      return 0;
+    }
     return ((st.th / DEG) % 360 + 360) % 360;
   };
 

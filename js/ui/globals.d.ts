@@ -5,3 +5,8 @@ interface Window {
   /** Поставить другой мотор (перезагрузка страницы с ?engine=…). */
   switchEngineKind?: () => void;
 }
+
+// import.meta.env от Vite (типов vite/client не подключаем). В Node (стенд, эталоны) env нет.
+interface ImportMeta {
+  readonly env?: { readonly DEV?: boolean };
+}

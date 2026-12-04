@@ -142,8 +142,7 @@ function getExhaustFlangeDiameterMm() {
 
 /** Начало трубы = выход канала в цилиндре. Вызывать после любой смены геометрии или профиля. */
 function syncExhaustPipeFlangeDiameter() {
-  let d = null;
-  try { d = getExhaustFlangeDiameterMm(); } catch { d = null; }
+  const d = getExhaustFlangeDiameterMm();
   if (d === null) return;
   const L = EXHAUST_PIPE_LIMITS;
   EXHAUST_PIPE_PROFILES.expansion[0].d = Math.round(Math.min(L.dMax, Math.max(L.dMin, d)) * 10) / 10;
@@ -151,9 +150,14 @@ function syncExhaustPipeFlangeDiameter() {
 
 function loadExhaustPipeProfile() {
   let raw = null;
+  const text = coreStorage.getItem(EXHAUST_PIPE_STORAGE_KEY);
   try {
-    raw = JSON.parse(coreStorage.getItem(EXHAUST_PIPE_STORAGE_KEY) || "null");
-  } catch { raw = null; }
+    raw = JSON.parse(text || "null");
+  } catch (err) {
+    // Не молча (Э1.12): сохранённый профиль потерян — труба будет заводской, а это другой мотор.
+    console.warn(`Профиль резонатора (${EXHAUST_PIPE_STORAGE_KEY}) повреждён — взят заводской.`, err, text);
+    raw = null;
+  }
   return setExhaustPipeProfile(raw && raw.points);
 }
 
