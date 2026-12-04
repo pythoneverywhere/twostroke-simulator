@@ -16,9 +16,9 @@ import { updateEngineCycle } from "./gas-model.js";
 import { updateClutchLever } from "./drivetrain.js";
 import { engine } from "./engine-state.ts";
 import { angleToDegrees } from "./engine-geometry.ts";
+// Длительность тика физики, с реального времени (240 Гц) — общая с записью ввода (engine-core/tick.ts).
+import { PHYSICS_TICK_SEC } from "../../engine-core/tick.ts";
 
-/** Длительность тика физики, с реального времени (240 Гц). */
-const PHYSICS_TICK_SEC: number = 1 / 240;
 // Сравнение накопленного времени с тиком — с запасом на ошибки округления (1/60 = 4 тика).
 const TICK_EPS = 1e-9;
 const physicsClock: { carry: number; ticks: number } = { carry: 0, ticks: 0 };

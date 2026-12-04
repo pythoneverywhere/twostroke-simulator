@@ -5,6 +5,7 @@
 import { REG } from "../registry.ts";
 import { chargeStarterBattery, electricStarter, getStarterBatteryOcv, getStarterBatteryR, isStarterButtonPressed, saveElectricStarterState, starterSpec } from "../physics/electric-starter.js";
 import { engineWear, saveEngineWear } from "../physics/wear.js";
+import { riderControls } from "../../ui/input/rider-input.ts";
 
 REG.updateElectricStarterReadout = updateElectricStarterReadout;
 
@@ -44,8 +45,8 @@ window.addEventListener("beforeunload", saveElectricStarterState);
   if (btn) btn.addEventListener("click", chargeStarterBattery);
   const cb = document.getElementById("electricStarter");
   if (cb) cb.addEventListener("change", () => {
-    electricStarter.buttonKey = false;
-    electricStarter.buttonPointer = false;
+    riderControls.starterKey = false;
+    riderControls.starterPointer = false;
     updateElectricStarterReadout(true);
   });
 }

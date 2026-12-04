@@ -13,6 +13,9 @@ import { engine } from "../physics/engine-state.ts";
 import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
 import { EngineModel } from "../../engine-model.js";
 import { drawCurrentScreen, screenAllows, startScreens } from "../../ui/main.ts";
+import { takeRiderInputs } from "../../ui/input/rider-input.ts";
+import { applyRiderInputs } from "../physics/rider-apply.ts";
+import { getEngineKind } from "../../engine-core/env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
@@ -121,7 +124,15 @@ function frame(now) {
 
   let angleDeg = 0;
   try {
-    angleDeg = REG.runSimulationStep(dt, simStepStart);
+    // Ввод водителя за кадр — в ядро, на границу тика (EngineCore.step). 4Т пока шагает своим
+    // кодом (fs-mode.js, до Э8): его органы управления — те же объекты, ввод пишется перед шагом.
+    const inputs = takeRiderInputs();
+    if (getEngineKind() === "4t") {
+      applyRiderInputs(inputs);
+      angleDeg = REG.runSimulationStep(dt, simStepStart);
+    } else {
+      angleDeg = REG.runSimulationStep(dt, simStepStart, inputs);
+    }
     if (isSimulationStateBroken()) {
       REG.recoverSimulation("NaN в физике");
       angleDeg = 0;

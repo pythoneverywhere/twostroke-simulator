@@ -49,6 +49,10 @@ export async function loadHeadless2T({ frameDtSec = 1 / Number(process.env.FRAME
       const n = Math.round(seconds / frameDtSec);
       for (let i = 0; i < n; i += 1) { sim.frame(); if (onFrame) onFrame(i); }
     },
+    /** Газ «пальцем»: ядро без интерфейса — прямо в ручку газа (до первого тика кадра, как ввод UI). */
+    throttle(hold, target = null) {
+      ev(`throttleHandle.isHolding = ${Boolean(hold)}; throttleHandle.pointerTarget = ${target === null ? "null" : Number(target)}`);
+    },
     key() { throw new Error("клавиш без браузера нет — управляйте через ev()"); },
     ev,
     close() {}

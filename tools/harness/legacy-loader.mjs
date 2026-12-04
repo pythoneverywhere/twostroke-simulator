@@ -185,6 +185,10 @@ export async function loadLegacySim({ page = "index.html", query = "", seed = 12
         if (onFrame) onFrame(i);
       }
     },
+    /** Газ «пальцем» (как перетаскиванием): через ввод водителя, как его даёт интерфейс. */
+    throttle(hold, target = null) {
+      sim.ev(`riderControls.throttleHold = ${Boolean(hold)}; riderControls.throttleTarget = ${target === null ? "null" : Number(target)}`);
+    },
     key(code, down = true) {
       const ev = new window.KeyboardEvent(down ? "keydown" : "keyup", { code, bubbles: true });
       window.dispatchEvent(ev);

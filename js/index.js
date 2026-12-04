@@ -24,6 +24,7 @@ import "./app/physics/controls.ts";
 import "./app/geometry/section-geometry.js";
 import "./app/audio/volume.js";
 import "./app/render/gas-render.js";
+import "./ui/input/rider-input.ts";
 import "./ui/input/kick-throttle.ts";
 import "./ui/viewport/scene-fit.ts";
 import "./ui/hud/stats.ts";

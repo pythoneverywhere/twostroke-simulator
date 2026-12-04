@@ -7,6 +7,8 @@ import { createServer, preview } from "vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, readdirSync } from "node:fs";
+import { workerProbe, maxOutputDeviation } from "./worker-probe.mjs";
+import { workerCore } from "./core-driver.mjs";
 
 const ROOT = process.env.SMOKE_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 function findChromium() {
@@ -71,6 +73,31 @@ for (const kind of ["2t", "4t"]) {
   await press("w", 1500);
   await page.waitForTimeout(800);
   const rpm = await page.evaluate(() => window.ENGINE_KIND === "4t" ? window.FourStrokeState.omega * 60 / 2 / Math.PI : window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI);
+  if (kind === "2t") {
+    // Стенд идёт через EngineCore (ТЗ Э1.3): тики ядра растут, его выход — это и есть мотор сцены.
+    await step("engine core", async () => {
+      const a = await page.evaluate(() => window.TwostrokeRegistry.engineCore.readOutputs());
+      await page.waitForTimeout(300);
+      const b = await page.evaluate(() => ({ o: window.TwostrokeRegistry.engineCore.readOutputs(), rpm: window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI }));
+      expect("EngineCore стенда не шагает", b.o.tick > a.tick);
+      expect(`EngineCore: обороты ${b.o.rpm} ≠ мотора сцены ${b.rpm}`, Math.abs(b.o.rpm - b.rpm) < 1e-6 * Math.max(1, b.rpm));
+    });
+    // Ядро в Web Worker (ТЗ Э1.4): тот же короткий прогон в Chromium и в Node (worker_threads).
+    await step("web worker", async () => {
+      const inBrowser = await page.evaluate(async (src) => {
+        const probe = (0, eval)(`(${src})`);
+        const core = await window.TwostrokeRegistry.createWorkerEngineCore();
+        try { return await probe(core); } finally { await core.close(); }
+      }, workerProbe.toString());
+      const nodeCore = await workerCore();
+      const inNode = await workerProbe(nodeCore);
+      await nodeCore.close();
+      const { worst, where } = maxOutputDeviation(inNode, inBrowser);
+      const last = inBrowser[inBrowser.length - 1];
+      expect("Web Worker: мотор не крутится на стенде", last.rpm > 8900 && last.powerW > 0);
+      console.log(`2t: Web Worker в Chromium: ${Math.round(last.rpm)} об/мин, ${(last.powerW / 1000).toFixed(2)} кВт; расхождение с Node (worker_threads) — наибольшее ${worst.toExponential(2)} (относительное${where ? `, ${where}` : ""}) — для сведения, Э9.3`);
+    });
+  }
   // все вкладки
   const tabs = await page.$$eval(".tab-btn", (bs) => bs.filter((b) => b.offsetParent !== null).map((b) => b.dataset.tab));
   await step("open menu", () => page.evaluate(() => document.getElementById("mobileMenuBtn")?.click()));

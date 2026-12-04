@@ -6,10 +6,11 @@ import { setStatText } from "../../ui/hud/stats.ts";
 import { drawCarburetor } from "../render/carburetor-render.js";
 import { getPistonKinematics, getScavengeSpec } from "../physics/gas-model.js";
 import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";
-import { engine, engineGeom, kickStarter, refreshChamberCornerRadii, throttleHandle } from "../physics/engine-state.ts";
+import { engine, engineGeom, kickStarter, refreshChamberCornerRadii } from "../physics/engine-state.ts";
 import { getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "../physics/engine-geometry.ts";
 import { cloneRawGeometry, geoEditor, isGeometryEditorActive } from "./editor-state.js";
 import { EngineModel } from "../../engine-model.js";
+import { riderControls } from "../../ui/input/rider-input.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 
@@ -719,8 +720,8 @@ function enterGeometryEditor() {
   // Двигатель останавливается: редактирование идёт на неподвижном механизме.
   engine.rpm = 0;
   REG.gasModel.omega = 0;
-  throttleHandle.isHolding = false;
-  throttleHandle.isKeyHolding = false;
+  riderControls.throttleHold = false;
+  riderControls.throttleKey = false;
   combustionAudioQueue.length = 0;
   setGeometryCrankDeg(0);
   syncGeometryEditorPanel();

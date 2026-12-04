@@ -11,12 +11,11 @@
 import { REG } from "../../app/registry.ts";
 import { canvas as canvasEl, combustionAudioQueue, engineAudio, keyboardKick } from "../../app/core.js";
 import { initEngineAudio } from "../../app/audio/engine-sound.js";
-import { electricStarter } from "../../app/physics/electric-starter.js";
 import { getClutchLeverFromPointer } from "../../app/render/transmission-render.js";
-import { kickStarter, killSwitch, throttleHandle } from "../../app/physics/engine-state.ts";
 import { clamp01 } from "../../app/physics/engine-geometry.ts";
-import { KICK_PEDAL_SWING_RAD, addKickStroke, getKickPressFromPointer, isKickPedalFolded, isKickStarterHandleHit, isThrottleHandleHit, releaseKickStarterHold, updateKickStarterDrag } from "./kick-throttle.ts";
+import { getKickPressFromPointer, isKickPedalFolded, isKickStarterHandleHit, isThrottleHandleHit, releaseKickStarterHold, updateKickStarterDrag } from "./kick-throttle.ts";
 import { getCanvasPos } from "../viewport/scene-fit.ts";
+import { kickDrag, pointerHolds, pushRiderAction, riderControls } from "./rider-input.ts";
 import { onScreenChange, screenAllows } from "../main.ts";
 
 const canvas = canvasEl as HTMLCanvasElement;
@@ -24,6 +23,9 @@ const canvas = canvasEl as HTMLCanvasElement;
 const audio = engineAudio as { ctx: AudioContext | null; lastCombustionEventAudioTime: number };
 
 type WorldPos = { x: number; y: number };
+
+/** Сцепление пальцем: рычаг идёт за указателем по шкале (UI, в физику не идёт). */
+let clutchPointerMode: "scale" | null = null;
 
 function isEngineInputOn(): boolean {
   return screenAllows("engineInput");
@@ -48,48 +50,48 @@ function handleEnginePointerDown(event: PointerEvent, pos: WorldPos, altView: bo
   if (!isEngineInputOn()) return false;
   const localPos: WorldPos = REG.isFullDrivetrainActive() ? REG.engineLocalFromWorld(pos.x, pos.y) : pos;
   if (!altView && REG.isFuelTapHit(localPos.x, localPos.y)) {
-    REG.toggleFuelTap();
+    pushRiderAction({ type: "fuelTap" });
     return true;
   }
   const barHit = REG.getHandlebarHit(pos.x, pos.y);
   if (barHit === "kill") {
     capturePointer(event);
-    killSwitch.pointer = true;
+    riderControls.killPointer = true;
     return true;
   }
   if (barHit === "start") {
     capturePointer(event);
-    electricStarter.buttonPointer = true;
+    riderControls.starterPointer = true;
     return true;
   }
   if (barHit === "clutch") {
     capturePointer(event);
-    REG.drivetrain.leverPointer = true;
-    REG.drivetrain.leverPointerMode = "scale";
-    REG.drivetrain.leverPointerTarget = getClutchLeverFromPointer(pos.x, pos.y);
+    riderControls.clutchPointer = true;
+    clutchPointerMode = "scale";
+    riderControls.clutchTarget = getClutchLeverFromPointer(pos.x, pos.y);
     return true;
   }
   if (barHit === "brake") {
     capturePointer(event);
-    REG.drivetrain.brakePointer = true;
-    REG.drivetrain.brakeHold = true;
+    pointerHolds.brake = true;
+    riderControls.brakeHold = true;
     return true;
   }
   if (altView) return false;
   if (isThrottleHandleHit(pos.x, pos.y)) {
     capturePointer(event);
-    throttleHandle.isHolding = true;
+    riderControls.throttleHold = true;
     return true;
   }
   if (!REG.isElectricStarterEnabled() && isKickStarterHandleHit(pos.x, pos.y)) {
     capturePointer(event);
     const now = performance.now();
     const press = getKickPressFromPointer(pos.x, pos.y);
-    kickStarter.isHolding = true;
+    riderControls.kickHold = true;
     // Схватились за сложенную педаль YZ — сначала она откидывается, рычаг ещё не идёт.
-    kickStarter.press = isKickPedalFolded() ? 0 : press;
-    kickStarter.lastMoveTime = now;
-    kickStarter.lastPress = press;
+    pushRiderAction({ type: "kickPedal", press: isKickPedalFolded() ? 0 : press });
+    kickDrag.lastMoveTime = now;
+    kickDrag.lastPress = press;
     return true;
   }
   return false;
@@ -99,15 +101,15 @@ function handleEnginePointerDown(event: PointerEvent, pos: WorldPos, altView: bo
 function handleEnginePointerMove(event: PointerEvent): void {
   if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
   if (event.pointerType !== "mouse") event.preventDefault();
-  if (throttleHandle.isHolding) return;
-  if (REG.drivetrain.leverPointer) {
-    if (REG.drivetrain.leverPointerMode === "scale") {
+  if (riderControls.throttleHold) return;
+  if (riderControls.clutchPointer) {
+    if (clutchPointerMode === "scale") {
       const p = getCanvasPos(event);
-      REG.drivetrain.leverPointerTarget = getClutchLeverFromPointer(p.x, p.y);
+      riderControls.clutchTarget = getClutchLeverFromPointer(p.x, p.y);
     }
     return;
   }
-  if (kickStarter.isHolding) {
+  if (riderControls.kickHold) {
     const pos = getCanvasPos(event);
     updateKickStarterDrag(pos.x, pos.y, performance.now());
   }
@@ -115,14 +117,14 @@ function handleEnginePointerMove(event: PointerEvent): void {
 
 /** Отпустить всё, что держит указатель. */
 function releasePointerInteraction(): void {
-  if (throttleHandle.isHolding) throttleHandle.isHolding = false;
-  if (kickStarter.isHolding) releaseKickStarterHold();
-  REG.drivetrain.leverPointer = false;
-  killSwitch.pointer = false;
-  electricStarter.buttonPointer = false;
-  if (REG.drivetrain.brakePointer) {
-    REG.drivetrain.brakePointer = false;
-    REG.drivetrain.brakeHold = false;
+  if (riderControls.throttleHold) riderControls.throttleHold = false;
+  if (riderControls.kickHold) releaseKickStarterHold();
+  riderControls.clutchPointer = false;
+  riderControls.killPointer = false;
+  riderControls.starterPointer = false;
+  if (pointerHolds.brake) {
+    pointerHolds.brake = false;
+    riderControls.brakeHold = false;
   }
   REG.activePointerId = null;
 }
@@ -134,11 +136,11 @@ function handleEnginePointerUp(event: PointerEvent): void {
 
 /** Отпустить все органы управления (потеря фокуса окна, уход на экран без мотора). */
 function releaseAllEngineControls(): void {
-  throttleHandle.isKeyHolding = false;
-  REG.drivetrain.leverKeyHold = false;
-  REG.drivetrain.brakeHold = false;
-  killSwitch.key = false;
-  electricStarter.buttonKey = false;
+  riderControls.throttleKey = false;
+  riderControls.clutchKey = false;
+  riderControls.brakeHold = false;
+  riderControls.killKey = false;
+  riderControls.starterKey = false;
   releasePointerInteraction();
   combustionAudioQueue.length = 0;
   audio.lastCombustionEventAudioTime = 0;
@@ -155,12 +157,9 @@ function performQuickKick(): void {
   keyboardKick.lastHitMs = nowMs;
   const cadence = clamp01((0.26 - dt) / 0.2);
   // Полный ход педали; частые удары — злее нога (педаль быстрее): 5.5…8 рад/с, т.е. вал
-  // до ≈550–800 об/мин, если компрессия не затормозит (момент — в gas-model.js).
-  addKickStroke(KICK_PEDAL_SWING_RAD, 5.5 + 2.5 * cadence);
-  kickStarter.unfoldHoldT = 1.4;
-  kickStarter.unfold = Math.max(kickStarter.unfold || 0, 0.75); // нога откидывает педаль
-  kickStarter.press = Math.max(kickStarter.press, 0.26 + cadence * 0.44);
-  kickStarter.flash = Math.max(kickStarter.flash, 0.15 + cadence * 0.36);
+  // до ≈550–800 об/мин, если компрессия не затормозит (момент — в gas-model.js). Ход педали,
+  // откидывание складной педали и вспышка — в ядре (rider-apply.ts).
+  pushRiderAction({ type: "quickKick", cadence });
 }
 
 function onEngineKeyDown(event: KeyboardEvent): void {
@@ -172,33 +171,33 @@ function onEngineKeyDown(event: KeyboardEvent): void {
     case "KeyK":
       // K — стартер: с электростартером держать кнопку, иначе удар по кику.
       if (REG.isElectricStarterEnabled()) {
-        electricStarter.buttonKey = true;
+        riderControls.starterKey = true;
         resumeEngineAudio();
       } else {
         performQuickKick();
       }
       return;
     case "KeyF":
-      REG.toggleFuelTap();
+      pushRiderAction({ type: "fuelTap" });
       return;
     case "KeyI":
-      killSwitch.key = true;
+      riderControls.killKey = true;
       return;
     case "ShiftLeft":
     case "ShiftRight":
-      REG.drivetrain.leverKeyHold = true;
+      riderControls.clutchKey = true;
       return;
     case "KeyE":
-      REG.requestGearShift(1);
+      pushRiderAction({ type: "shift", dir: 1 });
       return;
     case "KeyQ":
-      REG.requestGearShift(-1);
+      pushRiderAction({ type: "shift", dir: -1 });
       return;
     case "KeyS":
-      REG.drivetrain.brakeHold = true;
+      riderControls.brakeHold = true;
       return;
     case "KeyW":
-      throttleHandle.isKeyHolding = true;
+      riderControls.throttleKey = true;
       resumeEngineAudio();
       return;
     default:
@@ -209,21 +208,21 @@ function onEngineKeyDown(event: KeyboardEvent): void {
 function onEngineKeyUp(event: KeyboardEvent): void {
   switch (event.code) {
     case "KeyK":
-      electricStarter.buttonKey = false;
+      riderControls.starterKey = false;
       return;
     case "KeyI":
-      killSwitch.key = false;
+      riderControls.killKey = false;
       return;
     case "ShiftLeft":
     case "ShiftRight":
       // Обе клавиши Shift: отпускаем, только если не зажата вторая.
-      if (!event.shiftKey) REG.drivetrain.leverKeyHold = false;
+      if (!event.shiftKey) riderControls.clutchKey = false;
       return;
     case "KeyS":
-      REG.drivetrain.brakeHold = false;
+      riderControls.brakeHold = false;
       return;
     case "KeyW":
-      throttleHandle.isKeyHolding = false;
+      riderControls.throttleKey = false;
       return;
     default:
   }

@@ -2,7 +2,7 @@
 // вал держится на заданных оборотах (fixedOmega), газ полностью открыт; после установления
 // режима за окно измерения считаются средние по накопительным счётчикам модели.
 //
-//   node tools/harness/dyno.mjs [2t|4t] [--from 3000] [--to 12000] [--step 500] [--json файл]
+//   node tools/harness/dyno.mjs [2t|4t] [--headless | --worker] [--from 3000] [--to 12000] [--step 500] [--json файл]
 //                                [--parts crank=crank-light,reed=reed-6-carbon]   (детали каталога, 2Т)
 //
 // Эффективный момент = индикаторный − трение (то, что поглощает тормоз стенда).
@@ -36,11 +36,13 @@ const ENGINES = {
  * Развёртка. settleSec — сколько держать точку до замера (волны в трубе, тепловое
  * состояние камеры), measureSec — окно усреднения.
  */
-export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0.5, measureSec = 0.5, seed = 7, throttle = 1, headless = false, frameDtSec, parts = null } = {}) {
+export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0.5, measureSec = 0.5, seed = 7, throttle = 1, headless = false, worker = false, frameDtSec, parts = null } = {}) {
   const E = ENGINES[kind];
-  if (headless && kind !== "2t") throw new Error("без браузера пока только ядро 2Т");
+  if ((headless || worker) && kind !== "2t") throw new Error("без браузера пока только ядро 2Т");
   const fopt = frameDtSec ? { frameDtSec } : {};
-  const sim = headless ? await (await import("./headless-loader.mjs")).loadHeadless2T(fopt) : await loadLegacySim({ query: E.query, seed, ...fopt });
+  // Без браузера — только через EngineCore: в этом процессе (headless) или в потоке (worker).
+  if (headless || worker) return runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, mode: worker ? "worker" : "direct", ...fopt });
+  const sim = await loadLegacySim({ query: E.query, seed, ...fopt });
   if (parts && kind === "2t") {
     // Детали из каталога ставятся до прогрева (как на заглушенном моторе).
     for (const [slot, id] of Object.entries(parts)) {
@@ -49,7 +51,7 @@ export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0
   }
   sim.run(0.5); // поплавковая камера
   sim.ev(E.warm);
-  sim.ev(`throttleHandle.isHolding = true; throttleHandle.pointerTarget = ${throttle}`);
+  sim.throttle(true, throttle);
   const Vd = sim.ev(E.displacement);
   const limiter = sim.ev(E.limiter);
   const lo = from ?? E.range[0];
@@ -62,28 +64,8 @@ export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0
     const a = tot();
     sim.run(measureSec);
     const b = tot();
-    const dAng = b.angle - a.angle;
-    const dT = b.time - a.time;
-    const torque = (b.brakeWork - a.brakeWork) / dAng; // Н·м
-    const torqueInd = (b.indicatedWork - a.indicatedWork) / dAng;
-    const powerW = (b.brakeWork - a.brakeWork) / dT;
-    const air = b.air - a.air;
-    const fuel = b.fuel - a.fuel;
-    const cycles = dAng / (2 * Math.PI * E.revsPerCycle);
-    points.push({
-      rpm,
-      torque,
-      powerKw: powerW / 1000,
-      hp: (powerW / 1000) * 1.341,
-      bmepBar: (torque * 2 * Math.PI * E.revsPerCycle) / Vd / 1e5,
-      imepBar: (torqueInd * 2 * Math.PI * E.revsPerCycle) / Vd / 1e5,
-      fmepBar: ((torqueInd - torque) * 2 * Math.PI * E.revsPerCycle) / Vd / 1e5,
-      afr: fuel > 0 ? air / fuel : null,
-      // Коэффициент подачи (2Т) / наполнение по воздуху через карбюратор (4Т), к ρ при 20 °C.
-      dr: air / cycles / (RHO_AMB * Vd),
-      bsfc: powerW > 0 ? (fuel / dT) / (powerW / 3.6e9) : null, // г/кВт·ч
-      Thead: kind === "2t" ? sim.ev("engineThermal.T.head") - 273.15 : sim.ev("FourStrokeState.thermal.head") - 273.15
-    });
+    const Thead = kind === "2t" ? sim.ev("engineThermal.T.head") - 273.15 : sim.ev("FourStrokeState.thermal.head") - 273.15;
+    points.push(dynoPoint(rpm, a, b, Vd, E.revsPerCycle, Thead));
   }
   const errors = sim.errors.slice();
   const primaryCR = kind === "2t" ? sim.ev("gasModel.primaryCompressionRatio") : null;
@@ -91,10 +73,64 @@ export async function runDyno(kind = "2t", { from, to, step = 500, settleSec = 0
   return { kind, Vd, points, errors, parts, primaryCR };
 }
 
+/** Стенд 2Т через EngineCore: тормоз — connectLoad({ kind: "brake" }), газ — ввод водителя. */
+async function runDynoCore({ from, to, step, settleSec, measureSec, throttle, parts, mode, frameDtSec }) {
+  const E = ENGINES["2t"];
+  const { openCore } = await import("./core-driver.mjs");
+  // Детали из каталога ставятся до прогрева (как на заглушенном моторе).
+  const drv = await openCore({ mode, build: parts ? { selection: parts } : null, ...(frameDtSec ? { frameDtSec } : {}) });
+  const { core } = drv;
+  await drv.run(0.5); // поплавковая камера
+  await core.warmUp();
+  drv.throttle(true, throttle);
+  const o0 = await core.readOutputs();
+  const Vd = o0.displacementM3;
+  const limiter = o0.revLimiterRpm;
+  const lo = from ?? E.range[0];
+  const hi = Math.min(to ?? E.range[1], Number.isFinite(limiter) ? limiter - 200 : Infinity);
+  const points = [];
+  for (let rpm = lo; rpm <= hi + 1e-6; rpm += step) {
+    await core.connectLoad({ kind: "brake", rpm });
+    const a = (await drv.run(settleSec)).totals;
+    const ob = await drv.run(measureSec);
+    const b = ob.totals;
+    points.push(dynoPoint(rpm, a, b, Vd, E.revsPerCycle, ob.temps.headK - 273.15));
+  }
+  const primaryCR = (await core.readOutputs()).crankcaseCompressionRatio;
+  await drv.close();
+  return { kind: "2t", Vd, points, errors: drv.errors.slice(), parts, primaryCR, via: mode === "worker" ? "EngineCore в worker_threads" : "EngineCore в процессе" };
+}
+
+/** Точка стенда по приращениям накопительных счётчиков за окно измерения. */
+function dynoPoint(rpm, a, b, Vd, revsPerCycle, Thead) {
+  const dAng = b.angle - a.angle;
+  const dT = b.time - a.time;
+  const torque = (b.brakeWork - a.brakeWork) / dAng; // Н·м
+  const torqueInd = (b.indicatedWork - a.indicatedWork) / dAng;
+  const powerW = (b.brakeWork - a.brakeWork) / dT;
+  const air = b.air - a.air;
+  const fuel = b.fuel - a.fuel;
+  const cycles = dAng / (2 * Math.PI * revsPerCycle);
+  return {
+    rpm,
+    torque,
+    powerKw: powerW / 1000,
+    hp: (powerW / 1000) * 1.341,
+    bmepBar: (torque * 2 * Math.PI * revsPerCycle) / Vd / 1e5,
+    imepBar: (torqueInd * 2 * Math.PI * revsPerCycle) / Vd / 1e5,
+    fmepBar: ((torqueInd - torque) * 2 * Math.PI * revsPerCycle) / Vd / 1e5,
+    afr: fuel > 0 ? air / fuel : null,
+    // Коэффициент подачи (2Т) / наполнение по воздуху через карбюратор (4Т), к ρ при 20 °C.
+    dr: air / cycles / (RHO_AMB * Vd),
+    bsfc: powerW > 0 ? (fuel / dT) / (powerW / 3.6e9) : null, // г/кВт·ч
+    Thead
+  };
+}
+
 export function formatDyno(res) {
   const f = (x, d = 1) => (x == null || !Number.isFinite(x) ? "  —" : x.toFixed(d));
   const lines = [];
-  lines.push(`${res.kind.toUpperCase()}  ${(res.Vd * 1e6).toFixed(1)} см³ — полный газ, обороты держит стенд`);
+  lines.push(`${res.kind.toUpperCase()}  ${(res.Vd * 1e6).toFixed(1)} см³ — полный газ, обороты держит стенд${res.via ? ` (${res.via})` : ""}`);
   if (res.parts) lines.push(`Детали: ${Object.entries(res.parts).map(([k, v]) => `${k}=${v}`).join(", ")}`);
   if (res.primaryCR) lines.push(`Степень сжатия в картере ${res.primaryCR.toFixed(3)}`);
   lines.push(" об/мин  М,Н·м   кВт    л.с.  BMEP  IMEP  FMEP   AFR   подача  BSFC г/кВт·ч  Tгол,°C");
@@ -119,6 +155,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     to: opt("to") ? Number(opt("to")) : undefined,
     step: opt("step") ? Number(opt("step")) : 500,
     headless: args.includes("--headless"),
+    worker: args.includes("--worker"),
     parts: opt("parts") ? Object.fromEntries(opt("parts").split(",").map((kv) => kv.split("="))) : null
   });
   console.log(formatDyno(res));

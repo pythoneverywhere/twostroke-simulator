@@ -11,7 +11,7 @@ const s2 = await loadLegacySim({});
 s2.ev("warmUpEngineThermal()");
 s2.key("KeyK"); s2.key("KeyK", false);
 s2.run(2);
-s2.ev("throttleHandle.isHolding = true; throttleHandle.pointerTarget = 1");
+s2.throttle(true, 1);
 s2.run(2);
 for (const id of s2.ev("getRequestedInputIds()")) ids.add(id);
 s2.close();

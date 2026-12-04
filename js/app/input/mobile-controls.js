@@ -3,10 +3,10 @@ import { canvas, engineAudio, isMobileDevice } from "../core.js";
 import { initEngineAudio } from "../audio/engine-sound.js";
 import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
 import { carbState } from "../physics/carburetor.ts";
-import { electricStarter } from "../physics/electric-starter.js";
 import { HB } from "../render/transmission-render.js";
 import { performQuickKick } from "../../ui/input/engine-input.ts";
-import { killSwitch, throttleHandle } from "../physics/engine-state.ts";
+import { pointerHolds, pushRiderAction, riderControls } from "../../ui/input/rider-input.ts";
+import { throttleHandle } from "../physics/engine-state.ts";
 import { clamp01 } from "../physics/engine-geometry.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
@@ -115,24 +115,23 @@ function updateMobileThrottleTarget() {
     const v = mobileBar.throttleByPointer.get(id) ?? 0;
     t = t === null ? v : Math.max(t, v);
   }
-  throttleHandle.pointerTarget = t;
+  riderControls.throttleTarget = t;
 }
 
 function syncMobileBarRoles() {
   const roles = new Set(mobileBar.pointers.values());
-  throttleHandle.isHolding = roles.has("throttle");
+  riderControls.throttleHold = roles.has("throttle");
   for (const id of mobileBar.throttleByPointer.keys()) {
     if (mobileBar.pointers.get(id) !== "throttle") mobileBar.throttleByPointer.delete(id);
   }
   updateMobileThrottleTarget();
-  killSwitch.pointer = roles.has("kill");
-  electricStarter.buttonPointer = roles.has("start");
-  REG.drivetrain.leverPointer = roles.has("clutch");
-  if (REG.drivetrain.leverPointer) REG.drivetrain.leverPointerMode = "scale";
+  riderControls.killPointer = roles.has("kill");
+  riderControls.starterPointer = roles.has("start");
+  riderControls.clutchPointer = roles.has("clutch");
   const brake = roles.has("brake");
-  if (brake || REG.drivetrain.brakePointer) {
-    REG.drivetrain.brakePointer = brake;
-    REG.drivetrain.brakeHold = brake;
+  if (brake || pointerHolds.brake) {
+    pointerHolds.brake = brake;
+    riderControls.brakeHold = brake;
   }
 }
 
@@ -174,7 +173,7 @@ if (handlebarCanvas) {
       // синтетическое событие без активного указателя
     }
     mobileBar.pointers.set(event.pointerId, role);
-    if (role === "clutch") REG.drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "clutch") riderControls.clutchTarget = getMobileClutchTarget(p);
     if (role === "throttle") mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
     syncMobileBarRoles();
   });
@@ -183,7 +182,7 @@ if (handlebarCanvas) {
     if (!role) return;
     event.preventDefault();
     const p = toMobileBarLocal(event);
-    if (role === "clutch") REG.drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "clutch") riderControls.clutchTarget = getMobileClutchTarget(p);
     if (role === "throttle") {
       mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
       updateMobileThrottleTarget();
@@ -217,9 +216,9 @@ function bindMobileButton(id, onPress) {
 bindMobileButton("mcKick", () => {
   if (!REG.isGeometryEditorActive()) performQuickKick();
 });
-bindMobileButton("mcGearDown", () => REG.requestGearShift(-1));
-bindMobileButton("mcGearUp", () => REG.requestGearShift(1));
-bindMobileButton("mcFuel", () => REG.toggleFuelTap());
+bindMobileButton("mcGearDown", () => pushRiderAction({ type: "shift", dir: -1 }));
+bindMobileButton("mcGearUp", () => pushRiderAction({ type: "shift", dir: 1 }));
+bindMobileButton("mcFuel", () => pushRiderAction({ type: "fuelTap" }));
 
 // Скорость времени на телефоне — компактная плашка «⏱ …», касание раскрывает ползунок.
 {

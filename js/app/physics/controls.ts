@@ -42,6 +42,30 @@ function kickStarterTorque(dt: number, omega: number): number {
   return Math.min(KICK_LEG_TORQUE_MAX, KICK_LEG_GAIN * (wT - omega));
 }
 
+/*
+ * Кикстартер как механизм: педаль через сектор и шестерни (≈1 : 10.6) и храповик крутит
+ * коленвал. Полный ход педали ≈1.6 рад (≈92°) — это ≈2.7 оборота вала. Нога давит до ~1000 Н
+ * на плече 0.25 м (≈21 Н·м на валу с КПД 0.9) и не быстрее ~9 рад/с: сильный удар крутит вал
+ * до 700–900 об/мин, а компрессия и трение тормозят — всё это в моменте на валу (gas-model.js).
+ * Храповик передаёт момент только вперёд: завёлся мотор и обогнал педаль — нога «проваливается».
+ */
+// Полный ход педали, рад.
+const KICK_PEDAL_SWING_RAD = 1.6;
+// Передаточное число педаль → коленвал (сектор и шестерни), безразмерное.
+const KICK_GEAR_RATIO = 10.6;
+// Наибольшая скорость педали под ногой, рад/с.
+const KICK_PEDAL_SPEED_MAX = 9;
+// Дольше нога педаль не давит, с.
+const KICK_STROKE_MAX_S = 0.7;
+
+/** Добавить ход педали pedalRad (рад) при её скорости pedalSpeed (рад/с). */
+function addKickStroke(pedalRad: number, pedalSpeed: number): void {
+  const full = KICK_PEDAL_SWING_RAD * KICK_GEAR_RATIO;
+  kickDrive.budget = Math.min(full, kickDrive.budget + Math.max(0, pedalRad) * KICK_GEAR_RATIO);
+  kickDrive.omegaT = Math.min(KICK_PEDAL_SPEED_MAX, Math.max(0, pedalSpeed)) * KICK_GEAR_RATIO;
+  kickDrive.tLeft = KICK_STROKE_MAX_S;
+}
+
 function getThrottle(): number {
   return throttleHandle.position;
 }
@@ -89,4 +113,4 @@ function updateThrottleHandle(dt: number): void {
   else throttleHandle.position = Math.max(target, throttleHandle.position + delta);
 }
 
-export { IDLE_SCREW_PERCENT_PER_TURN, KICK_LEG_GAIN, KICK_LEG_TORQUE_MAX, getIdleScrewTurns, getIdleThrottleBase, getThrottle, getThrottleHandleSpeed, kickDrive, kickStarterTorque, recordChamberRatioSample, updateKickStarter, updateThrottleHandle };
+export { IDLE_SCREW_PERCENT_PER_TURN, KICK_GEAR_RATIO, KICK_LEG_GAIN, KICK_LEG_TORQUE_MAX, KICK_PEDAL_SPEED_MAX, KICK_PEDAL_SWING_RAD, KICK_STROKE_MAX_S, addKickStroke, getIdleScrewTurns, getIdleThrottleBase, getThrottle, getThrottleHandleSpeed, kickDrive, kickStarterTorque, recordChamberRatioSample, updateKickStarter, updateThrottleHandle };
