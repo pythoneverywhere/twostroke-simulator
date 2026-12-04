@@ -1,5 +1,5 @@
 import { REG } from "../../engine-core/registry.ts";
-import { canvas, combustionAudioQueue, ctx, getCrankcaseGasLeftBoundaryX, isMobileDevice, kickStarterBaseGeom, mixtureParticles } from "../core.js";
+import { canvas, combustionAudioQueue, ctx, getCrankcaseGasLeftBoundaryX, isMobileDevice, kickStarterBaseGeom, mixtureParticles, setUnifiedGrayPath } from "../core.js";
 import { applyExhaustDuctGeometry, getTubeOutline } from "../geometry/section-geometry.js";
 import { drawBackground, drawEngine, drawReedValve } from "../render/section-render.js";
 import { setStatText } from "../../ui/hud/stats.ts";
@@ -667,7 +667,7 @@ function tryApplyEditorGeometry(candidate, fallback) {
   syncExhaustPipeFlangeDiameter();
   refreshChamberCornerRadii();
   applyExhaustDuctGeometry();
-  REG.unifiedGrayPath = null;
+  setUnifiedGrayPath(null);
   return true;
 }
 
@@ -689,7 +689,7 @@ function resetSimulationForGeometry() {
 function resetSimulationState() {
   refreshChamberCornerRadii();
   applyExhaustDuctGeometry();
-  REG.unifiedGrayPath = null;
+  setUnifiedGrayPath(null);
   REG.flowField.staticSignature = "";
   REG.flowField.particlesPerDensityArea = 0;
   REG.flowField.particlesPerDensityAreaSimplified = 0;

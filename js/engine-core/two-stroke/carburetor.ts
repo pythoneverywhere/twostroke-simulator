@@ -4,6 +4,7 @@ import { engineGeom } from "./engine-state.ts";
 import { getThrottle } from "./controls.ts";
 import { clamp01 } from "./engine-geometry.ts";
 import { PWK38S, areaToJetNumber, bowlLevel, carbStep, createCarbState, fillBowl, fuelProps, type CarbState as ModelState, type CarbTune } from "../carb-model.ts";
+import { P_AMB } from "./gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "CARB_DEFAULTS", { get: () => CARB_DEFAULTS, configurable: true, enumerable: true });
@@ -115,7 +116,7 @@ const BELL_DISPERSE_S = 0.4;
  * Возвращает массу бензина (кг), ушедшую во впуск (вместе с вернувшимся из облака).
  */
 function stepCarburetor(dt: number, intake: { p: number }, mTh: number, P: { carbTune: CarbSettings; ambientT: number; fuelT: number; lift: number }): number {
-  const out = carbStep(carbSpec, P.carbTune, carbState, { p0: REG.P_AMB, T0: P.ambientT, pMan: intake.p, mAir: mTh, lift: P.lift, fuelT: P.fuelT }, dt);
+  const out = carbStep(carbSpec, P.carbTune, carbState, { p0: P_AMB, T0: P.ambientT, pMan: intake.p, mAir: mTh, lift: P.lift, fuelT: P.fuelT }, dt);
   let toEngine = 0;
   if (mTh >= 0) toEngine += out.fuel;
   else carbState.bellFuel += out.fuel;

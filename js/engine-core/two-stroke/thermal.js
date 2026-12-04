@@ -3,6 +3,7 @@ import { clamp01 } from "./engine-geometry.ts";
 import { coreAmbient, coreSim, coreTune } from "../env.ts";
 import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
 import { MATERIALS } from "../parts/catalog-2t.ts";
+import { setAmbientPressure } from "./gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "engineThermal", { get: () => engineThermal, configurable: true, enumerable: true });
@@ -171,7 +172,7 @@ function readThermalSettings() {
   th.ambientK = 273.15 + readThermalInput(coreAmbient().tempC, 20, -40, 50);
   // Высота над уровнем моря → атмосферное давление (стандартная атмосфера, тропосфера).
   th.altitudeM = readThermalInput(coreAmbient().altitudeM, 0, 0, 4500);
-  if (typeof REG.P_AMB_SEA !== "undefined") REG.P_AMB = REG.P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588);
+  if (typeof REG.P_AMB_SEA !== "undefined") setAmbientPressure(REG.P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588));
   th.airSpeed = REG.getEffectiveCoolingAirSpeed();
   th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput(coreSim().thermalAccel, 1, 1, 10);
   th.coldClearanceM = readThermalInput(coreTune().assembly.pistonClearanceMm, 0.045, 0.005, 0.2) * 1e-3;

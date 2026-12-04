@@ -1,5 +1,5 @@
 import { clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds, initEngineGeometry } from "../../engine-core/two-stroke/engine-geometry.ts";
-import { ctx, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, staticWalls, unifiedGrayHitCtx } from "../core.js";
+import { ctx, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, setUnifiedGrayPath, staticWalls, unifiedGrayHitCtx, unifiedGrayPath } from "../core.js";
 import { CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { REG } from "../../engine-core/registry.ts";
 
@@ -86,10 +86,10 @@ function isInsidePistonSolid(x, y, pistonSolid) {
 }
 
 function isInsideUnifiedGrayPath(x, y) {
-  if (!REG.unifiedGrayPath) {
-    REG.unifiedGrayPath = buildUnifiedGrayPath();
+  if (!unifiedGrayPath) {
+    setUnifiedGrayPath(buildUnifiedGrayPath());
   }
-  return Boolean(unifiedGrayHitCtx && unifiedGrayHitCtx.isPointInPath(REG.unifiedGrayPath, x, y));
+  return Boolean(unifiedGrayHitCtx && unifiedGrayHitCtx.isPointInPath(unifiedGrayPath, x, y));
 }
 
 /**

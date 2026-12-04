@@ -1,5 +1,5 @@
 import { REG } from "../../engine-core/registry.ts";
-import { canvas, ctx } from "../core.js";
+import { canvas, ctx, setUnifiedGrayPath, unifiedGrayPath } from "../core.js";
 import { buildUnifiedGrayPath, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../../engine-core/two-stroke/cylinder-section.js";
 import { getHotMetalColor, rgbCss } from "../../engine-core/two-stroke/thermal.js";
@@ -90,8 +90,8 @@ function initEngineViewControls() {
 
 /** Газовые полости + стенка литья = наружный обвод цилиндра и картера (до фланца выпуска). */
 function drawExteriorSilhouette(g, f, T) {
-  if (!REG.unifiedGrayPath) REG.unifiedGrayPath = buildUnifiedGrayPath();
-  const path = REG.unifiedGrayPath;
+  if (!unifiedGrayPath) setUnifiedGrayPath(buildUnifiedGrayPath());
+  const path = unifiedGrayPath;
   const W = canvas.width;
   const H = canvas.height;
   ctx.save();

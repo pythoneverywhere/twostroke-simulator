@@ -6,6 +6,7 @@ import { castingColor } from "./engine-body-render.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPassThroughOpenings } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { EngineModel } from "../../engine-core/geometry/engine-model.js";
+import { P_AMB } from "../../engine-core/two-stroke/gas-model.js";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { get: () => EXHAUST_PIPE_WALL_MM, configurable: true, enumerable: true });
@@ -261,7 +262,7 @@ function drawExhaustPipe() {
   // внахлёст не дают тёмных швов.
   for (let i = i0; i < P.n; i += 1) {
     const c = getExhaustPipeCell(i);
-    const g = c.p / REG.P_AMB - 1;
+    const g = c.p / P_AMB - 1;
     if (Math.abs(g) < 0.006) continue;
     const alpha = Math.min(0.88, 0.08 + Math.abs(g) * 0.46 * PRESSURE_VISUAL_GAIN);
     const tint = g > 0 ? [255, 72, 58] : [58, 132, 255];

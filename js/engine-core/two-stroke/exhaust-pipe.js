@@ -1,5 +1,5 @@
 import { REG } from "../registry.ts";
-import { FUEL_LHV, GAS_CP, GAS_GAMMA, GAS_R, ORIFICE_PR_CRIT, gasMixH, gasMixMR, gasMixU, gasSolveT, getExhaustPortWidthM, isSimplifiedPhysics, orificeMassFlow } from "./gas-model.js";
+import { FUEL_LHV, GAS_CP, GAS_GAMMA, GAS_R, ORIFICE_PR_CRIT, P_AMB, gasMixH, gasMixMR, gasMixU, gasSolveT, getExhaustPortWidthM, isSimplifiedPhysics, orificeMassFlow } from "./gas-model.js";
 import { engineGeom } from "./engine-state.ts";
 import { getPassThroughOpenings } from "./engine-geometry.ts";
 import { EngineModel } from "../geometry/engine-model.js";
@@ -362,12 +362,12 @@ function initExhaustPipe(Tgas = 600) {
   P.wHA = null;
   applyExhaustPipeGeometry(key);
   // Неподвижный газ при атмосферном давлении; в трубе — продукты сгорания (или воздух на холодную).
-  const rho0 = REG.P_AMB / (GAS_R * Tgas);
+  const rho0 = P_AMB / (GAS_R * Tgas);
   const ya = Tgas < 400 ? 1 : 0;
   for (let i = 0; i < n; i += 1) {
     P.rho[i] = rho0;
     P.mom[i] = 0;
-    P.E[i] = REG.P_AMB / (GAS_GAMMA - 1);
+    P.E[i] = P_AMB / (GAS_GAMMA - 1);
     P.ra[i] = rho0 * ya;
     P.rf[i] = 0;
   }

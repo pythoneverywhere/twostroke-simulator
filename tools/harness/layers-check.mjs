@@ -188,9 +188,6 @@ const REG_ALLOWED_GROUPS = [
     "handleGeometryEditorPointerUp", "isElectricStarterEnabled", "isFuelTapHit", "isFullDrivetrainActive", "isGeometryEditorActive", "recoverSimulation", "requestGearShift", "runAudioStep",
     "runSimulationStep", "toggleFuelTap", "updateIgnitionMapView", "updateMobileButtons", "updateRepairTab", "updateStats"
   ]],
-  ["значение пишут из нескольких модулей — Э1.9: один модуль-владелец, export let + сеттер", [
-    "activePointerId", "lastTime", "mixtureParticleRadius", "P_AMB", "reedValveLift", "simClockSec", "statsUpdateTimerSec", "unifiedGrayPath"
-  ]],
   ["ссылка «вперёд» на модуль физики — Э1.9: прямой import", [
     "AFR_STOICH", "beginDrivetrainFrame", "beginElectricStarterFrame", "CARB_DEFAULTS", "coolDownEngineThermal", "describeDrivetrain", "drivetrain", "drivetrainCrankStep",
     "drivetrainSpec", "electricStarterAfterSubstep", "electricStarterSubstep", "endDrivetrainFrame", "endElectricStarterFrame", "engineSpec", "engineThermal", "exhaustPipe",

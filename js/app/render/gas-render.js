@@ -1,12 +1,13 @@
 import { REG } from "../../engine-core/registry.ts";
-import { PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, ctx, mixtureParticles, normalizeParticleSpecies } from "../core.js";
+import { PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, ctx, mixtureParticleRadius, mixtureParticles, normalizeParticleSpecies, setMixtureParticleRadius, setUnifiedGrayPath, unifiedGrayPath } from "../core.js";
 import { buildUnifiedGrayPath, getPistonSolidBounds, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
+import { P_AMB } from "../../engine-core/two-stroke/gas-model.js";
 
 function applyParticleRadius() {
-  REG.mixtureParticleRadius = 2.0;
-  for (const p of mixtureParticles) p.radius = REG.mixtureParticleRadius;
+  setMixtureParticleRadius(2.0);
+  for (const p of mixtureParticles) p.radius = mixtureParticleRadius;
 }
 
 /**
@@ -20,10 +21,10 @@ let pressureLayer = null;
 
 function drawPressureField() {
   if (!REG.gasModel.initialized || !REG.gasModel.vol) return;
-  if (!REG.unifiedGrayPath) REG.unifiedGrayPath = buildUnifiedGrayPath();
+  if (!unifiedGrayPath) setUnifiedGrayPath(buildUnifiedGrayPath());
   const vol = REG.gasModel.vol;
   const colorOf = (p) => {
-    const g = p / REG.P_AMB - 1;
+    const g = p / P_AMB - 1;
     if (Math.abs(g) < 0.006) return null;
     const alpha = Math.min(0.88, 0.08 + Math.abs(g) * 0.46 * PRESSURE_VISUAL_GAIN);
     return g > 0 ? `rgba(255, 72, 58, ${alpha})` : `rgba(58, 132, 255, ${alpha})`;
@@ -59,7 +60,7 @@ function drawPressureField() {
   const rect = (x0, y0, x1, y1) => () => g.rect(x0, y0, x1 - x0, y1 - y0);
   const clipGray = (extra) => {
     g.save();
-    g.clip(REG.unifiedGrayPath);
+    g.clip(unifiedGrayPath);
     if (extra) {
       g.beginPath();
       extra();

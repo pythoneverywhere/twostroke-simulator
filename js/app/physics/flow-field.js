@@ -1,8 +1,8 @@
 import { REG } from "../../engine-core/registry.ts";
-import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
+import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticleRadius, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
 import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getCarbSlideDownstreamX, getCarbSlideGap } from "../../engine-core/two-stroke/carburetor.ts";
-import { T_AMB, getExhaustPortWidthM, prepareGasModel } from "../../engine-core/two-stroke/gas-model.js";
+import { P_AMB, T_AMB, getExhaustPortWidthM, prepareGasModel } from "../../engine-core/two-stroke/gas-model.js";
 import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "../../engine-core/two-stroke/exhaust-pipe.js";
 import { engineGeom } from "../../engine-core/two-stroke/engine-state.ts";
 import { getPassThroughOpenings, getPistonY } from "../../engine-core/two-stroke/engine-geometry.ts";
@@ -560,14 +560,14 @@ function updatePressureVisualization() {
   const { values, mask } = pressureField;
   const { region } = flowField;
   const vol = REG.gasModel.vol;
-  const gauge = [0, vol.intake.p, vol.crank.p, vol.cyl.p, vol.exhaust.p].map((p) => p / REG.P_AMB - 1);
+  const gauge = [0, vol.intake.p, vol.crank.p, vol.cyl.p, vol.exhaust.p].map((p) => p / P_AMB - 1);
   for (let i = 0; i < region.length; i += 1) {
     const r = region[i];
     mask[i] = r !== FLOW_REGION_NONE ? 1 : 0;
     values[i] = r !== FLOW_REGION_NONE ? gauge[r] : 0;
   }
-  pressureField.cylinderAbsPressure = vol.cyl.p / REG.P_AMB;
-  pressureField.crankcaseAbsPressure = vol.crank.p / REG.P_AMB;
+  pressureField.cylinderAbsPressure = vol.cyl.p / P_AMB;
+  pressureField.crankcaseAbsPressure = vol.crank.p / P_AMB;
 }
 
 /** Замена старой "карты давления": области газа, граничные условия, поле течения. */
@@ -641,7 +641,7 @@ function getParticlesPerDensityArea() {
 }
 
 function spawnTracer(species, x, y, r) {
-  const p = createGasParticle(species, x, y, 0, 0, REG.mixtureParticleRadius, Infinity, "gray");
+  const p = createGasParticle(species, x, y, 0, 0, mixtureParticleRadius, Infinity, "gray");
   p.flowRegion = r;
   p.jitterSeed = Math.random() * 1000;
   if (species === PARTICLE_SPECIES.EXHAUST) p.gasT = getRegionGasT(r);
@@ -1192,7 +1192,7 @@ function reconcilePipeTracers() {
         for (let j = 0; j < -diff && pipeCount < pipeMax; j += 1) {
           pipeCount += 1;
           const species = sp === "O" ? PARTICLE_SPECIES.OXYGEN : sp === "F" ? PARTICLE_SPECIES.FUEL : PARTICLE_SPECIES.EXHAUST;
-          const np = createGasParticle(species, 0, 0, 0, 0, REG.mixtureParticleRadius, Infinity, "gray");
+          const np = createGasParticle(species, 0, 0, 0, 0, mixtureParticleRadius, Infinity, "gray");
           np.jitterSeed = Math.random() * 1000;
           np.inPipe = true;
           np.flowRegion = FLOW_REGION_NONE;

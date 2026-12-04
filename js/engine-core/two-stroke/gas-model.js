@@ -4,7 +4,7 @@ import { getExhaustOpenAreaM2, getExhaustWindowSpec } from "./cylinder-section.j
 import { CARB_CALIBRATION_AFR, addBellFuel, carbState, initCarburetor, stepCarburetor } from "./carburetor.ts";
 import { addThermalHeat, getBearingFmep, getCylinderHeatTransferCoeff, getFilmEvapRate, getFuelDepositFraction, getHohenbergSpeedFactor, getKnockDelaySec, getLeanLimitPhi, getOilViscosityFactor, getRingLeakArea, getScuffFmep, initEngineThermal, readThermalSettings, stepEngineThermal, thermalSpec, updateSeizure } from "./thermal.js";
 import { engineWear, getWearGasketLeakM2, getWearKnockAmp, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, isEngineWearLocked, stepEngineWear } from "./wear.js";
-import { ambientPressure, engine, engineGeom, isKillSwitchActive } from "./engine-state.ts";
+import { ambientPressure, engine, engineGeom, isKillSwitchActive, setReedValveLift } from "./engine-state.ts";
 import { engineBuild, onEngineBuildChange } from "../parts/engine-build.ts";
 import { EXHAUST_PORT_HALF_WIDTH, TRANSFER_SIDE_DUCT_DEPTH_MM, angleToDegrees, clamp01, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "./engine-geometry.ts";
 import { getThrottle, kickStarterTorque, recordChamberRatioSample } from "./controls.ts";
@@ -15,7 +15,6 @@ import { coreClock, coreSim, coreTune } from "../env.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 Object.defineProperty(REG, "P_AMB_SEA", { get: () => P_AMB_SEA, configurable: true, enumerable: true });
-Object.defineProperty(REG, "P_AMB", { get: () => P_AMB, set: (v) => { P_AMB = v; }, configurable: true, enumerable: true });
 Object.defineProperty(REG, "RHO_AMB", { get: () => RHO_AMB, configurable: true, enumerable: true });
 Object.defineProperty(REG, "AFR_STOICH", { get: () => AFR_STOICH, configurable: true, enumerable: true });
 Object.defineProperty(REG, "engineSpec", { get: () => engineSpec, configurable: true, enumerable: true });
@@ -56,6 +55,10 @@ const GAS_CP = GAS_CV + GAS_R;
 // его обновляет readThermalSettings (thermal.js).
 const P_AMB_SEA = 101325;
 let P_AMB = P_AMB_SEA;
+/** Атмосферное давление с высотой над уровнем моря (Па) — пишет thermal.js по условиям (Ambient). */
+function setAmbientPressure(p) {
+  P_AMB = p;
+}
 const T_AMB = 293;
 // Плотность воздуха при стандартных условиях: опорная величина калибровки карбюратора
 // (сечения жиклёров — «железо», от погоды не зависят).
@@ -1838,7 +1841,7 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
   engine.chamberPressure = gasModel.vol.cyl.p / P_AMB;
   engine.crankcasePressure = gasModel.vol.crank.p / P_AMB;
   engine.portWavePressure = gasModel.vol.exhaust.p / P_AMB - ambientPressure;
-  REG.reedValveLift = gasModel.reed.x;
+  setReedValveLift(gasModel.reed.x);
 
   for (const spark of sparkCtx.sparks) {
     engine.sparkedThisCycle = true;
@@ -1887,4 +1890,4 @@ onEngineBuildChange(() => {
   if (gasModel.initialized) applyCrankcaseCompressionRatio();
 });
 
-export { AFR_STOICH, ASSEMBLY_PHYSICS_COMPLETE, FUEL_LATENT_HEAT, FUEL_LHV, GAS_CP, GAS_CV, GAS_DISSOC_K, GAS_DISSOC_T0, GAS_FUEL_CV_CAP_T, GAS_GAMMA, GAS_QUIET_RATE_PA_S, GAS_R, GAS_SP_A, GAS_SP_B, GAS_SP_R, GAS_T_MAX, GAS_T_MIN, GAS_T_REF, GAS_U_REF, MAX_PHYS_STEPS_PER_FRAME, ORIFICE_PR_CRIT, ORIFICE_PR_LINEAR, ORIFICE_PSI_CHOKED, ORIFICE_PSI_TABLE, ORIFICE_PSI_TABLE_N, PHYS_DT, PHYS_DT_MAX, PHYS_DT_MAX_SIMPLIFIED, PHYS_DT_SIMPLIFIED, PHYS_DT_STOPPED_SIMPLIFIED, PHYS_STEP_DEG, PHYS_STEP_DEG_SIMPLIFIED, P_AMB, P_AMB_SEA, RHO_AMB, RHO_REF_298, T_AMB, applyCrankcaseCompressionRatio, applyWallHeat, capEqualizingFlow, computeOrificePsi, crankcaseSpec, dropletSpec, emitEngineSoundSources, engineSpec, engineThermalDrainRate, exchangeWallHeat, finishEngineRevolution, gasBurnedCv, gasBurnedU, gasFuelCv, gasFuelU, gasMixCv, gasMixGamma, gasMixH, gasMixMR, gasMixU, gasModel, gasModelPhysicsStep, gasSolveT, gasSpeciesU, gaussRandom, getAmbientTempK, getCrankcaseMinVolumeM3, getCylinderExhaustComposition, getDropletEvapRate, getEngineDimensions, getEngineInertiaKgM2, getExhaustPortWidthM, getMinIgnitionEnergyJ, getPhysStepTarget, getPistonKinematics, getPreIgnitionRad, getReedParams, getRevLimiterRpm, getRichHeatFactor, getScavengeSpec, getSparkKernelEnergyJ, getThrottleArea, getTimeScale, getTransferDuctSpecs, getVolumeFractions, ignitionSpec, initGasModel, isGasQuiescent, prepareGasModel, isSimplifiedPhysics, laminarFlameSpeed, limitFlow, makeFlowAccumulator, makeGasVolume, orificeMassFlow, refreshGasVolume, resetCycleAccumulators, resetFrameAccumulators, setGasVolumeTemperature, smoothstep01, startCombustion, stepCombustion, stepCrankcaseBurn, stepLiquidFuel, stepTransferDuctFlow, trackCompressionGauge, trackGasQuietness, transferGas, tryCrankcaseBackfire, updateEngineCycle, updatePortWindowGeometry, updateReed, ventMassFlow, wiebe };
+export { AFR_STOICH, ASSEMBLY_PHYSICS_COMPLETE, FUEL_LATENT_HEAT, FUEL_LHV, GAS_CP, GAS_CV, GAS_DISSOC_K, GAS_DISSOC_T0, GAS_FUEL_CV_CAP_T, GAS_GAMMA, GAS_QUIET_RATE_PA_S, GAS_R, GAS_SP_A, GAS_SP_B, GAS_SP_R, GAS_T_MAX, GAS_T_MIN, GAS_T_REF, GAS_U_REF, MAX_PHYS_STEPS_PER_FRAME, ORIFICE_PR_CRIT, ORIFICE_PR_LINEAR, ORIFICE_PSI_CHOKED, ORIFICE_PSI_TABLE, ORIFICE_PSI_TABLE_N, PHYS_DT, PHYS_DT_MAX, PHYS_DT_MAX_SIMPLIFIED, PHYS_DT_SIMPLIFIED, PHYS_DT_STOPPED_SIMPLIFIED, PHYS_STEP_DEG, PHYS_STEP_DEG_SIMPLIFIED, P_AMB, P_AMB_SEA, RHO_AMB, RHO_REF_298, T_AMB, applyCrankcaseCompressionRatio, applyWallHeat, capEqualizingFlow, computeOrificePsi, crankcaseSpec, dropletSpec, emitEngineSoundSources, engineSpec, engineThermalDrainRate, exchangeWallHeat, finishEngineRevolution, gasBurnedCv, gasBurnedU, gasFuelCv, gasFuelU, gasMixCv, gasMixGamma, gasMixH, gasMixMR, gasMixU, gasModel, gasModelPhysicsStep, gasSolveT, gasSpeciesU, gaussRandom, getAmbientTempK, getCrankcaseMinVolumeM3, getCylinderExhaustComposition, getDropletEvapRate, getEngineDimensions, getEngineInertiaKgM2, getExhaustPortWidthM, getMinIgnitionEnergyJ, getPhysStepTarget, getPistonKinematics, getPreIgnitionRad, getReedParams, getRevLimiterRpm, getRichHeatFactor, getScavengeSpec, getSparkKernelEnergyJ, getThrottleArea, getTimeScale, getTransferDuctSpecs, getVolumeFractions, ignitionSpec, initGasModel, isGasQuiescent, prepareGasModel, isSimplifiedPhysics, laminarFlameSpeed, limitFlow, makeFlowAccumulator, makeGasVolume, orificeMassFlow, refreshGasVolume, resetCycleAccumulators, resetFrameAccumulators, setAmbientPressure, setGasVolumeTemperature, smoothstep01, startCombustion, stepCombustion, stepCrankcaseBurn, stepLiquidFuel, stepTransferDuctFlow, trackCompressionGauge, trackGasQuietness, transferGas, tryCrankcaseBackfire, updateEngineCycle, updatePortWindowGeometry, updateReed, ventMassFlow, wiebe };

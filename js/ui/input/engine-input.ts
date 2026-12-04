@@ -9,7 +9,7 @@
  * Навигация по сцене (зум, листание, щипок) и разбор событий холста — canvas-input.ts.
  */
 import { REG } from "../../engine-core/registry.ts";
-import { canvas as canvasEl, combustionAudioQueue, engineAudio, keyboardKick } from "../../app/core.js";
+import { activePointerId, canvas as canvasEl, combustionAudioQueue, engineAudio, keyboardKick, setActivePointerId } from "../../app/core.js";
 import { initEngineAudio } from "../../app/audio/engine-sound.js";
 import { getClutchLeverFromPointer } from "../../app/render/transmission-render.js";
 import { clamp01 } from "../../engine-core/two-stroke/engine-geometry.ts";
@@ -38,7 +38,7 @@ function resumeEngineAudio(): void {
 }
 
 function capturePointer(event: PointerEvent): void {
-  REG.activePointerId = event.pointerId;
+  setActivePointerId(event.pointerId);
   if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
 }
 
@@ -99,7 +99,7 @@ function handleEnginePointerDown(event: PointerEvent, pos: WorldPos, altView: bo
 
 /** Ведение пальца/мыши, захваченных органом управления (рычаг сцепления, педаль кика). */
 function handleEnginePointerMove(event: PointerEvent): void {
-  if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
+  if (activePointerId === null || event.pointerId !== activePointerId) return;
   if (event.pointerType !== "mouse") event.preventDefault();
   if (riderControls.throttleHold) return;
   if (riderControls.clutchPointer) {
@@ -126,11 +126,11 @@ function releasePointerInteraction(): void {
     pointerHolds.brake = false;
     riderControls.brakeHold = false;
   }
-  REG.activePointerId = null;
+  setActivePointerId(null);
 }
 
 function handleEnginePointerUp(event: PointerEvent): void {
-  if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
+  if (activePointerId === null || event.pointerId !== activePointerId) return;
   releasePointerInteraction();
 }
 

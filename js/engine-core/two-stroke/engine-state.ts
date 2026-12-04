@@ -1,7 +1,5 @@
-import { REG } from "../registry.ts";
 import { EngineModel } from "../geometry/engine-model.js";
 
-Object.defineProperty(REG, "reedValveLift", { get: () => reedValveLift, set: (v) => { reedValveLift = v; }, configurable: true, enumerable: true });
 
 /** Кнопка глушения на руле (кнопочная, без фиксации): пока нажата — CDI не даёт искру. */
 const killSwitch = { key: false, pointer: false };
@@ -117,6 +115,10 @@ const throttleHandle: ThrottleHandleState = {
 };
 
 let reedValveLift = 0;
+/** Подъём лепестков для картинки — пишет газовая модель (gas-model.js) на каждом шаге. */
+function setReedValveLift(v: number): void {
+  reedValveLift = v;
+}
 
 let CHAMBER_TOP_RIGHT_CORNER_RADIUS = Math.max(0, engineGeom.chamberRightR ?? 0);
 
@@ -125,4 +127,4 @@ function refreshChamberCornerRadii() {
   CHAMBER_TOP_RIGHT_CORNER_RADIUS = Math.max(0, engineGeom.chamberRightR ?? 0);
 }
 
-export { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, throttleHandle };
+export { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, setReedValveLift, throttleHandle };
