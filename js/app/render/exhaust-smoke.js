@@ -1,3 +1,11 @@
+import { REG } from "../registry.ts";
+import { ctx } from "../core.js";
+import { engineGeom } from "../physics/engine-state.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "exhaustSmoke", { get: () => exhaustSmoke, configurable: true, enumerable: true });
+REG.updateExhaustSmoke = updateExhaustSmoke;
+
 /**
  * Шлейф выхлопа из стингера резонатора.
  *
@@ -25,7 +33,7 @@ const SMOKE_BUOYANCY = 420;         // px/с² при (T − T_атм)/T = 1
 const exhaustSmoke = { puffs: [], carry: 0, sprites: null };
 
 function worldFromEngineLocal(x, y) {
-  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
   if (!tilt) return { x, y };
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -64,11 +72,18 @@ function getSmokeSprites() {
 
 /** Срез стингера в мире: точка и направление оси. */
 function getStingerExitWorld() {
-  const R = buildExhaustPipeRoute();
+  // Резонатор снят (engine-assembly.js): выхлоп бьёт прямо из фланца цилиндра.
+  if (REG.exhaustPipe.removed && typeof REG.getExhaustPipeBounds === "function") {
+    const b = REG.getExhaustPipeBounds();
+    const w = worldFromEngineLocal(b.exitX, 0.5 * (b.top + b.bottom));
+    const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
+    return { x: w.x, y: w.y, tx: Math.cos(tilt), ty: Math.sin(tilt), rPx: 0.5 * (b.bottom - b.top) };
+  }
+  const R = REG.buildExhaustPipeRoute();
   const tmp = {};
-  const e = getExhaustPipePoint(R.lengthMm, 0, tmp);
+  const e = REG.getExhaustPipePoint(R.lengthMm, 0, tmp);
   const w = worldFromEngineLocal(e.x, e.y);
-  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
   const c = Math.cos(tilt);
   const s = Math.sin(tilt);
   return {
@@ -76,19 +91,19 @@ function getStingerExitWorld() {
     y: w.y,
     tx: e.tx * c - e.ty * s,
     ty: e.tx * s + e.ty * c,
-    rPx: 0.5 * getExhaustPipeDiameterAt(R.lengthMm) * getExhaustPxPerMm()
+    rPx: 0.5 * REG.getExhaustPipeDiameterAt(R.lengthMm) * REG.getExhaustPxPerMm()
   };
 }
 
 function updateExhaustSmoke(realDt) {
-  if (typeof exhaustPipe === "undefined" || !exhaustPipe.initialized) return;
+  if (typeof REG.exhaustPipe === "undefined" || !REG.exhaustPipe.initialized) return;
   const S = exhaustSmoke;
-  const sm = exhaustPipe.smoke;
-  const ts = Math.max(0.01, Math.min(1, getTimeScale()));
+  const sm = REG.exhaustPipe.smoke;
+  const ts = Math.max(0.01, Math.min(1, REG.getTimeScale()));
   const speedK = Math.sqrt(ts);
-  const Ta = engineThermal.ambientK;
+  const Ta = REG.engineThermal.ambientK;
   // Ветер относительно мотора: встречный поток (скорость мотоцикла) — назад (−x).
-  const windPx = -Math.min(520, 16 * Math.max(0, engineThermal.airSpeed)) * speedK;
+  const windPx = -Math.min(520, 16 * Math.max(0, REG.engineThermal.airSpeed)) * speedK;
 
   // Рождение клубов по вышедшей массе.
   if (sm.m > 0) {
@@ -102,8 +117,8 @@ function updateExhaustSmoke(realDt) {
     S.carry -= n;
     // Густота дыма: масло (в смеси 1:50 ∝ подаче масла), белёсый туман несгоревшего бензина,
     // пар/конденсат на холодной трубе.
-    const oil = 0.045 * Math.max(0.2, Math.min(1.6, engineThermal.oilSupply));
-    const cold = engineThermal.T.pipe < 340 ? 0.07 * Math.min(1, (340 - engineThermal.T.pipe) / 50) : 0;
+    const oil = 0.045 * Math.max(0.2, Math.min(1.6, REG.engineThermal.oilSupply));
+    const cold = REG.engineThermal.T.pipe < 340 ? 0.07 * Math.min(1, (340 - REG.engineThermal.T.pipe) / 50) : 0;
     const raw = Math.min(0.12, 1.2 * fuelFrac);
     const dens = Math.min(0.22, oil + raw + cold);
     const white = Math.min(1, (raw + cold) / Math.max(1e-3, dens));
@@ -167,7 +182,7 @@ function drawExhaustSmoke() {
     // Поглощение сквозь клуб ∝ концентрация × толщина ∝ r0/r.
     const a = Math.min(0.32, p.dens * Math.pow(p.r0 / p.r, 0.9) * 1.1) * fadeIn * fadeOut;
     if (a < 0.006) continue;
-    const coolK = Math.max(0, Math.min(1, (p.T - engineThermal.ambientK) / 500));
+    const coolK = Math.max(0, Math.min(1, (p.T - REG.engineThermal.ambientK) / 500));
     const tone = sp.smoke[Math.min(3, Math.floor((1 - coolK) * 3.99))];
     const d = 2 * p.r;
     ctx.globalAlpha = a * (1 - 0.6 * p.white);
@@ -190,5 +205,9 @@ function drawExhaustSmoke() {
   ctx.restore();
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.exhaustSmoke = exhaustSmoke;
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.exhaustSmoke = exhaustSmoke;
+
+Object.defineProperty(REG, "exhaustSmoke", { value: exhaustSmoke, writable: false, configurable: true, enumerable: true });
+
+export { SMOKE_BUOYANCY, SMOKE_MAX_PUFFS, SMOKE_MIX_LEN_PX, SMOKE_PUFFS_PER_KG, SMOKE_SPREAD, drawExhaustSmoke, exhaustSmoke, getSmokeSprites, getStingerExitWorld, updateExhaustSmoke, worldFromEngineLocal };

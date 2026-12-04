@@ -8,3 +8,12 @@ Thumbs.db
 
 # old local backups
 backup-before-*/
+
+# tooling
+node_modules/
+dist/
+tools/harness/.cache/
+
+# reference manuals (copyrighted, keep local only)
+docs/*.pdf
+docs/yz125_dyno.png

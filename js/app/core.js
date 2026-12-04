@@ -1,3 +1,16 @@
+import { REG } from "./registry.ts";
+import { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, ambientPressure, engine, engineGeom, isKillSwitchActive, kickStarter, killSwitch, reedValveLift, refreshChamberCornerRadii, throttleHandle } from "./physics/engine-state.ts";
+import { EngineModel } from "../engine-model.js";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "mixtureParticleRadius", { get: () => mixtureParticleRadius, set: (v) => { mixtureParticleRadius = v; }, configurable: true, enumerable: true });
+Object.defineProperty(REG, "lastTime", { get: () => lastTime, set: (v) => { lastTime = v; }, configurable: true, enumerable: true });
+Object.defineProperty(REG, "simClockSec", { get: () => simClockSec, set: (v) => { simClockSec = v; }, configurable: true, enumerable: true });
+Object.defineProperty(REG, "statsUpdateTimerSec", { get: () => statsUpdateTimerSec, set: (v) => { statsUpdateTimerSec = v; }, configurable: true, enumerable: true });
+Object.defineProperty(REG, "unifiedGrayPath", { get: () => unifiedGrayPath, set: (v) => { unifiedGrayPath = v; }, configurable: true, enumerable: true });
+
+Object.defineProperty(REG, "activePointerId", { get: () => activePointerId, set: (v) => { activePointerId = v; }, configurable: true, enumerable: true });
+
 const canvas = document.getElementById("simCanvas");
 const ctx = canvas.getContext("2d");
 const canvasWrap = document.querySelector(".canvas-wrap");
@@ -19,15 +32,11 @@ const simplifiedPhysicsInput = document.getElementById("simplifiedPhysics");
 const pressureVisualGainInput = document.getElementById("pressureVisualGain");
 const mixtureRadiusInput = document.getElementById("mixtureRadius");
 const timeScaleInput = document.getElementById("timeScale");
-/** Кнопка глушения на руле (кнопочная, без фиксации): пока нажата — CDI не даёт искру. */
-const killSwitch = { key: false, pointer: false };
-function isKillSwitchActive() {
-  return killSwitch.key || killSwitch.pointer;
-}
+
 const timeScaleValueLabel = document.getElementById("timeScaleValue");
 
-const sharedEditorConfig = window.GeometrySharedConfig?.getEditorConfig
-  ? window.GeometrySharedConfig.getEditorConfig()
+const sharedEditorConfig = globalThis.GeometrySharedConfig?.getEditorConfig
+  ? globalThis.GeometrySharedConfig.getEditorConfig()
   : null;
 const sharedPressureConfig = sharedEditorConfig?.pressure || null;
 const sharedParticlesConfig = sharedEditorConfig?.particles || null;
@@ -40,8 +49,7 @@ const MAX_PARTICLES_SIMPLIFIED = 1000;
 const MIXTURE_FUEL_UNIT = 0.002;
 // Радиус частиц (только визуально — частицы являются метками массы, а не шарами).
 let mixtureParticleRadius = 2.5;
-// Окно усреднения AFR в камере в миллисекундах для блока stats.
-const CHAMBER_RATIO_AVG_WINDOW_MS = 900;
+
 // Глобальный сдвиг RPM для звуковой модели.
 const AUDIO_RPM_SHIFT = 0;
 // Базовый коэффициент мастер-громкости.
@@ -66,8 +74,7 @@ const COMBUSTION_QUEUE_MERGE_RPM_FULL = 9200;
 const COMBUSTION_QUEUE_MERGE_EVENTS_BASE = 10;
 const COMBUSTION_QUEUE_MERGE_EVENTS_TOP = 44;
 const COMBUSTION_QUEUE_MERGE_EVENTS_HARD_CAP = 52;
-// Условное атмосферное давление модели.
-const ambientPressure = 1.0;
+
 const PARTICLE_SPECIES = {
   OXYGEN: "O",
   FUEL: "F",
@@ -132,20 +139,14 @@ function createGasParticle(species, x, y, vx, vy, radius, ttl, zone = "gray") {
     ttl
   };
 }
-// Геометрия двигателя загружается из js/engine-model.js
-const engineGeom = EngineModel.engineGeom;
+
 const exhaustPort = EngineModel.exhaustPort;
 const intakeMouth = EngineModel.intakeMouth;
 const intakePort = EngineModel.intakePort;
 const staticWalls = EngineModel.staticWalls;
 const exhaustBaseGeom = EngineModel.exhaustBaseGeom;
-let CHAMBER_TOP_LEFT_CORNER_RADIUS = Math.max(0, engineGeom.chamberLeftR ?? 0);
-let CHAMBER_TOP_RIGHT_CORNER_RADIUS = Math.max(0, engineGeom.chamberRightR ?? 0);
 
-function refreshChamberCornerRadii() {
-  CHAMBER_TOP_LEFT_CORNER_RADIUS = Math.max(0, engineGeom.chamberLeftR ?? 0);
-  CHAMBER_TOP_RIGHT_CORNER_RADIUS = Math.max(0, engineGeom.chamberRightR ?? 0);
-}
+
 const REED_START_SHIFT_MUL = EngineModel.REED_START_SHIFT_MUL;
 const REED_START_SHIFT_STEP_PX = EngineModel.REED_START_SHIFT_STEP_PX;
 const REED_START_BASE_OFFSET_FROM_PORT_X = EngineModel.REED_START_BASE_OFFSET_FROM_PORT_X;
@@ -154,10 +155,6 @@ function getCrankcaseGasLeftBoundaryX(y, radiusAdjust = 0) {
   return EngineModel.getCrankcaseGasLeftBoundaryX(y, radiusAdjust);
 }
 
-// Жёсткость лепестков фиксирована (средняя), отдельной настройки нет.
-function getReedStiffnessNorm() {
-  return 0.5;
-}
 
 // Подъём лепестков (0..1) считается в gas-model.js из перепада давлений.
 function getReedValveOpenAmount() {
@@ -165,36 +162,6 @@ function getReedValveOpenAmount() {
 }
 
 
-const engine = {
-  crankAngle: 0,
-  totalAngle: 0,
-  rpm: 0,
-  sparkedThisCycle: false,
-  justSparked: false,
-  sparkFlash: 0,
-  lastCombustedFuel: 0,
-  // Абсолютные давления, бар (выход термодинамической модели gas-model.js).
-  chamberPressure: ambientPressure,
-  crankcasePressure: ambientPressure,
-  uiLostFuel: 0,
-  uiReturnedFuel: 0,
-  // Избыточное давление у выпускного окна, бар.
-  portWavePressure: 0,
-  chamberRatioSamples: []
-};
-
-const kickStarter = {
-  pivotX: engineGeom.crankcaseCx + engineGeom.crankcaseRx + 36,
-  pivotY: engineGeom.crankcaseCy + 16,
-  length: 84,
-  restAngle: -0.9,
-  downAngle: 0.55,
-  press: 0,
-  isHolding: false,
-  lastMoveTime: 0,
-  lastPress: 0,
-  flash: 0
-};
 
 const kickStarterBaseGeom = {
   pivotX: engineGeom.crankcaseCx + engineGeom.crankcaseRx + 36,
@@ -202,17 +169,6 @@ const kickStarterBaseGeom = {
   length: 84
 };
 
-const throttleHandle = {
-  pivotX: kickStarter.pivotX + 138,
-  pivotY: kickStarter.pivotY + 4,
-  radius: 16,
-  idleAngle: -2.38,
-  fullAngle: -1.56,
-  position: 0,
-  isHolding: false,
-  isKeyHolding: false,
-  pointerTarget: null   // телефон: доля открытия по положению пальца (null — удержание = полный газ)
-};
 
 const throttleBaseGeom = {
   pivotX: kickStarter.pivotX + 138,
@@ -307,7 +263,7 @@ function applyMixtureSettingsFromInputs() {
     }
   }
   if (timeScaleValueLabel) {
-    const scale = typeof getTimeScale === "function" ? getTimeScale() : 1;
+    const scale = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
     timeScaleValueLabel.textContent = scale > 0.99 ? "реальное время" : `×${scale < 0.1 ? scale.toFixed(3) : scale.toFixed(2)}`;
   }
 }
@@ -329,7 +285,7 @@ function initMixtureSettingsControls() {
   applyMixtureSettingsFromInputs();
 }
 
-let reedValveLift = 0;
+
 let activePointerId = null;
 const mobileGesturePointers = new Map();
 const mobileView = {
@@ -478,3 +434,5 @@ function updateMobilePinch() {
   mobileView.ty = midY - worldMidY * nextScale;
   applyMobileViewTransform();
 }
+
+export { AUDIO_RPM_SHIFT, CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, COMBUSTION_CLICK_COUNT_MULTIPLIER, COMBUSTION_CLICK_DURATION_MULTIPLIER, COMBUSTION_QUEUE_MERGE_EVENTS_BASE, COMBUSTION_QUEUE_MERGE_EVENTS_HARD_CAP, COMBUSTION_QUEUE_MERGE_EVENTS_TOP, COMBUSTION_QUEUE_MERGE_PRESSURE_FULL, COMBUSTION_QUEUE_MERGE_PRESSURE_START, COMBUSTION_QUEUE_MERGE_RPM_FULL, COMBUSTION_QUEUE_MERGE_RPM_START, COMBUSTION_QUEUE_MERGE_WINDOW_BASE_SEC, COMBUSTION_QUEUE_MERGE_WINDOW_MAX_SEC, COMBUSTION_QUEUE_MERGE_WINDOW_RPM_GAIN_SEC, MASTER_VOLUME_BASE_GAIN, MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, MIXTURE_FUEL_UNIT, PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, REED_START_BASE_OFFSET_FROM_PORT_X, REED_START_SHIFT_MUL, REED_START_SHIFT_STEP_PX, ROAR_AGGRESSION_MULTIPLIER, ROAR_VOLUME_MULTIPLIER, SPECIES_MASS, activePointerId, airScrewInput, ambientPressure, applyDesktopViewTransform, applyMixtureSettingsFromInputs, applyMobileViewTransform, applyPressureSettingsFromInputs, beginMobilePan, beginMobilePinch, canvas, canvasWrap, clampDesktopViewTransform, clampMobileViewTransform, closeMobileMenu, combustionAudioQueue, combustionAudioScheduler, createGasParticle, ctx, desktopPan, desktopView, engine, engineAudio, engineGeom, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, getKickStarterPivotPosition, getLegacyKindFromSpecies, getLegacyStateFromSpecies, getReedValveOpenAmount, getWorldFromClient, idleScrewInput, initMixtureSettingsControls, initPressureSettingsControls, intakeMouth, intakePort, isKillSwitchActive, isMobileDevice, keyboardKick, kickStarter, kickStarterBaseGeom, killSwitch, lastTime, mainJetInput, masterVolumeInput, mixtureParticleRadius, mixtureParticles, mixtureRadiusInput, mobileGesturePointers, mobileMenuBackdrop, mobileMenuBtn, mobileView, needleClipInput, newRoarModeInput, normalizeParticleSpecies, pilotJetInput, pressureField, pressureVisualGainInput, reedValveLift, refreshChamberCornerRadii, rpmValueLabel, sharedEditorConfig, sharedParticlesConfig, sharedPressureConfig, simClockSec, simplifiedPhysicsInput, staticWalls, statsUpdateTimerSec, throttleBaseGeom, throttleHandle, throttleSpeedInput, timeScaleInput, timeScaleValueLabel, unifiedGrayHitCanvas, unifiedGrayHitCtx, unifiedGrayPath, updateMobilePan, updateMobilePinch, yz125ThrottleDynamics };

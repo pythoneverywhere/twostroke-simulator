@@ -1,3 +1,12 @@
+import { REG } from "../registry.ts";
+import { canvas, canvasWrap, isMobileDevice, timeScaleInput } from "../core.js";
+import { isSettingsMenuOpen, selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
+import { getKickHandlePosition } from "../main.js";
+import { carbState } from "../physics/carburetor.ts";
+import { getElectricStarterPosition } from "../render/starter-render.js";
+import { HB } from "../render/transmission-render.js";
+import { engine, engineGeom } from "../physics/engine-state.ts";
+
 /**
  * Интерактивное обучение для новичков.
  *
@@ -50,8 +59,8 @@ function saveTutorialState(patch) {
 
 const tut = {
   mobile: () => isMobileDevice,
-  full: () => isFullDrivetrainActive(),
-  estart: () => isElectricStarterEnabled(),
+  full: () => REG.isFullDrivetrainActive(),
+  estart: () => REG.isElectricStarterEnabled(),
   rpm: () => (Number.isFinite(engine.rpm) ? engine.rpm : 0),
   running: () => tut.rpm() > 1100,
   key: (k) => `<b class="tut-key">${k}</b>`
@@ -69,7 +78,7 @@ function tutorialWorldToClient(x, y) {
 
 /** Точка в координатах разреза двигателя (до наклона цилиндра) → мир. */
 function tutorialEngineLocalToWorld(x, y) {
-  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
   if (!tilt) return { x, y };
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -88,7 +97,7 @@ function circleRect(p, rWorld, minPx = 18) {
 const tutorialTargets = {
   fuelTap() {
     if (tut.mobile()) return document.getElementById("mcFuel");
-    const tap = getCarbLayout().tap;
+    const tap = REG.getCarbLayout().tap;
     const w = tutorialEngineLocalToWorld(tap.x, tap.y);
     return circleRect(tutorialWorldToClient(w.x, w.y), tap.r + 10, 20);
   },
@@ -223,7 +232,7 @@ const TUTORIAL_STEPS = [
     check: () => tut.running(),
     holdSec: 1.2,
     hint: () => {
-      const cond = typeof describeEngineCondition === "function" ? describeEngineCondition() : "";
+      const cond = typeof REG.describeEngineCondition === "function" ? REG.describeEngineCondition() : "";
       const broken = cond && cond !== "исправен" ? ` Сейчас HUD пишет: «${cond}» — возможно, нужна вкладка «Ремонт».` : "";
       return `Не заводится? ${tut.estart() ? "Держите кнопку дольше" : "Бейте чаще и серией"}, проверьте краник. Холодный мотор иногда любит чуть газа (${tut.mobile() ? "палец на верх правой грипсы" : tut.key("W")}) на четверть.${broken}`;
     },
@@ -250,7 +259,7 @@ const TUTORIAL_STEPS = [
     task: () => tut.mobile()
       ? "Прижмите левую грипсу (сцепление) и нажмите ▲ — включится 1-я."
       : `Держите ${tut.key("Shift")} и нажмите ${tut.key("E")} — включится 1-я. (${tut.key("Q")} — передача вниз, к нейтрали.)`,
-    check: () => drivetrain.gear >= 1,
+    check: () => REG.drivetrain.gear >= 1,
     enter: closeMenuForTutorial
   },
   {
@@ -261,7 +270,7 @@ const TUTORIAL_STEPS = [
       Бросите резко — мотор заглохнет или колесо сорвётся в пробуксовку.</p>
       <p>${tut.mobile() ? "Ведите палец по левому рычагу вверх, к его концу." : `Скорость хода рычага по ${tut.key("Shift")} настраивается во вкладке «Управление»; для плавности рычаг можно тянуть мышью.`}</p>`,
     task: () => "Разгонитесь до 15 км/ч.",
-    check: () => drivetrain.v * 3.6 > 15,
+    check: () => REG.drivetrain.v * 3.6 > 15,
     hint: () => `Заглох? Выжмите сцепление, заведите (${tut.estart() ? "стартер крутит только с выжатым сцеплением" : "кик"}), добавьте газ и отпускайте сцепление медленнее.`,
     hintAfterSec: 20
   },
@@ -272,7 +281,7 @@ const TUTORIAL_STEPS = [
     body: () => `<p>Наберите обороты, сбросьте газ, ${tut.mobile() ? "выжмите сцепление и нажмите ▲" : `выжмите ${tut.key("Shift")} и нажмите ${tut.key("E")}`} — следующая передача. Шесть ступеней, как у настоящего YZ125.</p>
       <p>Тормоз — ${tut.mobile() ? "рычаг над правой грипсой" : `${tut.key("S")} или правый рычаг`}. При остановке выжмите сцепление или включите нейтраль, иначе мотор заглохнет.</p>`,
     task: () => "Включите 2-ю передачу (по желанию — можно пропустить).",
-    check: () => drivetrain.gear >= 2
+    check: () => REG.drivetrain.gear >= 2
   },
 
   // ── Что внутри ──
@@ -348,7 +357,7 @@ const TUTORIAL_STEPS = [
     chapter: "settings",
     title: "🌡 Температура и ⚡ Зажигание",
     target: ".tabs",
-    body: () => `<p><b>Температура</b> — зазоры поршня и кольца, материал гильзы, ускорение прогрева. Холодный мотор с малым зазором может заклинить на резком газу.</p>
+    body: () => `<p><b>Температура</b> — зазоры поршня и кольца (какой нужен — подскажет строка о цилиндре и поршне; сами детали меняются в «Разборке»), ускорение прогрева. Холодный мотор с малым зазором может заклинить на резком газу.</p>
       <p><b>Зажигание</b> — карта опережения по оборотам (её можно рисовать) и ограничитель оборотов. Слишком раннее зажигание — детонация.</p>`,
     enter: () => openTabForTutorial("thermal")
   },
@@ -706,7 +715,7 @@ function showTutorialInvite() {
     <div class="tut-invite-card">
       <div class="tut-invite-ico">🏍</div>
       <h3>Впервые здесь?</h3>
-      <p>Это физический симулятор двухтактного мотора. Короткое интерактивное обучение покажет, как его завести${isFullDrivetrainActive() ? ", поехать" : ""} и что происходит внутри.</p>
+      <p>Это физический симулятор двухтактного мотора. Короткое интерактивное обучение покажет, как его завести${REG.isFullDrivetrainActive() ? ", поехать" : ""} и что происходит внутри.</p>
       <div class="tut-invite-btns">
         <button type="button" class="tut-btn primary" data-act="go">Пройти обучение · 3–5 мин</button>
         <button type="button" class="tut-btn" data-act="skip">Разберусь сам</button>
@@ -764,10 +773,13 @@ function initTutorial() {
   const pane = document.querySelector('.tab-pane[data-tab="help"]');
   if (pane) pane.addEventListener("toggle", renderTutorialHelpPane);
   renderTutorialHelpPane();
-  if (!loadTutorialState().seen) setTimeout(showTutorialInvite, 700);
+  // Обучение написано для 2Т — при 4Т в сцене не предлагаем.
+  if (!loadTutorialState().seen && window.ENGINE_KIND !== "4t") setTimeout(showTutorialInvite, 700);
 }
 
 initTutorial();
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.tutorial = { startTutorial, finishTutorial };
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.tutorial = { startTutorial, finishTutorial };
+
+export { TUTORIAL_CHAPTERS, TUTORIAL_STEPS, TUTORIAL_STORAGE_KEY, buildTutorialOverlay, circleRect, closeMenuForTutorial, escapeTutorialText, finishTutorial, getAvailableTutorialChapters, goTutorialStep, initTutorial, isTutorialStepAvailable, layoutTutorial, loadTutorialState, openTabForTutorial, renderTutorialHelpPane, renderTutorialStep, resolveTutorialTarget, saveTutorialState, setTutorialTimeScale, showTutorialInvite, startTutorial, tickTutorial, tut, tutorial, tutorialEngineLocalToWorld, tutorialTargets, tutorialWorldToClient, updateTutorialNextButton };

@@ -1,11 +1,26 @@
+import { REG } from "../registry.ts";
+import { engineReady } from "../engine-ready.ts";
+import { ctx, initMixtureSettingsControls, initPressureSettingsControls } from "../core.js";
+import { applyDeviceLayout, applyExhaustDuctGeometry, applyMasterVolume, applyParticleRadius } from "../main.js";
+import { initUserSettings } from "../settings/user-settings.js";
+import { initIgnitionMapControls } from "../settings/ignition-map.js";
+import { cloneExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile } from "../physics/exhaust-pipe.js";
+import { initGeometryEditorControls, resetSimulationForGeometry, resetSimulationState } from "../editor/geometry-editor.js";
+import { engine } from "../physics/engine-state.ts";
+import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
+import { EngineModel } from "../../engine-model.js";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.recoverSimulation = recoverSimulation;
+
 const frameGuard = { faults: 0, lastFaultMs: -1e9 };
 
 /** NaN/∞ в ключевых величинах физики — модель «взорвалась», дальше считать бессмысленно. */
 function isSimulationStateBroken() {
   if (!Number.isFinite(engine.rpm) || !Number.isFinite(engine.crankAngle)) return true;
-  if (typeof gasModel !== "undefined" && gasModel.initialized && !Number.isFinite(gasModel.omega)) return true;
-  if (typeof engineThermal !== "undefined" && engineThermal.initialized) {
-    const T = engineThermal.T;
+  if (typeof REG.gasModel !== "undefined" && REG.gasModel.initialized && !Number.isFinite(REG.gasModel.omega)) return true;
+  if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
+    const T = REG.engineThermal.T;
     if (!Number.isFinite(T.head) || !Number.isFinite(T.crown) || !Number.isFinite(T.pipe)) return true;
   }
   return false;
@@ -48,11 +63,11 @@ function recoverSimulation(reason, err) {
       try {
         localStorage.setItem("twostroke.geometry-editor-config.broken-backup", JSON.stringify(geoEditor.appliedRaw));
       } catch { /* хранилище недоступно */ }
-      const defaults = cloneRawGeometry(window.GeometrySharedConfig.normalizeGeometry(window.GeometrySharedConfig.DEFAULT_GEOMETRY));
+      const defaults = cloneRawGeometry(globalThis.GeometrySharedConfig.normalizeGeometry(globalThis.GeometrySharedConfig.DEFAULT_GEOMETRY));
       EngineModel.rebuildEngineGeometry(defaults);
       geoEditor.appliedRaw = cloneRawGeometry(defaults);
       geoEditor.raw = cloneRawGeometry(defaults);
-      window.GeometrySharedConfig.saveGeometry(defaults);
+      globalThis.GeometrySharedConfig.saveGeometry(defaults);
       if (typeof setExhaustPipeProfile === "function") {
         try {
           localStorage.setItem("twostroke.exhaust-pipe-profile.broken-backup", JSON.stringify({ points: geoEditor.appliedPipe }));
@@ -64,13 +79,13 @@ function recoverSimulation(reason, err) {
       console.error("Сбои повторяются — геометрия возвращена к заводской. Последняя ошибка:", msg, err && err.stack ? err.stack : "");
       showFaultBanner(`Физика сбоила на каждом кадре — геометрия двигателя и резонатор возвращены к заводским (ваши сохранены в резерв).\nОшибка: ${msg}`);
     }
-    if (frameGuard.burst === 15 && typeof engineThermal !== "undefined") {
-      engineThermal.initialized = false;
+    if (frameGuard.burst === 15 && typeof REG.engineThermal !== "undefined") {
+      REG.engineThermal.initialized = false;
       showFaultBanner(`Физика продолжает сбоить даже с заводской геометрией — сброшено тепловое состояние.\nОшибка: ${msg}`);
     }
-    if (typeof engineThermal !== "undefined" && engineThermal.initialized) {
-      const T = engineThermal.T;
-      if (Object.values(T).some(v => !Number.isFinite(v))) engineThermal.initialized = false;
+    if (typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized) {
+      const T = REG.engineThermal.T;
+      if (Object.values(T).some(v => !Number.isFinite(v))) REG.engineThermal.initialized = false;
     }
     if (typeof resetSimulationState === "function") resetSimulationState();
     engine.rpm = 0;
@@ -80,29 +95,33 @@ function recoverSimulation(reason, err) {
   }
 }
 
+const MAX_FRAME_DT_SEC = 0.1;
+
 function frame(now) {
   // Следующий кадр планируется первым: исключение в физике или отрисовке не должно
   // останавливать цикл (раньше экран замирал навсегда).
   requestAnimationFrame(frame);
-  const timing = window.TwostrokeModules.store.timing;
-  const dt = Math.min(0.03, Math.max(0, (now - timing.lastTime) / 1000));
+  const timing = globalThis.TwostrokeModules.store.timing;
+  // Физика идёт фиксированными тиками (physics-step.js), поэтому длинный кадр слабого устройства
+  // (30 Гц = 0.033 с) отрабатывается полностью; предел 0.1 с — только от рывка после паузы вкладки.
+  const dt = Math.min(MAX_FRAME_DT_SEC, Math.max(0, (now - timing.lastTime) / 1000));
   timing.lastTime = now;
   const simStepStart = timing.simClockSec;
   timing.simClockSec += dt;
 
   let angleDeg = 0;
   try {
-    angleDeg = runSimulationStep(dt, simStepStart);
+    angleDeg = REG.runSimulationStep(dt, simStepStart);
     if (isSimulationStateBroken()) {
-      recoverSimulation("NaN в физике");
+      REG.recoverSimulation("NaN в физике");
       angleDeg = 0;
     }
-    runAudioStep(simStepStart);
+    REG.runAudioStep(simStepStart);
   } catch (err) {
-    recoverSimulation("исключение в шаге физики", err);
+    REG.recoverSimulation("исключение в шаге физики", err);
   }
   try {
-    drawScene(angleDeg);
+    REG.drawScene(angleDeg);
   } catch (err) {
     const t = performance.now();
     if (t - (frameGuard.lastDrawFaultMs || -1e9) > 2000) {
@@ -121,8 +140,8 @@ function frame(now) {
   timing.statsUpdateTimerSec += dt;
   if (timing.statsUpdateTimerSec >= 0.08) {
     try {
-      updateStats(angleDeg);
-      updateIgnitionMapView();
+      REG.updateStats(angleDeg);
+      REG.updateIgnitionMapView();
     } catch (err) {
       console.error(err);
     }
@@ -140,7 +159,10 @@ function startApp() {
   initMixtureSettingsControls();
   initIgnitionMapControls();
   initGeometryEditorControls();
-  requestAnimationFrame(frame);
+  // Первый кадр — когда загружен мотор сцены (модули 4Т грузятся динамически, см. js/index.js).
+  engineReady.then(() => requestAnimationFrame(frame));
 }
 
 startApp();
+
+export { frame, frameGuard, isSimulationStateBroken, recoverSimulation, showFaultBanner, startApp };

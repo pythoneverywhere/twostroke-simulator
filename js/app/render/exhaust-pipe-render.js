@@ -1,3 +1,20 @@
+import { REG } from "../registry.ts";
+import { PRESSURE_VISUAL_GAIN, ctx } from "../core.js";
+import { getHotMetalColor } from "../physics/thermal.js";
+import { EXHAUST_PIPE_PROFILES, getExhaustPipeCell, getExhaustPipeLengthM } from "../physics/exhaust-pipe.js";
+import { castingColor } from "./engine-body-render.js";
+import { engineGeom } from "../physics/engine-state.ts";
+import { getPassThroughOpenings } from "../physics/engine-geometry.ts";
+import { EngineModel } from "../../engine-model.js";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { get: () => EXHAUST_PIPE_WALL_MM, configurable: true, enumerable: true });
+Object.defineProperty(REG, "exhaustPipeRoute", { get: () => exhaustPipeRoute, configurable: true, enumerable: true });
+REG.getExhaustPxPerMm = getExhaustPxPerMm;
+REG.buildExhaustPipeRoute = buildExhaustPipeRoute;
+REG.getExhaustPipePoint = getExhaustPipePoint;
+REG.traceExhaustPipeBand = traceExhaustPipeBand;
+
 /**
  * Отрисовка резонатора и его трассы.
  *
@@ -23,9 +40,11 @@ const EXHAUST_PIPE_WALL_MM = 1.6;
 const EXHAUST_PIPE_STEP_MM = 4;
 
 const exhaustPipeRoute = { key: "", n: 0, s: null, x: null, y: null, tx: null, ty: null, lengthMm: 0, wallT: null };
+// Трасса полной длины для снятой трубы на верстаке (в 1D-модели без трубы длина ≈ 0).
+const exhaustPipeBenchRoute = { key: "", n: 0, s: null, x: null, y: null, tx: null, ty: null, lengthMm: 0, wallT: null };
 
 function getExhaustPxPerMm() {
-  return EngineModel.DEFAULT_STROKE_PX / (engineSpec.strokeM * 1000);
+  return EngineModel.DEFAULT_STROKE_PX / (REG.engineSpec.strokeM * 1000);
 }
 
 /** Фланец трубы в координатах разреза: середина выхода канала выпуска. */
@@ -34,14 +53,14 @@ function getExhaustFlangeLocal() {
   return { x: ex.x, y: (ex.outY1 + ex.outY2) * 0.5 };
 }
 
-function buildExhaustPipeRoute() {
-  const tilt = getCylinderTiltRad();
+function buildExhaustPipeRoute(lengthOverrideMm) {
+  const tilt = REG.getCylinderTiltRad();
   const F = getExhaustFlangeLocal();
   // В редакторе — длина редактируемого профиля, иначе — та, что посчитана в 1D-модели.
-  const editing = typeof isGeometryEditorActive === "function" && isGeometryEditorActive();
-  const lengthMm = (exhaustPipe.initialized && !editing ? exhaustPipe.length : getExhaustPipeLengthM()) * 1000;
+  const editing = typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive();
+  const lengthMm = lengthOverrideMm ?? (REG.exhaustPipe.initialized && !editing ? REG.exhaustPipe.length : getExhaustPipeLengthM()) * 1000;
   const key = [tilt.toFixed(4), F.x.toFixed(1), F.y.toFixed(1), lengthMm.toFixed(0)].join("|");
-  const R = exhaustPipeRoute;
+  const R = lengthOverrideMm !== undefined ? exhaustPipeBenchRoute : exhaustPipeRoute;
   if (R.key === key) return R;
   const k = getExhaustPxPerMm();
   const cx = engineGeom.crankcaseCx;
@@ -135,7 +154,7 @@ function getExhaustPipePoint(sMm, lat = 0, out = {}) {
   const tx = R.tx[i] + (R.tx[i + 1] - R.tx[i]) * t;
   const ty = R.ty[i] + (R.ty[i + 1] - R.ty[i]) * t;
   const tl = Math.hypot(tx, ty) || 1;
-  const rPx = 0.5 * getExhaustPipeDiameterAt(sc) * getExhaustPxPerMm() * lat;
+  const rPx = 0.5 * REG.getExhaustPipeDiameterAt(sc) * getExhaustPxPerMm() * lat;
   out.x = R.x[i] + (R.x[i + 1] - R.x[i]) * t - (ty / tl) * rPx;
   out.y = R.y[i] + (R.y[i + 1] - R.y[i]) * t + (tx / tl) * rPx;
   out.tx = tx / tl;
@@ -164,25 +183,37 @@ function traceExhaustPipeBand(s0, s1, rFn) {
 
 /** Температура стенки по длине: средний узел «труба» тепловой модели × профиль нагрева газом. */
 function updateExhaustPipeWallProfile() {
-  const P = exhaustPipe;
+  const P = REG.exhaustPipe;
   if (!P.initialized) return null;
   const R = exhaustPipeRoute;
-  if (!R.wallT || R.wallT.length !== P.n) R.wallT = new Float64Array(P.n).fill(engineThermal.T.pipe);
+  if (!R.wallT || R.wallT.length !== P.n) R.wallT = new Float64Array(P.n).fill(REG.engineThermal.T.pipe);
   if (!P.Tavg || P.Tavg.length !== P.n) return null;
-  const Ta = engineThermal.ambientK;
+  const Ta = REG.engineThermal.ambientK;
   let mean = 0;
   for (let i = P.nDuct; i < P.n; i += 1) mean += P.Tavg[i];
   mean /= Math.max(1, P.n - P.nDuct);
   const ex = Math.max(1, mean - Ta);
   for (let i = 0; i < P.n; i += 1) {
-    R.wallT[i] = Ta + (engineThermal.T.pipe - Ta) * Math.max(0.2, (P.Tavg[i] - Ta) / ex);
+    R.wallT[i] = Ta + (REG.engineThermal.T.pipe - Ta) * Math.max(0.2, (P.Tavg[i] - Ta) / ex);
   }
   return R.wallT;
 }
 
 function drawExhaustPipe() {
-  const P = exhaustPipe;
+  const P = REG.exhaustPipe;
   if (!P.initialized) return;
+  // Снятая труба лежит на верстаке (engine-assembly.js → drawExhaustPipeBenchPart).
+  if (typeof REG.isAssemblyPartInPlace === "function" && !REG.isAssemblyPartInPlace("pipe")) {
+    // Трубу только что сняли / ставят: она ещё у мотора — стягивается с патрубка.
+    const pose = typeof REG.getAsmEngineLocalPose === "function" ? REG.getAsmEngineLocalPose("pipe") : null;
+    if (pose) {
+      ctx.save();
+      REG.applyPose(pose);
+      drawExhaustPipeBenchPart();
+      ctx.restore();
+    }
+    return;
+  }
   const R = buildExhaustPipeRoute();
   const wallT = updateExhaustPipeWallProfile();
   const dx = P.dx * 1000;
@@ -197,8 +228,8 @@ function drawExhaustPipe() {
   for (let i = i0; i < P.n; i += 1) {
     const s0 = sOf(i);
     const s1 = Math.min(R.lengthMm, sOf(i + 1) + EXHAUST_PIPE_STEP_MM);
-    const T = wallT ? wallT[i] : engineThermal.T.pipe;
-    traceExhaustPipeBand(s0, s1, (s) => 0.5 * getExhaustPipeDiameterAt(s) + wall);
+    const T = wallT ? wallT[i] : REG.engineThermal.T.pipe;
+    traceExhaustPipeBand(s0, s1, (s) => 0.5 * REG.getExhaustPipeDiameterAt(s) + wall);
     ctx.fillStyle = castingColor(T, 0.95);
     ctx.fill();
   }
@@ -209,14 +240,20 @@ function drawExhaustPipe() {
     for (let i = i0; i < P.n; i += 1) {
       const glow = getHotMetalColor(wallT[i]).glow;
       if (glow <= 0.01) continue;
-      traceExhaustPipeBand(sOf(i), sOf(i + 1), (s) => 0.5 * getExhaustPipeDiameterAt(s) + wall + 3);
+      traceExhaustPipeBand(sOf(i), sOf(i + 1), (s) => 0.5 * REG.getExhaustPipeDiameterAt(s) + wall + 3);
       ctx.fillStyle = `rgba(255, 90, 30, ${0.25 * glow})`;
       ctx.fill();
     }
     ctx.restore();
   }
+  // Вид «целиком»: труба сплошная — без газа и давления внутри, с бликом вдоль.
+  if (typeof REG.isExteriorView === "function" && REG.isExteriorView()) {
+    REG.drawExhaustPipeExteriorShading();
+    ctx.restore();
+    return;
+  }
   // Газ внутри.
-  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * getExhaustPipeDiameterAt(s));
+  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * REG.getExhaustPipeDiameterAt(s));
   ctx.fillStyle = "rgb(22, 27, 36)";
   ctx.fill();
   // Давление по ячейкам 1D-модели (как карта давления в двигателе: красное — избыток, синее —
@@ -224,13 +261,13 @@ function drawExhaustPipe() {
   // внахлёст не дают тёмных швов.
   for (let i = i0; i < P.n; i += 1) {
     const c = getExhaustPipeCell(i);
-    const g = c.p / P_AMB - 1;
+    const g = c.p / REG.P_AMB - 1;
     if (Math.abs(g) < 0.006) continue;
     const alpha = Math.min(0.88, 0.08 + Math.abs(g) * 0.46 * PRESSURE_VISUAL_GAIN);
     const tint = g > 0 ? [255, 72, 58] : [58, 132, 255];
     const base = [22, 27, 36];
     const mix = (k) => Math.round(base[k] + (tint[k] - base[k]) * alpha);
-    traceExhaustPipeBand(sOf(i), Math.min(R.lengthMm, sOf(i + 1) + EXHAUST_PIPE_STEP_MM), (s) => 0.5 * getExhaustPipeDiameterAt(s));
+    traceExhaustPipeBand(sOf(i), Math.min(R.lengthMm, sOf(i + 1) + EXHAUST_PIPE_STEP_MM), (s) => 0.5 * REG.getExhaustPipeDiameterAt(s));
     ctx.fillStyle = `rgb(${mix(0)}, ${mix(1)}, ${mix(2)})`;
     ctx.fill();
   }
@@ -243,7 +280,7 @@ function drawExhaustPipe() {
   for (let j = 1; j < pts.length - 1; j += 1) {
     const sMm = pts[j].s;
     const a = getExhaustPipePoint(sMm, 0, tmp);
-    const r = (0.5 * getExhaustPipeDiameterAt(sMm) + wall) * k;
+    const r = (0.5 * REG.getExhaustPipeDiameterAt(sMm) + wall) * k;
     ctx.beginPath();
     ctx.moveTo(a.x - a.ty * r, a.y + a.tx * r);
     ctx.lineTo(a.x + a.ty * r, a.y - a.tx * r);
@@ -251,7 +288,7 @@ function drawExhaustPipe() {
   }
   // Срез стингера.
   const e = getExhaustPipePoint(R.lengthMm, 0, tmp);
-  const re = (0.5 * getExhaustPipeDiameterAt(R.lengthMm) + wall) * k;
+  const re = (0.5 * REG.getExhaustPipeDiameterAt(R.lengthMm) + wall) * k;
   ctx.strokeStyle = "rgba(210, 214, 220, 0.9)";
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -261,5 +298,53 @@ function drawExhaustPipe() {
   ctx.restore();
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.exhaustPipeRoute = exhaustPipeRoute;
+/** Габарит резонатора полной длины в координатах разреза (для верстака). */
+function getExhaustPipeBenchBBox() {
+  const R = buildExhaustPipeRoute(getExhaustPipeLengthM() * 1000);
+  const k = getExhaustPxPerMm();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < R.n; i += 1) {
+    const r = (0.5 * REG.getExhaustPipeDiameterAt(R.s[i]) + EXHAUST_PIPE_WALL_MM) * k;
+    x0 = Math.min(x0, R.x[i] - r); x1 = Math.max(x1, R.x[i] + r);
+    y0 = Math.min(y0, R.y[i] - r); y1 = Math.max(y1, R.y[i] + r);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** Снятая труба: стальная, без газа внутри, с фланцем и сварными швами. */
+function drawExhaustPipeBenchPart() {
+  const R = buildExhaustPipeRoute(getExhaustPipeLengthM() * 1000);
+  const k = getExhaustPxPerMm();
+  const T = typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized ? REG.engineThermal.T.pipe : 293;
+  const band = (rFn) => {
+    ctx.beginPath();
+    const left = [];
+    const right = [];
+    for (let i = 0; i < R.n; i += 1) {
+      const r = rFn(R.s[i]) * k;
+      left.push([R.x[i] - R.ty[i] * r, R.y[i] + R.tx[i] * r]);
+      right.push([R.x[i] + R.ty[i] * r, R.y[i] - R.tx[i] * r]);
+    }
+    for (const p of left) ctx.lineTo(p[0], p[1]);
+    for (let i = right.length - 1; i >= 0; i -= 1) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+  };
+  band((s) => 0.5 * REG.getExhaustPipeDiameterAt(s) + EXHAUST_PIPE_WALL_MM);
+  ctx.fillStyle = castingColor(T, 0.95);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(14, 19, 28, 0.6)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  // Блик вдоль трубы.
+  band((s) => 0.18 * REG.getExhaustPipeDiameterAt(s));
+  ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+  ctx.fill();
+}
+
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.exhaustPipeRoute = exhaustPipeRoute;
+
+Object.defineProperty(REG, "EXHAUST_PIPE_WALL_MM", { value: EXHAUST_PIPE_WALL_MM, writable: false, configurable: true, enumerable: true });
+Object.defineProperty(REG, "exhaustPipeRoute", { value: exhaustPipeRoute, writable: false, configurable: true, enumerable: true });
+
+export { EXHAUST_PIPE_STEP_MM, EXHAUST_PIPE_WALL_MM, EXHAUST_ROUTE_MM, buildExhaustPipeRoute, drawExhaustPipe, drawExhaustPipeBenchPart, exhaustPipeBenchRoute, exhaustPipeRoute, getExhaustFlangeLocal, getExhaustPipeBenchBBox, getExhaustPipePoint, getExhaustPxPerMm, traceExhaustPipeBand, updateExhaustPipeWallProfile };

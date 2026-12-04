@@ -1,3 +1,11 @@
+import { REG } from "../registry.ts";
+import { isSettingsPaneVisible } from "../dom/settings-menu.js";
+import { WEAR_PARTS, canRepairEngine, engineWear, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../physics/wear.js";
+import { formatCompressionRow } from "../render/thermal-render.js";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.updateRepairTab = updateRepairTab;
+
 /**
  * Вкладка «Ремонт»: состояние каждой детали (wear.js) и её замена.
  * Карточки строятся один раз, дальше обновляются только числа (раз в ~0.25 с, пока вкладка видна).
@@ -29,7 +37,7 @@ function showRepairNotice(text) {
 function describeWearPart(id) {
   const W = engineWear;
   const s = W.parts[id];
-  const th = engineThermal;
+  const th = REG.engineThermal;
   const pct = (v) => `${Math.round(v * 100)}%`;
   if (s.broken) return { text: `СЛОМАНО${s.cause ? `: ${s.cause}` : ""}`, effect: getBrokenEffectText(id, s) };
   switch (id) {
@@ -38,11 +46,11 @@ function describeWearPart(id) {
       if (s.scuff > 0.01) bits.push(`задиры ${pct(s.scuff)}`);
       if (s.damage > 0.01) bits.push(`трещины ${pct(s.damage)}`);
       if (th.holed > 0.01) bits.push(`прогар ${pct(th.holed)}`);
-      const clr = (th.coldClearanceM + getWearClearanceExtraM()) * 1e3;
+      const clr = (th.coldClearanceM + REG.getWearClearanceExtraM()) * 1e3;
       return { text: bits.join(", "), effect: `Холодный зазор ${clr.toFixed(3)} мм${s.wear > 0.5 ? " — стучит при перекладке" : ""}` };
     }
     case "ring": {
-      const gap = (th.ringGapColdM + getWearRingGapExtraM()) * 1e3;
+      const gap = (th.ringGapColdM + REG.getWearRingGapExtraM()) * 1e3;
       return { text: `износ ${pct(s.wear)}${s.damage > 0.01 ? `, перегрузки ${pct(s.damage)}` : ""}`, effect: `Зазор в замке ${gap.toFixed(2)} мм (норма 0.2–0.4, предел ~0.8)` };
     }
     case "cylinder":
@@ -71,7 +79,7 @@ function describeWearPart(id) {
       return { text: `усталость ${pct(s.wear)}${s.damage > 0.01 ? `, удары вспышек ${pct(s.damage)}` : ""}`, effect: `Обратный пропуск ${(getWearReedLeakM2() * 1e6).toFixed(1)} мм²${w > 0.6 ? " — сколы на кончиках" : ""}` };
     }
     case "clutch":
-      return { text: `фрикционы ${pct(Math.max(s.wear, s.damage))}`, effect: isFullDrivetrainActive() ? `Запас момента ${pct(getWearClutchFactor())}` : "Работает только в полной модели" };
+      return { text: `фрикционы ${pct(Math.max(s.wear, s.damage))}`, effect: REG.isFullDrivetrainActive() ? `Запас момента ${pct(getWearClutchFactor())}` : "Работает только в полной модели" };
     default:
       return { text: "", effect: "" };
   }
@@ -132,7 +140,7 @@ function buildRepairList() {
     card.querySelector(".repair-btn").addEventListener("click", () => {
       if (!repairWearPart(p.id)) showRepairNotice("Сначала заглушите двигатель — на ходу деталь не заменить.");
       else showRepairNotice(`Заменено: ${p.name}`);
-      updateRepairTab(true);
+      REG.updateRepairTab(true);
     });
     list.appendChild(card);
     repairTab.cards[p.id] = {
@@ -221,7 +229,7 @@ function initRepairTab() {
   bind("repairAllBtn", () => {
     if (!repairAllEngineWear()) showRepairNotice("Сначала заглушите двигатель.");
     else showRepairNotice("Капремонт выполнен: все детали новые.");
-    updateRepairTab(true);
+    REG.updateRepairTab(true);
   });
   bind("repairWornBtn", () => {
     if (!canRepairEngine()) {
@@ -233,27 +241,29 @@ function initRepairTab() {
       if (getWearPartHealth(p.id) < 0.5 && repairWearPart(p.id)) names.push(p.name);
     }
     showRepairNotice(names.length ? `Заменено: ${names.join(", ")}` : "Деталей с износом больше 50% нет.");
-    updateRepairTab(true);
+    REG.updateRepairTab(true);
   });
   bind("repairHoursResetBtn", () => {
     resetWearHours();
-    updateRepairTab(true);
+    REG.updateRepairTab(true);
   });
   const accel = document.getElementById("wearAccel");
-  if (accel) accel.addEventListener("input", () => updateRepairTab(true));
+  if (accel) accel.addEventListener("input", () => REG.updateRepairTab(true));
   const pane = document.getElementById("repairGroup");
-  if (pane) pane.addEventListener("toggle", () => updateRepairTab(true));
+  if (pane) pane.addEventListener("toggle", () => REG.updateRepairTab(true));
   setInterval(() => {
     try {
-      updateRepairTab();
+      REG.updateRepairTab();
     } catch (err) {
       console.error(err);
     }
   }, 250);
-  updateRepairTab(true);
+  REG.updateRepairTab(true);
 }
 
 initRepairTab();
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.repairTab = { updateRepairTab, showRepairNotice };
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.repairTab = { updateRepairTab: REG.updateRepairTab, showRepairNotice };
+
+export { buildRepairList, describeWearPart, formatWearHours, getBrokenEffectText, getWearAccelLabel, getWearColor, initRepairTab, repairTab, showRepairNotice, updateRepairAlert, updateRepairTab };

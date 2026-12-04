@@ -1,6 +1,8 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { combustionAudioQueue, combustionAudioScheduler, engineAudio } from "../core.js";
 
-window.TwostrokeModules.audioState = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.audioState = {
   engineAudio,
   combustionAudioQueue,
   combustionAudioScheduler

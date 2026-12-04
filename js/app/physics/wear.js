@@ -1,3 +1,17 @@
+import { REG } from "../registry.ts";
+import { engineSound } from "../../engine-core/sound-sink.ts";
+import { THERMAL_T_REF, updateThermalClearances } from "./thermal.js";
+import { engine } from "./engine-state.ts";
+import { PhysicsRng } from "../../physics-rng.ts";
+import { coreInput, coreStorage } from "../../engine-core/env.ts";
+import { engineBuild } from "../../engine-core/parts/engine-build.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.getWearClearanceExtraM = getWearClearanceExtraM;
+REG.getWearRingGapExtraM = getWearRingGapExtraM;
+REG.getWearRingLeakExtraM2 = getWearRingLeakExtraM2;
+REG.getWearBearingFmepPa = getWearBearingFmepPa;
+
 /**
  * Износ и разрушение деталей двигателя.
  *
@@ -86,7 +100,7 @@ function getWearPartBadness(id) {
   const s = engineWear.parts[id];
   if (!s) return 0;
   if (s.broken) return 1;
-  const th = engineThermal;
+  const th = REG.engineThermal;
   switch (id) {
     case "piston": return wearClamp(Math.max(s.wear, s.damage, s.scuff, th.holed));
     case "cylinder": return wearClamp(Math.max(s.wear, s.scuff, s.damage));
@@ -106,11 +120,11 @@ function saveEngineWear() {
       v: 1,
       hours: engineWear.hours,
       parts: engineWear.parts,
-      holed: engineThermal.holed,
-      rodWear: engineThermal.rodWear,
+      holed: REG.engineThermal.holed,
+      rodWear: REG.engineThermal.rodWear,
       log: engineWear.log.slice(-20)
     };
-    localStorage.setItem(WEAR_STORAGE_KEY, JSON.stringify(data));
+    coreStorage.setItem(WEAR_STORAGE_KEY, JSON.stringify(data));
     engineWear.dirty = false;
   } catch {
     // без хранилища износ живёт до перезагрузки
@@ -120,7 +134,7 @@ function saveEngineWear() {
 function loadEngineWear() {
   let data = null;
   try {
-    data = JSON.parse(localStorage.getItem(WEAR_STORAGE_KEY) || "null");
+    data = JSON.parse(coreStorage.getItem(WEAR_STORAGE_KEY) || "null");
   } catch {
     data = null;
   }
@@ -138,8 +152,8 @@ function loadEngineWear() {
     s.lock = Boolean(src.lock) && s.broken;
     s.cause = typeof src.cause === "string" ? src.cause.slice(0, 120) : "";
   }
-  engineThermal.holed = wearClamp(num(data.holed));
-  engineThermal.rodWear = wearClamp(num(data.rodWear));
+  REG.engineThermal.holed = wearClamp(num(data.holed));
+  REG.engineThermal.rodWear = wearClamp(num(data.rodWear));
   if (Array.isArray(data.log)) engineWear.log = data.log.filter((e) => e && typeof e.text === "string").slice(-20);
   syncWearToThermal();
 }
@@ -147,14 +161,14 @@ function loadEngineWear() {
 /** Задиры и обрыв шатуна живут в engineThermal — согласуем их с деталями. */
 function syncWearToThermal() {
   const P = engineWear.parts;
-  const th = engineThermal;
+  const th = REG.engineThermal;
   th.scuff = wearClamp(0.55 * P.piston.scuff + 0.45 * P.cylinder.scuff);
   engineWear.lastScuff = th.scuff;
   th.rodBroken = P.rod.broken || th.rodWear >= 1;
 }
 
 function readWearAccel() {
-  const el = document.getElementById("wearAccel");
+  const el = coreInput("wearAccel");
   const v = Number(el?.value);
   // Ползунок 0…30 → ×1…×1000 (логарифмически).
   return Number.isFinite(v) ? Math.pow(10, Math.max(0, Math.min(30, v)) / 10) : 1;
@@ -327,7 +341,7 @@ function breakWearPart(id, cause, opts = {}) {
   if (s.wear < 1 && opts.fullWear) s.wear = 1;
   const kind = opts.kind || id;
   const title = WEAR_FAILURE_TEXT[kind] || WEAR_FAILURE_TEXT[id] || "ПОЛОМКА";
-  const rpm = Math.max(0, (gasModel.omega * 60) / (2 * Math.PI));
+  const rpm = Math.max(0, (REG.gasModel.omega * 60) / (2 * Math.PI));
   engineWear.events.push({ kind, part: id, title, cause: s.cause, rpm, t: performance.now() });
   pushWearLog(`${title}${s.cause ? ` — ${s.cause}` : ""}`);
   engineWear.dirty = true;
@@ -357,7 +371,7 @@ function breakWearPart(id, cause, opts = {}) {
       hit("cylinder", "scuff", 0.6);
       hit("cylinder", "damage", 0.5);
       hit("gasket", "damage", 0.4);
-      engineThermal.rodWear = wearClamp(engineThermal.rodWear + 0.4);
+      REG.engineThermal.rodWear = wearClamp(REG.engineThermal.rodWear + 0.4);
       break;
     case "bigEnd":
       // Подшипник рассыпался — шатун рвёт у нижней головки.
@@ -365,7 +379,7 @@ function breakWearPart(id, cause, opts = {}) {
       hit("main", "wear", 0.35);
       hit("cylinder", "scuff", 0.25);
       hit("piston", "damage", 0.4);
-      engineThermal.rodBreakOmega = gasModel.omega;
+      REG.engineThermal.rodBreakOmega = REG.gasModel.omega;
       break;
     case "rod":
       hit("piston", "damage", 0.5);
@@ -373,7 +387,7 @@ function breakWearPart(id, cause, opts = {}) {
       hit("cylinder", "damage", 0.4);
       hit("main", "wear", 0.3);
       hit("bigEnd", "wear", 0.5);
-      engineThermal.rodBreakOmega = gasModel.omega;
+      REG.engineThermal.rodBreakOmega = REG.gasModel.omega;
       break;
     case "main":
       hit("seals", "damage", 1);
@@ -382,7 +396,7 @@ function breakWearPart(id, cause, opts = {}) {
       break;
     case "reed":
       // Отломанный кусок лепестка летит через картер и перепуск в цилиндр.
-      engineWear.pending.push({ at: performance.now() + 180, kind: "reedShard" });
+      engineWear.pending.push({ at: (engineWear.simMs || 0) + 180, kind: "reedShard" });
       break;
     case "plug":
       if (opts.shard) hit("piston", "damage", 0.25);
@@ -390,7 +404,7 @@ function breakWearPart(id, cause, opts = {}) {
     default:
       break;
   }
-  if (P.rod.broken) engineThermal.rodBroken = true;
+  if (P.rod.broken) REG.engineThermal.rodBroken = true;
   syncWearToThermal();
   saveEngineWear();
 }
@@ -412,8 +426,8 @@ function processWearPending(now) {
     engineWear.pending.splice(i, 1);
     if (e.kind === "reedShard") {
       // Кусок стеклотекстолита между поршнем и головкой: чаще всего ломает кольцо и рвёт зеркало.
-      const r = Math.random();
-      const rpm = Math.max(0, (gasModel.omega * 60) / (2 * Math.PI));
+      const r = PhysicsRng.random();
+      const rpm = Math.max(0, (REG.gasModel.omega * 60) / (2 * Math.PI));
       const k = 0.4 + Math.min(1, rpm / WEAR_REF_RPM);
       P.piston.damage = wearClamp(P.piston.damage + 0.25 * k);
       P.piston.scuff = wearClamp(P.piston.scuff + 0.2 * k);
@@ -431,7 +445,7 @@ function processWearPending(now) {
 function wearHazard(w, dtScaled, perHour) {
   if (w < 0.85) return false;
   const x = (w - 0.85) / 0.15;
-  return Math.random() < perHour * x * x * (dtScaled / 3600);
+  return PhysicsRng.random() < perHour * x * x * (dtScaled / 3600);
 }
 
 /**
@@ -440,13 +454,15 @@ function wearHazard(w, dtScaled, perHour) {
  */
 function stepEngineWear(dt) {
   if (!(dt > 0)) return;
-  const th = engineThermal;
+  const th = REG.engineThermal;
   const W = engineWear;
   const P = W.parts;
   const T = th.T;
   W.accel = readWearAccel();
-  const now = performance.now();
-  processWearPending(now);
+  // Отложенные события — по модельному времени, не по часам: замедление и прогон без браузера
+  // (сервер) дают тот же момент события относительно цикла двигателя.
+  W.simMs = (W.simMs || 0) + dt * 1000;
+  processWearPending(W.simMs);
 
   // Задиры, начисленные thermal.js за кадр, — поровну поршню и цилиндру.
   const ds = th.scuff - W.lastScuff;
@@ -458,8 +474,8 @@ function stepEngineWear(dt) {
   if (th.holed >= 1 && !P.piston.broken) breakWearPart("piston", "днище прогорело насквозь (перегрев)", { kind: "pistonHoled" });
 
   // Счётчики газовой модели: обратные вспышки, пропуски.
-  const cs = gasModel.combustionStats || {};
-  const cb = gasModel.crankBurn || {};
+  const cs = REG.gasModel.combustionStats || {};
+  const cb = REG.gasModel.crankBurn || {};
   const cnt = { backfires: cb.events || 0, cycles: cs.cycles || 0, misfires: cs.misfires || 0 };
   const prev = W.last || cnt;
   const dBackfire = Math.max(0, cnt.backfires - prev.backfires);
@@ -467,7 +483,7 @@ function stepEngineWear(dt) {
   const dMis = Math.max(0, cnt.misfires - prev.misfires);
   W.last = cnt;
 
-  const omega = Math.max(0, gasModel.omega);
+  const omega = Math.max(0, REG.gasModel.omega);
   const rpm = (omega * 60) / (2 * Math.PI);
   const running = rpm > 30;
   const n = rpm / WEAR_REF_RPM;
@@ -476,7 +492,7 @@ function stepEngineWear(dt) {
   const oil = Math.max(0, Math.min(1.6, th.oilSupply));
   const starve = Math.max(0, 1 - oil);
   const lube = 1 + 4 * starve * starve + 2 * th.filmWeak;
-  const load = Math.max(0, Math.min(1.5, (gasModel.lastImep || 0) / 9e5));
+  const load = Math.max(0, Math.min(1.5, (REG.gasModel.lastImep || 0) / 9e5));
   const knock = th.knockLevel || 0;
   const crankHot = Math.min(20, Math.exp(Math.max(0, T.crank - 360) / 35));
   const crownHot = Math.min(20, Math.exp(Math.max(0, T.crown - 560) / 40));
@@ -485,8 +501,9 @@ function stepEngineWear(dt) {
     if (!s.broken && v > 0) s[field] = wearClamp(s[field] + v);
   };
 
-  // Свеча: температура теплового конуса (следует за головкой, днищем и нагрузкой).
-  const plugTarget = T.head + 0.5 * (T.crown - T.head) + 40 + (running ? 230 * Math.min(1.2, load) * Math.min(1, n * 1.5 + 0.2) : 0);
+  // Свеча: температура теплового конуса (следует за головкой, днищем и нагрузкой). Калильное
+  // число свечи из каталога сдвигает её: горячая свеча (меньше число) — длинный конус, хуже отвод.
+  const plugTarget = T.head + 0.5 * (T.crown - T.head) + 40 + (running ? 230 * Math.min(1.2, load) * Math.min(1, n * 1.5 + 0.2) : 0) + engineBuild.plugTipOffsetK;
   W.plugT += (plugTarget - W.plugT) * (1 - Math.exp(-(dt * th.accel) / 6));
 
   if (running) {
@@ -547,26 +564,26 @@ function stepEngineWear(dt) {
     if (dBackfire > 0) inc("reed", "damage", 0.012 * dBackfire);
     // Сильная детонация подряд — трескается изолятор свечи.
     W.knockHold = knock > 0.6 ? W.knockHold + dt : Math.max(0, W.knockHold - dt);
-    if (W.knockHold > 2.5 && !P.plug.broken && Math.random() < dt * 0.5) {
+    if (W.knockHold > 2.5 && !P.plug.broken && PhysicsRng.random() < dt * 0.5) {
       breakWearPart("plug", "треснул изолятор от детонации", { shard: true });
     }
   }
   // Сцепление: энергия пробуксовки (только полная модель).
-  if (typeof drivetrain !== "undefined" && isFullDrivetrainActive()) {
-    const slipJ = Math.max(0, drivetrain.slipPower || 0) * dt;
-    const hot = 1 + Math.max(0, (drivetrain.clutchT || 293) - 430) / 40;
+  if (typeof REG.drivetrain !== "undefined" && REG.isFullDrivetrainActive()) {
+    const slipJ = Math.max(0, REG.drivetrain.slipPower || 0) * dt;
+    const hot = 1 + Math.max(0, (REG.drivetrain.clutchT || 293) - 430) / 40;
     inc("clutch", "wear", (slipJ / 45e6) * hot * W.accel);
-    if (drivetrain.clutchT > 620) inc("clutch", "damage", dt * 0.01 * (drivetrain.clutchT - 620) / 50);
+    if (REG.drivetrain.clutchT > 620) inc("clutch", "damage", dt * 0.01 * (REG.drivetrain.clutchT - 620) / 50);
   }
 
   // Нагар свечи: холодная свеча + богатая смесь / масло / пропуски; горячая — самоочищается.
   {
     const s = P.plug;
     if (!s.broken) {
-      const afr = gasModel.lastTrappedAfr;
-      const phi = Number.isFinite(afr) && afr > 0 ? AFR_STOICH / afr : 1;
+      const afr = REG.gasModel.lastTrappedAfr;
+      const phi = Number.isFinite(afr) && afr > 0 ? REG.AFR_STOICH / afr : 1;
       const misRate = dCycles > 0 ? dMis / dCycles : 0;
-      const wet = gasModel.liquid ? gasModel.liquid.atSpark || 0 : 0;
+      const wet = REG.gasModel.liquid ? REG.gasModel.liquid.atSpark || 0 : 0;
       const dirt = Math.max(0, phi - 1.1) * 3 + Math.max(0, oil - 1.1) * 2 + misRate * 1.5 + wet * 3;
       const tAcc = dt * th.accel;
       if (running && W.plugT < 640) s.damage = wearClamp(s.damage + (tAcc / 900) * dirt * (640 - W.plugT) / 150);
@@ -599,7 +616,7 @@ function stepEngineWear(dt) {
   syncWearToThermal();
   W.framePeakP = 0;
   W.dirty = true;
-  W.saveTimer += dt / Math.max(0.01, getTimeScale());
+  W.saveTimer += dt / Math.max(0.01, REG.getTimeScale());
   if (W.saveTimer > 3) {
     W.saveTimer = 0;
     saveEngineWear();
@@ -618,7 +635,7 @@ function repairWearPart(id) {
   const s = engineWear.parts[id];
   if (!s) return false;
   Object.assign(s, makeWearPartState());
-  const th = engineThermal;
+  const th = REG.engineThermal;
   if (id === "piston") {
     th.holed = 0;
     th.seized = false;
@@ -643,7 +660,7 @@ function repairWearPart(id) {
 function repairAllEngineWear() {
   if (!canRepairEngine()) return false;
   for (const p of WEAR_PARTS) Object.assign(engineWear.parts[p.id], makeWearPartState());
-  const th = engineThermal;
+  const th = REG.engineThermal;
   th.holed = 0;
   th.seized = false;
   th.seizeCount = 0;
@@ -666,15 +683,14 @@ function resetWearHours() {
 }
 
 loadEngineWear();
-window.addEventListener("beforeunload", () => {
-  if (engineWear.dirty) saveEngineWear();
-});
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.wear = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.wear = {
   engineWear,
   WEAR_PARTS,
   repairWearPart,
   repairAllEngineWear,
   breakWearPart
 };
+
+export { WEAR_FAILURE_TEXT, WEAR_PARTS, WEAR_PART_BY_ID, WEAR_REF_RPM, WEAR_STORAGE_KEY, breakWearPart, breakWearPartSilently, canRepairEngine, describeWearNotes, engineWear, getWearBearingFmepPa, getWearClearanceExtraM, getWearClutchFactor, getWearGasketLeakM2, getWearKnockAmp, getWearLockCause, getWearLockLabel, getWearPartBadness, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearRingGapExtraM, getWearRingLeakExtraM2, getWearSealLeakM2, isEngineWearLocked, loadEngineWear, makeWearPartState, processWearPending, pushWearLog, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours, saveEngineWear, stepEngineWear, syncWearToThermal, wearClamp, wearHazard };

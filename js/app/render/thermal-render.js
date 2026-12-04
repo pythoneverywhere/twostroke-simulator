@@ -1,3 +1,17 @@
+import { REG } from "../registry.ts";
+import { canvas, ctx } from "../core.js";
+import { getHotMetalColor, kToC, lerpRgb, rgbCss } from "../physics/thermal.js";
+import { describeWearNotes, getWearLockLabel } from "../physics/wear.js";
+import { engine } from "../physics/engine-state.ts";
+import { clamp01 } from "../physics/engine-geometry.ts";
+import { getThrottle } from "../physics/controls.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.drawScuffAndSeizure = drawScuffAndSeizure;
+REG.updateThermalReadout = updateThermalReadout;
+REG.describeThermalCondition = describeThermalCondition;
+REG.describeEngineCondition = describeEngineCondition;
+
 /**
  * Отрисовка нагрева: толстые металлические стенки вокруг газовых полостей и рёбра охлаждения
  * окрашиваются по температурам тепловой модели (thermal.js); поршень — по днищу и юбке,
@@ -43,10 +57,10 @@ function drawFinGlow(x0, y, x1, T, thickness = 4) {
 }
 
 function getThermalWallZones(g) {
-  const T = engineThermal.T;
+  const T = REG.engineThermal.T;
   const W = canvas.width;
   const H = canvas.height;
-  const headBottomY = g.boreY + 34;
+  const headBottomY = Number.isFinite(g.jointY) ? g.jointY : g.boreY + 34;
   const portX = g.rightWallX + 4;
   const exhaustGrad = ctx.createLinearGradient(portX, 0, g.rightSpurOuterX, 0);
   exhaustGrad.addColorStop(0, rgbCss(getHotMetalColor(T.barrel * 0.6 + T.pipe * 0.4).rgb));
@@ -66,9 +80,9 @@ function getThermalWallZones(g) {
 function drawThermalBody(g) {
   coolingWindState.geom = g;
   // Литой корпус с рёбрами, фланцами и крепежом (engine-body-render.js).
-  const fins = buildCastingFins(g);
-  drawEngineCasting(g, fins);
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return;
+  const fins = REG.buildCastingFins(g);
+  REG.drawEngineCasting(g, fins);
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
 
   const zones = getThermalWallZones(g);
   const prevOp = ctx.globalCompositeOperation;
@@ -76,9 +90,9 @@ function drawThermalBody(g) {
   for (const z of zones) {
     const { rgb, glow } = getHotMetalColor(z.T);
     if (glow <= 0.01) continue;
-    strokeZone(z.clip, g.strokePath, rgbCss(rgb, 0.25 * glow), CASTING.wall * 2 + 12);
+    strokeZone(z.clip, g.strokePath, rgbCss(rgb, 0.25 * glow), REG.CASTING.wall * 2 + 12);
   }
-  for (const fin of fins) drawCastingFinGlow(fin);
+  for (const fin of fins) REG.drawCastingFinGlow(fin);
   ctx.globalCompositeOperation = prevOp;
 }
 
@@ -94,7 +108,7 @@ const coolingWindState = { geom: null };
 function drawCoolingWind() {
   const g = coolingWindState.geom;
   if (!g) return;
-  const kmh = Math.max(0, engineThermal.airSpeed || 0) * 3.6;
+  const kmh = Math.max(0, REG.engineThermal.airSpeed || 0) * 3.6;
   if (kmh < 0.5) return;
   const strength = Math.min(1, kmh / 70);
   const speedPx = 60 + kmh * 7;              // px/с, только визуально
@@ -141,7 +155,7 @@ function drawCoolingWind() {
 
 /** Стенки полостей по зонам (вместо серой обводки корпуса). Вызывается ПОСЛЕ заливки газа. */
 function drawThermalWalls(g, width) {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) {
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) {
     ctx.strokeStyle = "#7a8a9a";
     ctx.lineWidth = width;
     ctx.lineCap = "round";
@@ -167,8 +181,8 @@ function getPistonMetalColor(T) {
 }
 
 function getPistonFillStyle(pistonY, pistonBottom) {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return "#d7dde9";
-  const T = engineThermal.T;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "#d7dde9";
+  const T = REG.engineThermal.T;
   const grad = ctx.createLinearGradient(0, pistonY, 0, pistonBottom);
   grad.addColorStop(0, rgbCss(getPistonMetalColor(T.crown)));
   grad.addColorStop(0.35, rgbCss(getPistonMetalColor(0.5 * (T.crown + T.skirt))));
@@ -178,8 +192,8 @@ function getPistonFillStyle(pistonY, pistonBottom) {
 
 /** Кольцо в канавке: в разрезе видно его сечения у стенок и канавку через поршень. */
 function drawPistonRing(pistonLeft, pistonRight, pistonY) {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return;
-  const th = engineThermal;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
+  const th = REG.engineThermal;
   const ringY = pistonY + 7;
   const ringH = 3;
   // Канавка.
@@ -206,8 +220,8 @@ function drawPistonRing(pistonLeft, pistonRight, pistonY) {
 
 /** Задиры — вертикальные риски на зеркале цилиндра; заклинивание — надпись. */
 function drawScuffAndSeizure(g) {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return;
-  const th = engineThermal;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
+  const th = REG.engineThermal;
   const level = Math.max(th.scuff, th.scuffLevel * 0.6);
   if (level > 0.02) {
     const y0 = g.boreY + 40;
@@ -268,8 +282,8 @@ function formatThermalRow(name, T, maxC) {
 
 function updateThermalReadout() {
   const el = document.getElementById("thermalReadout");
-  if (!el || typeof engineThermal === "undefined" || !engineThermal.initialized) return;
-  const th = engineThermal;
+  if (!el || typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
+  const th = REG.engineThermal;
   const T = th.T;
   const cMm = th.clearanceM * 1e3;
   const gMm = th.ringGapM * 1e3;
@@ -299,7 +313,7 @@ function updateThermalReadout() {
  * без вспышки. Как и настоящий, показывает меньше при вялом кике.
  */
 function formatCompressionRow() {
-  const g = typeof gasModel !== "undefined" && gasModel.compression ? gasModel.compression.gaugePa : null;
+  const g = typeof REG.gasModel !== "undefined" && REG.gasModel.compression ? REG.gasModel.compression.gaugePa : null;
   if (g === null || g === undefined) return `<span class="t-name">Компрессия (прокрутка)</span><span>—</span>`;
   const bar = g / 1e5;
   const cls = bar < 2.5 ? "thermal-danger" : bar < 4 ? "thermal-warn" : "";
@@ -308,8 +322,8 @@ function formatCompressionRow() {
 
 /** Температурное состояние для блока статистики: прогрев/перегрев и всё, что от него зависит. */
 function describeThermalCondition() {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return "-";
-  const th = engineThermal;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "-";
+  const th = REG.engineThermal;
   const T = th.T;
   const notes = [];
   const coldest = 0.5 * (T.head + T.barrel);
@@ -320,7 +334,7 @@ function describeThermalCondition() {
   if (!th.seized && !(th.scuffLevel > 0.05) && th.filmWeak > 0.3) notes.push("перегрев масляной плёнки");
   if (th.preIgnition) notes.push("калильное зажигание");
   if (th.filmLostFrac > 0.12 && engine.rpm > 200) notes.push("топливо оседает на холодных стенках");
-  if (typeof gasModel !== "undefined" && gasModel.liquid && gasModel.liquid.atSpark > 0.2 && engine.rpm > 50 && engine.rpm < 2500) {
+  if (typeof REG.gasModel !== "undefined" && REG.gasModel.liquid && REG.gasModel.liquid.atSpark > 0.2 && engine.rpm > 50 && engine.rpm < 2500) {
     notes.push("бензин не успевает испариться");
   }
   return notes.join(", ");
@@ -328,9 +342,11 @@ function describeThermalCondition() {
 
 /** Состояние двигателя для блока статистики: механика, износ, горение. */
 function describeEngineCondition() {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return "-";
-  const th = engineThermal;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return "-";
+  const th = REG.engineThermal;
   const notes = [];
+  const removed = typeof REG.getRemovedPartNames === "function" ? REG.getRemovedPartNames() : [];
+  if (removed.length) notes.push(`разобран (снято: ${removed.join(", ")})`);
   if (th.rodBroken) notes.push("ОБРЫВ ШАТУНА — нужна переборка");
   else if (th.seized) notes.push("ЗАКЛИНИЛ — дайте остыть");
   if (!th.rodBroken && th.rodLoad > 1) notes.push("перекрут!");
@@ -340,8 +356,8 @@ function describeEngineCondition() {
     notes.push(th.filmWeak > 0.5 && th.clearanceM > 0.01e-3 ? "задир: масляная плёнка сгорела!" : "задир: зазор выбран!");
   }
   if (th.knockLevel > 0.1) notes.push("детонация");
-  if (typeof gasModel !== "undefined" && gasModel.combustionStats && engine.rpm > 300) {
-    const cs = gasModel.combustionStats;
+  if (typeof REG.gasModel !== "undefined" && REG.gasModel.combustionStats && engine.rpm > 300) {
+    const cs = REG.gasModel.combustionStats;
     if (cs.backfireRate > 0.04) notes.push("чихает в карбюратор (обратные вспышки)");
     if (cs.quenchRate > 0.08) notes.push("пламя гаснет — заряд недогорает");
     if (cs.lateBurn > 0.12) notes.push("поздняя искра: догорает в выпуске");
@@ -350,10 +366,12 @@ function describeEngineCondition() {
     if (cs.misRate > misLimit) notes.push(getThrottle() > 0.08 ? "троит (пропуски)" : "пропуски на холостом");
   }
   if (th.scuff > 0.02 && !th.seized) notes.push(`задиры ${Math.round(th.scuff * 100)}%`);
-  if (typeof gasModel !== "undefined" && gasModel.compression && gasModel.compression.gaugePa !== null && gasModel.compression.gaugePa < 2.5e5 && engine.rpm > 50 && engine.rpm < 900) {
+  if (typeof REG.gasModel !== "undefined" && REG.gasModel.compression && REG.gasModel.compression.gaugePa !== null && REG.gasModel.compression.gaugePa < 2.5e5 && engine.rpm > 50 && engine.rpm < 900) {
     notes.push("нет компрессии");
   }
   if (th.oilSupply < 0.7 && engine.rpm > 200) notes.push("мало масла (бедная смесь)");
   if (typeof describeWearNotes === "function") notes.push(...describeWearNotes());
   return notes.length ? notes.join(", ") : "исправен";
 }
+
+export { THERMAL_WALL_WIDTH, coolingWindState, describeEngineCondition, describeThermalCondition, drawCoolingWind, drawFin, drawFinGlow, drawPistonRing, drawScuffAndSeizure, drawThermalBody, drawThermalWalls, formatCompressionRow, formatThermalRow, getPistonFillStyle, getPistonMetalColor, getThermalWallZones, getTubeTopY, strokeZone, updateThermalReadout };

@@ -1,3 +1,11 @@
+import { REG } from "../registry.ts";
+import { airScrewInput, idleScrewInput, isMobileDevice, mainJetInput, needleClipInput, pilotJetInput } from "../core.js";
+import { setStatText } from "../main.js";
+import { getIdleScrewTurns, getThrottle } from "../physics/controls.ts";
+import { isSettingsPaneVisible } from "../dom/settings-menu.js";
+import { carbSpec, carbState, getBowlFuelLevelM } from "../physics/carburetor.ts";
+import { areaToJetNumber, floatCloseLevel, needleDiameterAt } from "../../engine-core/carb-model.ts";
+
 /**
  * Сохранение настроек панели между запусками (localStorage) и подписи значений ползунков.
  * Сохраняются все поля с атрибутом data-persist.
@@ -36,10 +44,14 @@ function saveUserSettingsFromInputs() {
 }
 
 // Миграции сохранённых настроек без сброса остальных значений.
-const USER_SETTINGS_REVISION = 4;
+const USER_SETTINGS_REVISION = 5;
+
+// Поля карбюратора 2Т; при переходе на физическую модель (rev 5) их прежние значения не переносятся:
+// номера жиклёров прежней модели к реальным деталям PWK38S отношения не имели.
+const CARB_INPUT_IDS = ["idleScrew", "airScrew", "pilotJet", "mainJet", "mainAirJet", "needleClip", "needleD", "needleTaper", "cutaway", "floatHeight", "powerJet"];
 
 /** На телефоне по умолчанию — упрощённые физика и модель двигателя (слабее процессор, меньше экран). */
-const MOBILE_DEFAULT_CHECKED = ["simplifiedEngine", "simplifiedPhysics"];
+const MOBILE_DEFAULT_CHECKED = ["simplifiedPhysics"];
 
 function applyMobileDefaults() {
   if (!isMobileDevice) return;
@@ -63,6 +75,9 @@ function migrateUserSettings(settings) {
   if (rev < 4 && isMobileDevice) {
     // Новые значения по умолчанию для телефона — прежний сохранённый выбор (с ПК-умолчаний) не переносим.
     for (const id of MOBILE_DEFAULT_CHECKED) delete settings[id];
+  }
+  if (rev < 5) {
+    for (const id of CARB_INPUT_IDS) if (id !== "idleScrew") delete settings[id];
   }
   settings._rev = USER_SETTINGS_REVISION;
   return settings;
@@ -88,14 +103,21 @@ function formatTurns(v) {
 }
 
 function updateCarbSettingLabels() {
-  const s = getCarbSettings();
+  const s = REG.getCarbSettings();
   const idleTurns = getIdleScrewTurns();
-  setStatText("idleScrewValue", `${formatTurns(idleTurns)} (золотник ${(getIdleThrottleBase() * 100).toFixed(1)}%)`);
-  setStatText("airScrewValue", formatTurns(s.airScrewTurns));
-  setStatText("pilotJetValue", `#${s.pilotJet}`);
+  setStatText("idleScrewValue", `${formatTurns(idleTurns)} (золотник ${(REG.getIdleThrottleBase() * 100).toFixed(1)}%)`);
+  const D = REG.CARB_DEFAULTS;
+  const vs = (v, d, lean) => (v === d ? "штатно" : (v > d) === lean ? "беднее" : "богаче");
+  setStatText("airScrewValue", `${formatTurns(s.airScrewTurns)} (${vs(s.airScrewTurns, D.airScrewTurns, true)})`);
+  setStatText("pilotJetValue", `#${s.pilotJet} (Ø${(s.pilotJet / 100).toFixed(2)} мм)`);
   setStatText("mainJetValue", `#${s.mainJet} (Ø${(s.mainJet / 100).toFixed(2)} мм)`);
-  const clipHint = s.needleClip < 3 ? "беднее" : s.needleClip > 3 ? "богаче" : "среднее";
-  setStatText("needleClipValue", `${s.needleClip} (${clipHint})`);
+  setStatText("mainAirJetValue", `#${s.mainAirJet} (${vs(s.mainAirJet, D.mainAirJet, true)} вверху)`);
+  setStatText("powerJetValue", s.powerJet > 0 ? `#${s.powerJet}` : "заглушен");
+  setStatText("needleClipValue", `${s.needleClip} (${vs(s.needleClip, D.needleClip, false)})`);
+  setStatText("needleDValue", `${s.needleD.toFixed(3)} мм (${vs(s.needleD, D.needleD, true)} до 1/4)`);
+  setStatText("needleTaperValue", `${s.needleTaper.toFixed(2)}° на сторону`);
+  setStatText("cutawayValue", `#${s.cutaway} (${vs(s.cutaway, D.cutaway, true)} на 1/8–1/4)`);
+  setStatText("floatHeightValue", `${s.floatHeight.toFixed(2)} мм (${vs(s.floatHeight, D.floatHeight, true)})`);
   updateThermalSettingLabels();
 }
 
@@ -112,17 +134,19 @@ function updateThermalSettingLabels() {
   setStatText("thermalAccelValue", `×${num("thermalAccel")}`);
   setStatText("clutchSpeedValue", `${num("clutchSpeed")}`);
   setStatText("riderMassValue", `${num("riderMass")} кг`);
-  document.body.classList.toggle("simplified-engine", isSimplifiedEngineModel());
+  document.body.classList.toggle("simplified-engine", REG.isSimplifiedEngineModel());
   const limOn = Boolean(document.getElementById("revLimiterOn")?.checked);
   setStatText("revLimiterRpmValue", `${num("revLimiterRpm")} об/мин${limOn ? "" : " (выключен)"}`);
 }
 
 function resetCarbSettings() {
-  if (idleScrewInput) idleScrewInput.value = String(CARB_DEFAULTS.idleScrewTurns);
-  if (airScrewInput) airScrewInput.value = String(CARB_DEFAULTS.airScrewTurns);
-  if (pilotJetInput) pilotJetInput.value = String(CARB_DEFAULTS.pilotJet);
-  if (mainJetInput) mainJetInput.value = String(CARB_DEFAULTS.mainJet);
-  if (needleClipInput) needleClipInput.value = String(CARB_DEFAULTS.needleClip);
+  void idleScrewInput; void airScrewInput; void pilotJetInput; void mainJetInput; void needleClipInput;
+  const D = REG.CARB_DEFAULTS;
+  const val = { idleScrew: D.idleScrewTurns, airScrew: D.airScrewTurns, pilotJet: D.pilotJet, mainJet: D.mainJet, mainAirJet: D.mainAirJet, needleClip: D.needleClip, needleD: D.needleD, needleTaper: D.needleTaper, cutaway: D.cutaway, floatHeight: D.floatHeight, powerJet: D.powerJet };
+  for (const id of CARB_INPUT_IDS) {
+    const el = document.getElementById(id);
+    if (el) el.value = String(val[id]);
+  }
   updateCarbSettingLabels();
   saveUserSettingsFromInputs();
 }
@@ -155,15 +179,48 @@ function initUserSettings() {
   bind("thermalResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("thermalGroup")));
   bind("engineResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("engineParts")));
   bind("transmissionResetBtn", () => resetInputsToMarkupDefaults(document.getElementById("transmissionParts")));
-  bind("bikeStopBtn", () => resetDrivetrainMotion());
-  bind("thermalWarmBtn", () => warmUpEngineThermal());
-  bind("thermalCoolBtn", () => coolDownEngineThermal());
+  bind("bikeStopBtn", () => REG.resetDrivetrainMotion());
+  bind("thermalWarmBtn", () => REG.warmUpEngineThermal());
+  bind("thermalCoolBtn", () => REG.coolDownEngineThermal());
   updateCarbSettingLabels();
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.userSettings = {
+let readoutAir = 0;
+/** Что сейчас делает карбюратор (вкладка «Карбюратор» 2Т): какие системы подают бензин и почему. */
+function updateCarbReadout() {
+  const el = document.getElementById("carbReadout2t");
+  if (!el || !isSettingsPaneVisible(el.closest(".tab-pane"))) return;
+  const cs = carbState;
+  const a = cs.avg;
+  const s = REG.getCarbSettings();
+  const g = (x) => (x * 1000).toFixed(x < 0.01 ? 3 : 2);
+  const total = a.pilot + a.main + a.power;
+  const pct = (x) => (total > 1e-7 ? Math.round((x / total) * 100) : 0);
+  const lift = Math.max(getThrottle(), REG.getIdleThrottleBase());
+  const liftMm = lift * carbSpec.boreM * 1000;
+  // Расход воздуха пульсирует по циклу — сглаживаем так же, как средний расход бензина.
+  const airNow = REG.gasModel.frame && REG.gasModel.frame.dt > 0 ? REG.gasModel.frame.throttle.a / REG.gasModel.frame.dt : 0;
+  readoutAir += (airNow - readoutAir) * 0.08;
+  const afr = cs.avgFuelFlow > 1e-7 && readoutAir > 0 ? readoutAir / cs.avgFuelFlow : NaN;
+  const lvl = getBowlFuelLevelM() * 1000;
+  const close = floatCloseLevel(carbSpec, s) * 1000;
+  const nd = needleDiameterAt(carbSpec, s, lift * carbSpec.boreM) * 1000;
+  const k = (t) => `<span class="k">${t}</span>`;
+  el.innerHTML = [
+    `${k("Золотник:")} поднят на ${liftMm.toFixed(1)} мм (${(lift * 100).toFixed(0)}%) · ${k("игла в распылителе:")} Ø${nd.toFixed(3)} мм, зазор ≈ жиклёр #${areaToJetNumber(cs.needleAnnulus)}`,
+    `${k("Разрежение:")} у распылителя ${(cs.signalAvg / 1000).toFixed(2)} кПа · за золотником ${(cs.manifoldDep / 1000).toFixed(1)} кПа · подъём бензина ${(cs.liftHead * 1000).toFixed(1)} мм`,
+    `${k("Бензин:")} ${g(cs.avgFuelFlow)} г/с, в диффузоре ${Number.isFinite(afr) ? afr.toFixed(1) + ":1" : "-"} · ХХ ${pct(a.pilot)}% · игла/главный ${pct(a.main)}% · power jet ${pct(a.power)}%`,
+    `${k("Эмульсия:")} воздух ХХ ${g(cs.pilotAir)} г/с · воздух главного ${g(cs.mainBleedAir)} г/с · облако у раструба ${(cs.bellFuel * 1e6).toFixed(0)} мг`,
+    `${k("Поплавковая камера:")} <span class="${lvl < close * 0.6 ? "bad" : lvl < close * 0.9 ? "warn" : "ok"}">${lvl.toFixed(1)} мм</span> (поплавок закрывает на ${close.toFixed(1)}) · краник ${cs.tapOpen ? "открыт" : '<span class="warn">закрыт</span>'}`
+  ].join("<br>");
+}
+REG.updateCarbReadout = updateCarbReadout;
+
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.userSettings = {
   initUserSettings,
   saveUserSettingsFromInputs,
   resetCarbSettings
 };
+
+export { MOBILE_DEFAULT_CHECKED, USER_SETTINGS_REVISION, USER_SETTINGS_STORAGE_KEY, applyMobileDefaults, formatTurns, getPersistedInputs, initUserSettings, migrateUserSettings, readUserSettings, resetCarbSettings, resetInputsToMarkupDefaults, restoreUserSettingsToInputs, saveUserSettingsFromInputs, updateCarbSettingLabels, updateThermalSettingLabels, writeUserSettings };

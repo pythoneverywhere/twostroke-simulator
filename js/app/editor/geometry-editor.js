@@ -1,3 +1,20 @@
+import { REG } from "../registry.ts";
+import { canvas, combustionAudioQueue, ctx, getCrankcaseGasLeftBoundaryX, isMobileDevice, kickStarterBaseGeom, mixtureParticles } from "../core.js";
+import { applyExhaustDuctGeometry, drawBackground, drawEngine, drawReedValve, getTubeOutline, setStatText } from "../main.js";
+import { drawCarburetor } from "../render/carburetor-render.js";
+import { getPistonKinematics, getScavengeSpec } from "../physics/gas-model.js";
+import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";
+import { engine, engineGeom, kickStarter, refreshChamberCornerRadii, throttleHandle } from "../physics/engine-state.ts";
+import { getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds } from "../physics/engine-geometry.ts";
+import { cloneRawGeometry, geoEditor, isGeometryEditorActive } from "./editor-state.js";
+import { EngineModel } from "../../engine-model.js";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+
+REG.handleGeometryEditorPointerDown = handleGeometryEditorPointerDown;
+REG.handleGeometryEditorPointerMove = handleGeometryEditorPointerMove;
+REG.handleGeometryEditorPointerUp = handleGeometryEditorPointerUp;
+
 /**
  * Редактор геометрии двигателя: режим, в котором двигатель остановлен, а на рисунке
  * появляются точки (головка, диаметр, ход, шатун, окна, перепускной канал, картер, впуск).
@@ -13,40 +30,9 @@
 const GEO_HANDLE_RADIUS = 7;
 const GEO_HANDLE_HIT_RADIUS = 14;
 
-const geoEditor = {
-  active: false,
-  // Геометрия, на которой сейчас работает симулятор (сохранённая или по умолчанию).
-  appliedRaw: cloneRawGeometry(window.GeometrySharedConfig.getGeometryConfig()),
-  // Редактируемая копия.
-  raw: null,
-  dragId: null,
-  hoverId: null,
-  pointerId: null,
-  dragStartRaw: null,
-  dragStartPos: null,
-  // Нарушение, которое было уже до начала перетаскивания (его не блокируем).
-  dragBaselineProblem: "",
-  crankDeg: 0,
-  lastError: "",
-  // Профиль резонатора: действующий и редактируемый (мм от фланца, внутренний Ø).
-  appliedPipe: cloneExhaustPipeProfile(EXHAUST_PIPE_PROFILES.expansion),
-  pipe: null,
-  dragStartPipe: null,
-  // Касательная и нормаль трубы в точке на момент захвата (координаты холста).
-  dragPipeFrame: null
-};
 
 const PIPE_HANDLE_COLOR = "#ff9a3c";
 
-function cloneRawGeometry(g) {
-  const out = { ...g };
-  if (Array.isArray(g.purgePath)) out.purgePath = g.purgePath.map(pt => ({ x: pt.x, y: pt.y }));
-  return out;
-}
-
-function isGeometryEditorActive() {
-  return geoEditor.active;
-}
 
 // ───────────── точки ─────────────
 
@@ -190,7 +176,7 @@ const GEO_HANDLES = [
   },
   {
     id: "trTop",
-    label: "Верх перепускного окна (начало продувки)",
+    label: "Верх перепускных окон (все вместе: бустер, A и B)",
     color: "#6be3a1",
     pos() {
       const tr = getTransferWindowBounds();
@@ -298,8 +284,8 @@ const GEO_HANDLES = [
 function getPipeHandleFrame(i) {
   const pts = geoEditor.pipe || EXHAUST_PIPE_PROFILES.expansion;
   const p = pts[i];
-  const c = getExhaustPipePoint(p.s, 0, {});
-  const r = 0.5 * p.d * getExhaustPxPerMm();
+  const c = REG.getExhaustPipePoint(p.s, 0, {});
+  const r = 0.5 * p.d * REG.getExhaustPxPerMm();
   // Сторона «справа» по ходу газа — наружная (под днищем это низ трубы).
   const nx = c.ty;
   const ny = -c.tx;
@@ -332,7 +318,7 @@ function getAllGeometryHandles() {
 /** Сдвиг мыши (dx, dy) от захвата → новый профиль. */
 function applyPipeHandleDrag(i, start, dx, dy, frame) {
   const L = EXHAUST_PIPE_LIMITS;
-  const k = getExhaustPxPerMm();
+  const k = REG.getExhaustPxPerMm();
   const pts = cloneExhaustPipeProfile(start);
   const ds = (dx * frame.tx + dy * frame.ty) / k;
   const dr = (dx * frame.nx + dy * frame.ny) / k;
@@ -467,7 +453,7 @@ function updatePipeProfileInfo() {
   const el = document.getElementById("pipeProfileInfo");
   if (!el || !geoEditor.pipe) return;
   renderPipeProfileTable();
-  const ductMm = (engineGeom.rightSpurW ?? 80) / getExhaustPxPerMm();
+  const ductMm = (engineGeom.rightSpurW ?? 80) / REG.getExhaustPxPerMm();
   const t = getPortTimingSummary();
   const sum = getExhaustPipeProfileSummary(geoEditor.pipe, ductMm, t.exDeg);
   const lines = [
@@ -507,6 +493,12 @@ function getGeometryProblem() {
   const trCenter = baseCenter + g.spurOffsetY;
   if (g.spurGapY < 6) return "перепускное окно слишком узкое";
   if (trCenter - g.spurGapY * 0.5 < chamberLeftY + 2 || trCenter + g.spurGapY * 0.5 > cylBottom - 2) return "перепускное окно выходит за пределы цилиндра";
+  const trLayout = getTransferPortLayout();
+  if (trLayout.gapDeg < 0) return "перепускные окна не помещаются по окружности цилиндра — сузьте A, B или бустер";
+  const exTopY = getPassThroughOpenings().exhaust.y1;
+  for (const p of trLayout.ports) {
+    if (p.top <= exTopY + 1) return `окно ${p.key === "C" ? "бустера" : p.key} открывается раньше выпуска — газ из цилиндра ударит в картер`;
+  }
   if (g.intakeH < 40) return "впуск слишком узкий";
   if (!Number.isFinite(getCrankcaseGasLeftBoundaryX(g.intakeTop - 2, 0))
     || !Number.isFinite(getCrankcaseGasLeftBoundaryX(g.intakeBottom + 18, 0))) return "впуск выходит за пределы картера";
@@ -603,11 +595,11 @@ function collectEditableScenePoints() {
   const hw = (g.purgeHalfWidth ?? 16) + 8;
   for (const pt of g.purgePath || []) engine.push({ x: pt.x - hw, y: pt.y - hw }, { x: pt.x + hw, y: pt.y + hw });
   if (Number.isFinite(g.intakeTop)) engine.push({ x: g.intakeRight, y: g.intakeTop - 10 }, { x: g.intakeRight, y: g.intakeBottom + 10 });
-  if (typeof buildExhaustPipeRoute === "function") {
-    const R = buildExhaustPipeRoute();
-    const k = getExhaustPxPerMm();
+  if (typeof REG.buildExhaustPipeRoute === "function") {
+    const R = REG.buildExhaustPipeRoute();
+    const k = REG.getExhaustPxPerMm();
     for (let i = 0; i < R.n; i += 2) {
-      const r = (0.5 * getExhaustPipeDiameterAt(R.s[i], "expansion") + EXHAUST_PIPE_WALL_MM + 2) * k;
+      const r = (0.5 * REG.getExhaustPipeDiameterAt(R.s[i], "expansion") + REG.EXHAUST_PIPE_WALL_MM + 2) * k;
       pipe.push({ x: R.x[i] - R.ty[i] * r, y: R.y[i] + R.tx[i] * r }, { x: R.x[i] + R.ty[i] * r, y: R.y[i] - R.tx[i] * r });
     }
     const j = R.n - 1;
@@ -627,7 +619,7 @@ function getSceneFieldProblem() {
   const m = 8;
   const { engine, pipe } = collectEditableScenePoints();
   const tilts = [0];
-  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
   if (tilt) tilts.push(tilt);
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
@@ -672,7 +664,7 @@ function tryApplyEditorGeometry(candidate, fallback) {
   syncExhaustPipeFlangeDiameter();
   refreshChamberCornerRadii();
   applyExhaustDuctGeometry();
-  unifiedGrayPath = null;
+  REG.unifiedGrayPath = null;
   return true;
 }
 
@@ -694,23 +686,23 @@ function resetSimulationForGeometry() {
 function resetSimulationState() {
   refreshChamberCornerRadii();
   applyExhaustDuctGeometry();
-  unifiedGrayPath = null;
-  flowField.staticSignature = "";
-  flowField.particlesPerDensityArea = 0;
-  flowField.particlesPerDensityAreaSimplified = 0;
+  REG.unifiedGrayPath = null;
+  REG.flowField.staticSignature = "";
+  REG.flowField.particlesPerDensityArea = 0;
+  REG.flowField.particlesPerDensityAreaSimplified = 0;
   mixtureParticles.length = 0;
   engine.rpm = 0;
   engine.crankAngle = 0;
   engine.totalAngle = 0;
   engine.chamberRatioSamples.length = 0;
-  gasModel.initialized = false;
-  gasModel.omega = 0;
-  gasModel.avgPower = 0;
-  gasModel.avgTorque = 0;
-  if (typeof exhaustPipe !== "undefined") exhaustPipe.initialized = false;
-  if (typeof exhaustPipeRoute !== "undefined") exhaustPipeRoute.key = "";
-  if (typeof exhaustSmoke !== "undefined") exhaustSmoke.puffs.length = 0;
-  if (typeof resetDrivetrainMotion === "function") resetDrivetrainMotion();
+  REG.gasModel.initialized = false;
+  REG.gasModel.omega = 0;
+  REG.gasModel.avgPower = 0;
+  REG.gasModel.avgTorque = 0;
+  if (typeof REG.exhaustPipe !== "undefined") REG.exhaustPipe.initialized = false;
+  if (typeof REG.exhaustPipeRoute !== "undefined") REG.exhaustPipeRoute.key = "";
+  if (typeof REG.exhaustSmoke !== "undefined") REG.exhaustSmoke.puffs.length = 0;
+  if (typeof REG.resetDrivetrainMotion === "function") REG.resetDrivetrainMotion();
   if (typeof combustionAudioQueue !== "undefined") combustionAudioQueue.length = 0;
 }
 
@@ -724,7 +716,7 @@ function enterGeometryEditor() {
   geoEditor.hoverId = null;
   // Двигатель останавливается: редактирование идёт на неподвижном механизме.
   engine.rpm = 0;
-  gasModel.omega = 0;
+  REG.gasModel.omega = 0;
   throttleHandle.isHolding = false;
   throttleHandle.isKeyHolding = false;
   combustionAudioQueue.length = 0;
@@ -736,7 +728,7 @@ function exitGeometryEditor(save) {
   if (!geoEditor.active) return;
   if (save) {
     geoEditor.appliedRaw = cloneRawGeometry(geoEditor.raw);
-    const ok = window.GeometrySharedConfig.saveGeometry(geoEditor.appliedRaw);
+    const ok = globalThis.GeometrySharedConfig.saveGeometry(geoEditor.appliedRaw);
     geoEditor.appliedPipe = cloneExhaustPipeProfile(geoEditor.pipe);
     const okPipe = saveExhaustPipeProfile(geoEditor.appliedPipe);
     if (!ok || !okPipe) geoEditor.lastError = "не удалось сохранить в браузере — геометрия действует до перезагрузки";
@@ -755,7 +747,7 @@ function exitGeometryEditor(save) {
 
 function restoreDefaultGeometryInEditor() {
   if (!geoEditor.active) return;
-  const defaults = cloneRawGeometry(window.GeometrySharedConfig.normalizeGeometry(window.GeometrySharedConfig.DEFAULT_GEOMETRY));
+  const defaults = cloneRawGeometry(globalThis.GeometrySharedConfig.normalizeGeometry(globalThis.GeometrySharedConfig.DEFAULT_GEOMETRY));
   tryApplyEditorGeometry(defaults, null);
   setEditorPipeProfile(EXHAUST_PIPE_DEFAULT_PROFILE);
   syncGeometryEditorPanel();
@@ -771,32 +763,58 @@ function setGeometryCrankDeg(deg) {
 
 // ───────────── сводка: размеры и фазы ─────────────
 
+/** Фаза окна (град) с верхней кромкой topY: сколько градусов поворота поршень ниже кромки. */
+function getPortDurationDeg(topY) {
+  const yAt = (deg) => getPistonKinematics((deg * Math.PI) / 180).y;
+  // ВМТ и НМТ (со смещением пальца/дезаксажем они не ровно 0° и 180°).
+  let tdc = 0;
+  let bdc = 0;
+  for (let a = 0; a < 360; a += 1) {
+    if (yAt(a) < yAt(tdc)) tdc = a;
+    if (yAt(a) > yAt(bdc)) bdc = a;
+  }
+  if (bdc < tdc) bdc += 360;
+  if (!(yAt(bdc) > topY)) return 0;
+  if (!(yAt(tdc) < topY)) return 360;
+  // Кромка на ходе вниз (поршень опускается — y растёт) и на ходе вверх.
+  const cross = (a0, a1, down) => {
+    for (let i = 0; i < 50; i += 1) {
+      const m = 0.5 * (a0 + a1);
+      if ((yAt(m) > topY) === down) a1 = m;
+      else a0 = m;
+    }
+    return 0.5 * (a0 + a1);
+  };
+  const open = cross(tdc, bdc, true);
+  const close = cross(bdc, tdc + 360, false);
+  return close - open;
+}
+
+/** Обратно: верхняя кромка окна (px) для фазы durDeg — бисекция по высоте. */
+function getPortTopYForDuration(durDeg) {
+  let lo = engineGeom.pistonMinY;                              // фаза 360°
+  let hi = engineGeom.pistonMinY + engineGeom.pistonTravel;    // фаза 0°
+  for (let i = 0; i < 40; i += 1) {
+    const mid = 0.5 * (lo + hi);
+    if (getPortDurationDeg(mid) > durDeg) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
 function getPortTimingSummary() {
   const ex = getPassThroughOpenings().exhaust;
-  const tr = getTransferWindowBounds();
-  let exDeg = 0;
-  let trDeg = 0;
-  let exOpenAt = null;
-  let trOpenAt = null;
-  const step = 0.5;
-  for (let deg = 0; deg < 360; deg += step) {
-    const y = getPistonKinematics((deg * Math.PI) / 180).y;
-    if (y > ex.y1) {
-      exDeg += step;
-      if (exOpenAt === null) exOpenAt = deg;
-    }
-    if (y > tr.top) {
-      trDeg += step;
-      if (trOpenAt === null) trOpenAt = deg;
-    }
-  }
-  return { exDeg, trDeg, exOpenAt, trOpenAt };
+  const layout = getTransferPortLayout();
+  const exDeg = getPortDurationDeg(ex.y1);
+  const ports = layout.ports.map(p => ({ key: p.key, deg: getPortDurationDeg(p.top) }));
+  const trDeg = Math.max(...ports.map(p => p.deg));
+  return { exDeg, trDeg, exOpenAt: 180 - exDeg / 2, trOpenAt: 180 - trDeg / 2, ports };
 }
 
 function updateGeometryInfo() {
   const el = document.getElementById("geometryInfo");
   if (!el) return;
-  const d = getEngineDimensions();
+  const d = REG.getEngineDimensions();
   const t = getPortTimingSummary();
   const lines = [
     `Кубатура: <b>${(d.displacement * 1e6).toFixed(1)} см³</b>`,
@@ -804,14 +822,24 @@ function updateGeometryInfo() {
     `Степень сжатия: геом. ${d.geometricCompressionRatio.toFixed(1)}, эфф. ${d.trappedCompressionRatio.toFixed(1)}`,
     `Шатун / ход: ${(engineGeom.rodLength / Math.max(1, engineGeom.pistonTravel)).toFixed(2)}`,
     t.exDeg > 0 ? `Фаза выпуска: ${t.exDeg.toFixed(0)}° (открытие ${t.exOpenAt.toFixed(0)}° после ВМТ)` : `Выпуск: поршень не открывает окно`,
-    t.trDeg > 0 ? `Фаза перепуска: ${t.trDeg.toFixed(0)}° (открытие ${t.trOpenAt.toFixed(0)}° после ВМТ)` : `Перепуск: поршень не открывает окно`
+    t.trDeg > 0
+      ? `Фаза перепуска: ${t.ports.map(p => `${p.key === "C" ? "бустер" : p.key} ${p.deg.toFixed(1)}°`).join(", ")} (первое окно открывается в ${t.trOpenAt.toFixed(0)}° после ВМТ)`
+      : `Перепуск: поршень не открывает окна`
   ];
+  const sc = getScavengeSpec(getTransferPortLayout().ports);
+  const layout = getTransferPortLayout();
+  const hMm = (getTransferWindowBounds().bottom - layout.topMin) * layout.mmPx;
+  let effW = 0;
+  for (const p of layout.ports) effW += p.count * p.widthMm * sc.eff[p.key];
+  lines.push(`Перепуск по хорде: ${layout.ports.map(p => `${p.count > 1 ? "2×" : ""}${p.widthMm.toFixed(0)}`).join(" + ")} мм, эффективно ${effW.toFixed(0)} мм (${(effW / (d.boreM * 1000)).toFixed(2)}·D), высота окон ≈${hMm.toFixed(1)} мм`);
+  lines.push(`Продувка: качество петли ${(sc.quality * 100).toFixed(0)}%, короткое замыкание в выпуск ${layout.ports.map(p => `${p.key === "C" ? "бустер" : p.key} ${(sc.sc[p.key] * 100).toFixed(0)}%`).join(", ")}`);
   if (t.exDeg > 0 && t.trDeg > 0) {
     const blowdown = (t.exDeg - t.trDeg) * 0.5;
     lines.push(`Свободный выхлоп: ${blowdown.toFixed(0)}°${blowdown < 8 ? " — мало, выхлоп будет задувать в картер" : ""}`);
   }
   if (geoEditor.lastError) lines.push(`<span class="geometry-warning">Ограничение: ${geoEditor.lastError}</span>`);
   el.innerHTML = lines.join("<br>");
+  syncTransferPortSliders();
   updatePipeProfileInfo();
 }
 
@@ -824,6 +852,90 @@ function syncGeometryEditorPanel() {
   if (geoEditor.active) {
     renderPipeProfileTable(true);
     updateGeometryInfo();
+  }
+}
+
+// ───────────── перепускные окна (ползунки) ─────────────
+
+const TR_PORT_SLIDERS = [
+  { id: "trADur", port: "A", kind: "dur" },
+  { id: "trAWidthMm", port: "A", kind: "raw", key: "trAWidthMm", unit: " мм", digits: 1 },
+  { id: "trAAimDeg", port: "A", kind: "raw", key: "trAAimDeg", unit: "°", digits: 0 },
+  { id: "trAUpDeg", port: "A", kind: "raw", key: "trAUpDeg", unit: "°", digits: 0 },
+  { id: "trBDur", port: "B", kind: "dur" },
+  { id: "trBWidthMm", port: "B", kind: "raw", key: "trBWidthMm", unit: " мм", digits: 1 },
+  { id: "trBAimDeg", port: "B", kind: "raw", key: "trBAimDeg", unit: "°", digits: 0 },
+  { id: "trBUpDeg", port: "B", kind: "raw", key: "trBUpDeg", unit: "°", digits: 0 },
+  { id: "trCDur", port: "C", kind: "dur" },
+  { id: "trCWidthMm", port: "C", kind: "raw", key: "trCWidthMm", unit: " мм", digits: 1 },
+  { id: "trCUpDeg", port: "C", kind: "raw", key: "trCUpDeg", unit: "°", digits: 0 }
+];
+
+/** Ползунки показывают действующую геометрию (после ограничений). */
+function syncTransferPortSliders() {
+  const layout = getTransferPortLayout();
+  for (const sl of TR_PORT_SLIDERS) {
+    const input = document.getElementById(sl.id);
+    if (!input) continue;
+    let v;
+    let text;
+    if (sl.kind === "dur") {
+      const p = layout.ports.find(q => q.key === sl.port);
+      v = getPortDurationDeg(p.top);
+      text = `${v.toFixed(1)}° (открытие ${(180 - v / 2).toFixed(1)}° после ВМТ)`;
+    } else {
+      v = Number(engineGeom[sl.key]);
+      text = `${v.toFixed(sl.digits)}${sl.unit}`;
+    }
+    if (document.activeElement !== input) input.value = String(v);
+    setStatText(`${sl.id}Value`, text);
+  }
+}
+
+function onTransferPortSliderInput(sl, value) {
+  if (!geoEditor.active) return;
+  const s = geoEditor.raw;
+  const candidate = cloneRawGeometry(s);
+  if (sl.kind === "raw") {
+    candidate[sl.key] = value;
+  } else {
+    const tr = getTransferWindowBounds();
+    const topY = Math.min(tr.bottom - 2, getPortTopYForDuration(value));
+    if (sl.port === "C") {
+      // Двигается только окно бустера; верх боковых окон отсчитывается от бустера, поэтому их
+      // смещения пересчитываются по фактическому (округлённому до пикселя) верху бустера.
+      const dy = topY - tr.top;
+      const oldTops = {};
+      for (const p of getTransferPortLayout().ports) oldTops[p.key] = p.top;
+      candidate.spurGapY = s.spurGapY - dy;
+      candidate.spurOffsetY = s.spurOffsetY + dy / 2;
+      geoEditor.dragBaselineProblem = getGeometryProblem();
+      if (!tryApplyEditorGeometry(candidate, geoEditor.raw)) {
+        updateGeometryInfo();
+        return;
+      }
+      const newTop = getTransferWindowBounds().top;
+      const fixed = cloneRawGeometry(geoEditor.raw);
+      fixed.trADropPx = oldTops.A - newTop;
+      fixed.trBDropPx = oldTops.B - newTop;
+      tryApplyEditorGeometry(fixed, cloneRawGeometry(s));
+      updateGeometryInfo();
+      return;
+    } else {
+      candidate[`tr${sl.port}DropPx`] = topY - tr.top;
+    }
+  }
+  geoEditor.dragBaselineProblem = getGeometryProblem();
+  tryApplyEditorGeometry(candidate, geoEditor.raw);
+  updateGeometryInfo();
+}
+
+function initTransferPortControls() {
+  for (const sl of TR_PORT_SLIDERS) {
+    const input = document.getElementById(sl.id);
+    if (!input) continue;
+    input.addEventListener("input", () => onTransferPortSliderInput(sl, Number(input.value)));
+    input.addEventListener("change", () => syncTransferPortSliders());
   }
 }
 
@@ -955,16 +1067,16 @@ function drawGeometryHandles() {
 /** Резонатор в редакторе: силуэт по редактируемому профилю, швы на стыках конусов. */
 function drawEditorExhaustPipe() {
   if (!geoEditor.pipe) return;
-  const R = buildExhaustPipeRoute();
-  const k = getExhaustPxPerMm();
-  const wall = EXHAUST_PIPE_WALL_MM;
-  const dAt = (s) => getExhaustPipeDiameterAt(s, "expansion");
+  const R = REG.buildExhaustPipeRoute();
+  const k = REG.getExhaustPxPerMm();
+  const wall = REG.EXHAUST_PIPE_WALL_MM;
+  const dAt = (s) => REG.getExhaustPipeDiameterAt(s, "expansion");
   ctx.save();
   ctx.lineJoin = "round";
-  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s) + wall);
+  REG.traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s) + wall);
   ctx.fillStyle = "rgb(120, 124, 132)";
   ctx.fill();
-  traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s));
+  REG.traceExhaustPipeBand(0, R.lengthMm, (s) => 0.5 * dAt(s));
   ctx.fillStyle = "rgb(22, 27, 36)";
   ctx.fill();
   const tmp = {};
@@ -973,7 +1085,7 @@ function drawEditorExhaustPipe() {
   ctx.strokeStyle = "rgba(255, 154, 60, 0.6)";
   ctx.setLineDash([4, 4]);
   for (let j = 1; j < pts.length; j += 1) {
-    const a = getExhaustPipePoint(pts[j].s, 0, tmp);
+    const a = REG.getExhaustPipePoint(pts[j].s, 0, tmp);
     const r = (0.5 * pts[j].d + wall) * k;
     ctx.beginPath();
     ctx.moveTo(a.x - a.ty * r, a.y + a.tx * r);
@@ -1014,16 +1126,19 @@ function initGeometryEditorControls() {
   }
   const angle = document.getElementById("geometryCrankAngle");
   if (angle) angle.addEventListener("input", () => setGeometryCrankDeg(Number(angle.value)));
+  initTransferPortControls();
   syncGeometryEditorPanel();
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.geometryEditor = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.geometryEditor = {
   geoEditor,
   GEO_HANDLES,
-  isGeometryEditorActive,
+  isGeometryEditorActive: REG.isGeometryEditorActive,
   enterGeometryEditor,
   exitGeometryEditor,
   restoreDefaultGeometryInEditor,
   initGeometryEditorControls
 };
+
+export { GEO_HANDLES, GEO_HANDLE_HIT_RADIUS, GEO_HANDLE_RADIUS, PIPE_HANDLE_COLOR, TR_PORT_SLIDERS, addPipeProfilePoint, applyPipeHandleDrag, cloneRawGeometry, collectEditableScenePoints, drawEditorExhaustPipe, drawGeometryEditorScene, drawGeometryHandles, enterGeometryEditor, exitGeometryEditor, findGeometryHandleAt, geoEditor, getAllGeometryHandles, getBoreFrame, getGeometryProblem, getPipeHandleFrame, getPipeHandles, getPortDurationDeg, getPortTimingSummary, getPortTopYForDuration, getPurgeChannelProblem, getRawPurgeHeadEnd, getSceneFieldProblem, handleGeometryEditorPointerDown, handleGeometryEditorPointerMove, handleGeometryEditorPointerUp, initGeometryEditorControls, initTransferPortControls, isGeometryEditorActive, onPipeProfileTableChange, onTransferPortSliderInput, removePipeProfilePoint, renderPipeProfileTable, resetSimulationForGeometry, resetSimulationState, restoreDefaultGeometryInEditor, restoreDefaultPipeInEditor, segmentsCross, setEditorPipeProfile, setGeometryCrankDeg, setRawPurgeHead, syncGeometryEditorPanel, syncTransferPortSliders, tryApplyEditorGeometry, trySetEditorPipeProfile, updateGeometryInfo, updatePipeProfileInfo };

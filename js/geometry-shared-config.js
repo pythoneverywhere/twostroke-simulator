@@ -1,3 +1,4 @@
+import { coreStorage } from "./engine-core/env.ts";
 (function () {
   "use strict";
 
@@ -8,7 +9,12 @@
   // диаметр 54.0 мм, ход 54.5 мм (124.9 см³), шатун 110 мм между центрами (L/R ≈ 4.0),
   // геометрическая степень сжатия ≈10.7, выпуск ≈196° (открытие 82° после ВМТ),
   // перепуск ≈130° (открытие 115°), свободный выхлоп ≈33°.
-  // У настоящего YZ пять перепускных окон; здесь оставлен один канал продувки.
+  // Пять перепускных окон, как у YZ: главные A (пара у выпуска), вспомогательные B (пара за
+  // ними) и бустер C напротив выпуска. Бустер с его каналом лежит в плоскости разреза
+  // (нарисованный канал продувки), окна A и B — на стенке цилиндра за плоскостью разреза.
+  // trXDropPx — насколько верх окна ниже верха окна бустера (px, + — позже открытие),
+  // trXWidthMm — ширина окна по хорде, trXAimDeg — разворот струи от радиуса к задней стенке,
+  // trXUpDeg — угол подъёма струи к головке.
   const DEFAULT_GEOMETRY = {
     cylinderX: 121.5,
     cylinderY: 110.42,
@@ -52,6 +58,16 @@
     rodLength: 246,           // 110 мм между центрами
     rodXOffset: 0,
     crankPinAngleOffsetDeg: 0,
+    trADropPx: 0,
+    trAWidthMm: 16,
+    trAAimDeg: 50,
+    trAUpDeg: 12,
+    trBDropPx: 0,
+    trBWidthMm: 13,
+    trBAimDeg: 45,
+    trBUpDeg: 18,
+    trCWidthMm: 17,
+    trCUpDeg: 55,
     purgePath: [
       { x: 92, y: 430 },
       { x: 94, y: 380 },
@@ -158,7 +174,7 @@
 
   function readStoredSnapshot() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = coreStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       return JSON.parse(raw);
     } catch {
@@ -244,7 +260,7 @@
         particles: normalized.particles,
         simulation: normalized.simulation
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSnapshot));
+      coreStorage.setItem(STORAGE_KEY, JSON.stringify(nextSnapshot));
       return true;
     } catch {
       return false;
@@ -266,7 +282,7 @@
         particles: current.particles,
         simulation: current.simulation
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSnapshot));
+      coreStorage.setItem(STORAGE_KEY, JSON.stringify(nextSnapshot));
       return true;
     } catch {
       return false;
@@ -291,7 +307,7 @@
     return { total, up: total - down, down };
   }
 
-  window.GeometrySharedConfig = {
+  globalThis.GeometrySharedConfig = {
     EXHAUST_DUCT,
     getExhaustDuctFlarePx,
     getExhaustDuctFlareSplitPx,
@@ -311,3 +327,5 @@
     saveGeometry
   };
 })();
+
+export const GeometrySharedConfig = globalThis.GeometrySharedConfig;

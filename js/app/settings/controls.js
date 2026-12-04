@@ -1,6 +1,8 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { applyMixtureSettingsFromInputs, applyPressureSettingsFromInputs, initMixtureSettingsControls, initPressureSettingsControls } from "../core.js";
 
-window.TwostrokeModules.settings = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.settings = {
   applyPressureSettingsFromInputs,
   applyMixtureSettingsFromInputs,
   initPressureSettingsControls,

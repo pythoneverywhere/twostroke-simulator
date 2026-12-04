@@ -1,3 +1,17 @@
+import { REG } from "../registry.ts";
+import { isMobileDevice } from "../core.js";
+import { saveUserSettingsFromInputs, updateCarbSettingLabels } from "./user-settings.js";
+import { drawIgnitionMap } from "./ignition-map.js";
+import { EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";
+import { exitGeometryEditor, getGeometryProblem, resetSimulationForGeometry, updateGeometryInfo } from "../editor/geometry-editor.js";
+import { IGNITION_MAP_RPM, clampIgnitionDeg, saveIgnitionMap } from "../physics/ignition.ts";
+import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
+import { EngineModel } from "../../engine-model.js";
+import { engine } from "../physics/engine-state.ts";
+import { engineSelection, setEnginePart } from "../../engine-core/parts/engine-build.ts";
+import { normalizeSelection } from "../../engine-core/parts/build-2t.ts";
+import { SLOT_IDS } from "../../engine-core/parts/catalog-2t.ts";
+
 /**
  * Конфиги: именованные снимки настроек (вкладка «Конфиги»).
  * При сохранении пользователь выбирает разделы — всё, только геометрию, только карбюратор и т.д.
@@ -16,10 +30,10 @@ const CONFIG_HASH_KEY = "cfg=";
 const CONFIG_SECTIONS = [
   { id: "geometry", label: "Геометрия двигателя", hint: "цилиндр, ход, шатун, окна, каналы, картер", special: true },
   { id: "pipe", label: "Резонатор", hint: "профиль выхлопной трубы", special: true },
-  { id: "carb", label: "Карбюратор", hint: "винты, жиклёры, клипса", inputs: ["idleScrew", "airScrew", "pilotJet", "mainJet", "needleClip"] },
+  { id: "carb", label: "Карбюратор", hint: "винты, жиклёры, игла, срез, поплавок", inputs: ["idleScrew", "airScrew", "pilotJet", "mainJet", "mainAirJet", "needleClip", "needleD", "needleTaper", "cutaway", "floatHeight", "powerJet"] },
   { id: "ignition", label: "Зажигание", hint: "карта опережения, отсечка", inputs: ["revLimiterOn", "revLimiterRpm"], special: true },
-  { id: "engine", label: "Детали двигателя", hint: "зазоры, гильза", inputs: ["pistonClearance", "ringEndGap", "ironLiner"] },
-  { id: "model", label: "Модель и мотоцикл", hint: "упрощённая модель, масса гонщика", inputs: ["simplifiedEngine", "riderMass"] },
+  { id: "engine", label: "Детали двигателя", hint: "детали из каталога, зазоры", inputs: ["pistonClearance", "ringEndGap"], special: true },
+  { id: "model", label: "Мотоцикл", hint: "масса гонщика", inputs: ["riderMass"] },
   { id: "environment", label: "Температура", hint: "воздух, высота, ускорение нагрева", inputs: ["ambientTemp", "altitude", "thermalAccel"] },
   { id: "controls", label: "Управление и звук", hint: "газ, сцепление, громкость", inputs: ["throttle", "clutchSpeed", "masterVolume"] },
   { id: "physics", label: "Физика", hint: "упрощённая физика", inputs: ["simplifiedPhysics"] }
@@ -99,7 +113,9 @@ function captureConfigSection(id) {
   } else if (id === "pipe") {
     out.points = cloneExhaustPipeProfile(geoEditor.appliedPipe || EXHAUST_PIPE_PROFILES.expansion);
   } else if (id === "ignition") {
-    out.map = ignitionMap.slice();
+    out.map = REG.ignitionMap.slice();
+  } else if (id === "engine") {
+    out.parts = { ...engineSelection };
   }
   return out;
 }
@@ -140,10 +156,27 @@ function applyConfigInputs(values) {
 function applyConfigIgnitionMap(map) {
   if (!Array.isArray(map) || map.length !== IGNITION_MAP_RPM.length) return false;
   if (!map.every(v => Number.isFinite(Number(v)))) return false;
-  ignitionMap = map.map(v => clampIgnitionDeg(Number(v)));
+  REG.ignitionMap = map.map(v => clampIgnitionDeg(Number(v)));
   saveIgnitionMap();
   drawIgnitionMap();
   return true;
+}
+
+/** Конфиги до каталога деталей: галочка «чугунная гильза» = такой цилиндр и поршень со вставками. */
+function getLegacyConfigParts(engineSection) {
+  if (!engineSection || engineSection.ironLiner !== true) return null;
+  return { ...engineSelection, cylinder: "cyl-iron", piston: "piston-strut" };
+}
+
+/** Детали из каталога: как замена на верстаке, но сразу все (только на заглушенном моторе). */
+function applyConfigParts(parts) {
+  const sel = normalizeSelection(parts);
+  const changed = SLOT_IDS.filter((slot) => engineSelection[slot] !== sel[slot]);
+  if (!changed.length) return "";
+  if (engine.rpm > 40) return "детали не заменены — сначала заглушите двигатель";
+  for (const slot of changed) setEnginePart(slot, sel[slot]);
+  if (typeof REG.onEnginePartsReplaced === "function") REG.onEnginePartsReplaced(changed);
+  return "";
 }
 
 /** Геометрия и резонатор — как «Сохранить» в редакторе; при сбое возвращается прежнее. */
@@ -153,11 +186,11 @@ function applyConfigGeometry(geomSection, pipeSection) {
   const prevPipe = cloneExhaustPipeProfile(geoEditor.appliedPipe);
   try {
     if (geomSection && geomSection.raw) {
-      const raw = cloneRawGeometry(window.GeometrySharedConfig.normalizeGeometry(geomSection.raw));
+      const raw = cloneRawGeometry(globalThis.GeometrySharedConfig.normalizeGeometry(geomSection.raw));
       EngineModel.rebuildEngineGeometry(raw);
       geoEditor.appliedRaw = cloneRawGeometry(raw);
       geoEditor.raw = cloneRawGeometry(raw);
-      window.GeometrySharedConfig.saveGeometry(raw);
+      globalThis.GeometrySharedConfig.saveGeometry(raw);
     }
     if (pipeSection && Array.isArray(pipeSection.points)) {
       geoEditor.appliedPipe = cloneExhaustPipeProfile(setExhaustPipeProfile(pipeSection.points));
@@ -174,7 +207,7 @@ function applyConfigGeometry(geomSection, pipeSection) {
     EngineModel.rebuildEngineGeometry(prevRaw);
     geoEditor.appliedRaw = prevRaw;
     geoEditor.raw = cloneRawGeometry(prevRaw);
-    window.GeometrySharedConfig.saveGeometry(prevRaw);
+    globalThis.GeometrySharedConfig.saveGeometry(prevRaw);
     geoEditor.appliedPipe = cloneExhaustPipeProfile(setExhaustPipeProfile(prevPipe));
     saveExhaustPipeProfile(geoEditor.appliedPipe);
     resetSimulationForGeometry();
@@ -190,6 +223,11 @@ function applyConfig(cfg) {
     if (def.inputs && s[def.id]) applyConfigInputs(s[def.id]);
   }
   if (s.ignition && s.ignition.map && !applyConfigIgnitionMap(s.ignition.map)) notes.push("карта зажигания повреждена — пропущена");
+  const parts = s.engine && (s.engine.parts || getLegacyConfigParts(s.engine));
+  if (parts) {
+    const note = applyConfigParts(parts);
+    if (note) notes.push(note);
+  }
   if (s.geometry || s.pipe) {
     try {
       const note = applyConfigGeometry(s.geometry, s.pipe);
@@ -281,10 +319,14 @@ function sanitizeImportedConfig(raw) {
       const v = src[id];
       if (typeof v === "boolean" || Number.isFinite(v)) out[id] = v;
     }
-    if (def.id === "geometry" && src.raw && typeof src.raw === "object") out.raw = window.GeometrySharedConfig.normalizeGeometry(src.raw);
+    if (def.id === "geometry" && src.raw && typeof src.raw === "object") out.raw = globalThis.GeometrySharedConfig.normalizeGeometry(src.raw);
     if (def.id === "pipe") {
       const pts = normalizeExhaustPipeProfile(src.points);
       if (pts) out.points = pts;
+    }
+    if (def.id === "engine") {
+      const parts = src.parts && typeof src.parts === "object" ? src.parts : getLegacyConfigParts(src);
+      if (parts) out.parts = normalizeSelection(parts);
     }
     if (def.id === "ignition" && Array.isArray(src.map) && src.map.length === IGNITION_MAP_RPM.length
       && src.map.every(v => Number.isFinite(Number(v)))) {
@@ -582,7 +624,7 @@ async function importConfigFromLocationHash() {
   } catch {
     // адрес не меняется — не страшно
   }
-  const settingsMenu = window.TwostrokeModules?.settingsMenu;
+  const settingsMenu = globalThis.TwostrokeModules?.settingsMenu;
   if (settingsMenu) {
     settingsMenu.selectSettingsTab("configs");
     settingsMenu.setSettingsMenuOpen(true);
@@ -635,11 +677,13 @@ function initConfigsPane() {
 
 initConfigsPane();
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.configs = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.configs = {
   readConfigs,
   captureConfig,
   applyConfig,
   encodeConfigCode,
   decodeConfigText
 };
+
+export { CONFIGS_STORAGE_KEY, CONFIG_CODE_PREFIX_DEFLATE, CONFIG_CODE_PREFIX_PLAIN, CONFIG_FORMAT, CONFIG_HASH_KEY, CONFIG_PRESETS, CONFIG_SECTIONS, CONFIG_VERSION, addImportedConfig, applyConfig, applyConfigGeometry, applyConfigIgnitionMap, applyConfigInputs, base64UrlToBytes, bytesToBase64Url, captureConfig, captureConfigSection, configUi, copyText, decodeConfigText, encodeConfigCode, findConfig, formatConfigDate, getSelectedConfigSections, getShareableConfig, importConfigFromLocationHash, initConfigsPane, isShareableLocation, isValidConfig, makeButton, makeConfigId, onApplyConfig, onDeleteConfig, onDownloadConfig, onImportConfigFile, onImportConfigText, onOverwriteConfig, onRenameConfig, onSaveConfig, onShareConfig, pipeThroughStream, readConfigs, readInputValue, renderConfigList, renderConfigSectionPicker, sanitizeImportedConfig, setConfigStatus, setSelectedConfigSections, syncConfigPresetButtons, uniqueConfigName, writeConfigs };

@@ -1,3 +1,12 @@
+import { REG } from "../registry.ts";
+import { ctx, getKickStarterPivotPosition } from "../core.js";
+import { electricStarter } from "../physics/electric-starter.js";
+import { drawBoltHead } from "./engine-body-render.js";
+import { clamp01 } from "../physics/engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.drawElectricStarterMotor = drawElectricStarterMotor;
+
 /**
  * Мотор электростартера на сцене (вместо кикстартера). Ось мотора поперёк мотоцикла, поэтому
  * видно его торец: фланец с двумя ушами крепления, стальной стакан, вскрытая задняя крышка —
@@ -189,3 +198,17 @@ function drawElectricStarterMotor() {
   }
   ctx.restore();
 }
+
+/** Мотор стартера на сцене стоит на месте вала кикстартера. */
+function getElectricStarterPosition() {
+  const full = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
+  if (full) {
+    const kg = REG.getFullKickGeom();
+    return { x: kg.pivot.x, y: kg.pivot.y, k: REG.getTransmissionLayout().k, cableDir: -1 };
+  }
+  const p = getKickStarterPivotPosition();
+  const k = 1 / Math.max(1e-6, (REG.gasModel.mPerPx || 0.00035) * 1000);
+  return { x: p.x - 6, y: p.y - 2, k, cableDir: 1 };
+}
+
+export { drawElectricStarterMotor, getElectricStarterPosition };

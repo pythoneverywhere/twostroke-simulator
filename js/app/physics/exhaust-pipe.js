@@ -1,3 +1,20 @@
+import { REG } from "../registry.ts";
+import { FUEL_LHV, GAS_CP, GAS_GAMMA, GAS_R, ORIFICE_PR_CRIT, gasMixH, gasMixMR, gasMixU, gasSolveT, getExhaustPortWidthM, isSimplifiedPhysics, orificeMassFlow } from "./gas-model.js";
+import { engineGeom } from "./engine-state.ts";
+import { getPassThroughOpenings } from "./engine-geometry.ts";
+import { EngineModel } from "../../engine-model.js";
+import { coreStorage } from "../../engine-core/env.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "exhaustPipe", { get: () => exhaustPipe, configurable: true, enumerable: true });
+REG.getExhaustPipeDiameterAt = getExhaustPipeDiameterAt;
+REG.isExhaustPipeRemoved = isExhaustPipeRemoved;
+REG.initExhaustPipe = initExhaustPipe;
+REG.syncExhaustDuctVolume = syncExhaustDuctVolume;
+REG.stepExhaustPipe = stepExhaustPipe;
+REG.resetExhaustPipeFrameVelocity = resetExhaustPipeFrameVelocity;
+REG.updateExhaustPipeAverages = updateExhaustPipeAverages;
+
 /**
  * Резонатор (расширительная камера) — нестационарная квазиодномерная газодинамика.
  *
@@ -118,7 +135,7 @@ function getExhaustFlangeDiameterMm() {
   if (typeof engineGeom === "undefined" || !engineGeom || typeof getPassThroughOpenings !== "function") return null;
   const ex = getPassThroughOpenings().exhaust;
   if (!ex || !Number.isFinite(ex.outY2 - ex.outY1)) return null;
-  const mPerPx = engineSpec.strokeM / EngineModel.DEFAULT_STROKE_PX;
+  const mPerPx = REG.engineSpec.strokeM / EngineModel.DEFAULT_STROKE_PX;
   const d = Math.max(1, ex.outY2 - ex.outY1) * mPerPx * 1000;
   return Number.isFinite(d) ? d : null;
 }
@@ -135,14 +152,14 @@ function syncExhaustPipeFlangeDiameter() {
 function loadExhaustPipeProfile() {
   let raw = null;
   try {
-    raw = JSON.parse(localStorage.getItem(EXHAUST_PIPE_STORAGE_KEY) || "null");
+    raw = JSON.parse(coreStorage.getItem(EXHAUST_PIPE_STORAGE_KEY) || "null");
   } catch { raw = null; }
   return setExhaustPipeProfile(raw && raw.points);
 }
 
 function saveExhaustPipeProfile(pts) {
   try {
-    localStorage.setItem(EXHAUST_PIPE_STORAGE_KEY, JSON.stringify({ points: cloneExhaustPipeProfile(pts) }));
+    coreStorage.setItem(EXHAUST_PIPE_STORAGE_KEY, JSON.stringify({ points: cloneExhaustPipeProfile(pts) }));
     return true;
   } catch {
     return false;
@@ -253,7 +270,7 @@ function getExhaustPipeLengthM(key = "expansion") {
  * (сечение окна при полном открытии → выход к фланцу), мм.
  */
 function getExhaustDuctShapeMm() {
-  const M = gasModel.mPerPx;
+  const M = REG.gasModel.mPerPx;
   const ex = getPassThroughOpenings().exhaust;
   const w = getExhaustPortWidthM();
   const eq = (hPx) => 2 * Math.sqrt((Math.max(1, hPx) * M * w) / Math.PI) * 1000;
@@ -265,6 +282,11 @@ function getExhaustDuctShapeMm() {
   };
 }
 
+/** Резонатор снят (engine-assembly.js): канал выпуска открыт в атмосферу у фланца. */
+function isExhaustPipeRemoved() {
+  return typeof REG.isPartInstalled === "function" && typeof REG.isAssemblyEnabled === "function" && REG.isAssemblyEnabled() && !REG.isPartInstalled("pipe");
+}
+
 /** Диаметр в точке s (мм от окна): канал в цилиндре, затем резонатор. */
 function getExhaustPipeDiameterAbs(sMm, key) {
   const ductMm = exhaustPipe.ductLen * 1000;
@@ -272,6 +294,8 @@ function getExhaustPipeDiameterAbs(sMm, key) {
     const d = exhaustPipe.ductShape;
     return d.d0 + (d.d1 - d.d0) * (sMm / ductMm);
   }
+  // Без трубы за фланцем — один короткий участок того же диаметра и открытый срез.
+  if (exhaustPipe.removed) return exhaustPipe.ductShape.d1;
   return getExhaustPipeDiameterAt(sMm - ductMm, key);
 }
 
@@ -311,8 +335,9 @@ function initExhaustPipe(Tgas = 600) {
     ? Math.max(2, Math.round(P.ductShape.len / 1000 / EXHAUST_PIPE_DX_SIMPLIFIED))
     : Math.max(3, Math.round(P.ductShape.len / 1000 / EXHAUST_PIPE_DX));
   P.dx = P.ductShape.len / 1000 / P.nDuct;
+  P.removed = isExhaustPipeRemoved();
   const L = getExhaustPipeLengthM("expansion");
-  P.n = P.nDuct + Math.max(8, Math.round(L / P.dx));
+  P.n = P.nDuct + (P.removed ? 1 : Math.max(8, Math.round(L / P.dx)));
   P.ductLen = P.nDuct * P.dx;
   P.length = (P.n - P.nDuct) * P.dx;
   const n = P.n;
@@ -333,12 +358,12 @@ function initExhaustPipe(Tgas = 600) {
   P.wHA = null;
   applyExhaustPipeGeometry(key);
   // Неподвижный газ при атмосферном давлении; в трубе — продукты сгорания (или воздух на холодную).
-  const rho0 = P_AMB / (GAS_R * Tgas);
+  const rho0 = REG.P_AMB / (GAS_R * Tgas);
   const ya = Tgas < 400 ? 1 : 0;
   for (let i = 0; i < n; i += 1) {
     P.rho[i] = rho0;
     P.mom[i] = 0;
-    P.E[i] = P_AMB / (GAS_GAMMA - 1);
+    P.E[i] = REG.P_AMB / (GAS_GAMMA - 1);
     P.ra[i] = rho0 * ya;
     P.rf[i] = 0;
   }
@@ -769,11 +794,11 @@ function applyExhaustAfterburn(dt) {
     if (T < EXHAUST_AFTERBURN_TMIN) continue;
     const k = dt / (EXHAUST_AFTERBURN_TAU0 * Math.exp(EXHAUST_AFTERBURN_TA / T));
     let dmf = f * (k > 30 ? 1 : 1 - Math.exp(-k));
-    const byO2 = ra[i] / AFR_STOICH;
+    const byO2 = ra[i] / REG.AFR_STOICH;
     if (dmf > byO2) dmf = byO2;
     if (!(dmf > 0)) continue;
     rf[i] = f - dmf;
-    ra[i] -= dmf * AFR_STOICH;
+    ra[i] -= dmf * REG.AFR_STOICH;
     const dq = FUEL_LHV * dmf;
     E[i] += dq;
     q += dq * Vc[i];
@@ -872,5 +897,9 @@ function updateExhaustPipeAverages(dt) {
   for (let i = 0; i < P.n; i += 1) P.Tavg[i] += (getExhaustPipeCell(i).T - P.Tavg[i]) * k;
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.exhaustPipe = exhaustPipe;
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.exhaustPipe = exhaustPipe;
+
+Object.defineProperty(REG, "exhaustPipe", { value: exhaustPipe, writable: false, configurable: true, enumerable: true });
+
+export { EXHAUST_AFTERBURN_TA, EXHAUST_AFTERBURN_TAU0, EXHAUST_AFTERBURN_TMIN, EXHAUST_PIPE_ACOUSTIC_OMEGA, EXHAUST_PIPE_CFL, EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_DX, EXHAUST_PIPE_DX_SIMPLIFIED, EXHAUST_PIPE_FRICTION_CF, EXHAUST_PIPE_HEAT_BOOST, EXHAUST_PIPE_HEAT_DT, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, EXHAUST_PIPE_STOKES_MULT, EXHAUST_PIPE_STORAGE_KEY, PIPE_NO_FLOW, applyExhaustAfterburn, applyExhaustPipeGeometry, applyExhaustPipeWallExchange, cloneExhaustPipeProfile, exhaustPipe, getExhaustDuctShapeMm, getExhaustFlangeDiameterMm, getExhaustPipeCell, getExhaustPipeDiameterAbs, getExhaustPipeDiameterAt, getExhaustPipeFrameVelocity, getExhaustPipeLengthM, getExhaustPipeProfileKey, getExhaustPipeProfileSummary, getExhaustPipeTotals, initExhaustPipe, isExhaustPipeRemoved, loadExhaustPipeProfile, normalizeExhaustPipeProfile, pipeOpenEndFlux, pipePortJunction, pipeSlope, resetExhaustPipeFrameVelocity, saveExhaustPipeProfile, setExhaustPipeProfile, stepExhaustPipe, syncExhaustDuctVolume, syncExhaustPipeFlangeDiameter, updateExhaustPipeAverages, updateExhaustPipeWallCoeffs };

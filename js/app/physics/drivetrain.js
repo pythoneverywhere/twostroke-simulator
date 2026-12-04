@@ -1,3 +1,25 @@
+import { REG } from "../registry.ts";
+import { addThermalHeat, getOilViscosityFactor } from "./thermal.js";
+import { getWearClutchFactor } from "./wear.js";
+import { clamp01 } from "./engine-geometry.ts";
+import { coreInput } from "../../engine-core/env.ts";
+import { FINAL, GEAR_TEETH, PRIMARY, getGearRatiosFromTeeth } from "../../engine-core/layout/yz125-layout.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "drivetrainSpec", { get: () => drivetrainSpec, configurable: true, enumerable: true });
+Object.defineProperty(REG, "drivetrain", { get: () => drivetrain, configurable: true, enumerable: true });
+REG.isSimplifiedEngineModel = isSimplifiedEngineModel;
+REG.isFullDrivetrainActive = isFullDrivetrainActive;
+REG.getTotalDriveRatio = getTotalDriveRatio;
+REG.getGearLabel = getGearLabel;
+REG.requestGearShift = requestGearShift;
+REG.resetDrivetrainMotion = resetDrivetrainMotion;
+REG.beginDrivetrainFrame = beginDrivetrainFrame;
+REG.drivetrainCrankStep = drivetrainCrankStep;
+REG.endDrivetrainFrame = endDrivetrainFrame;
+REG.getEffectiveCoolingAirSpeed = getEffectiveCoolingAirSpeed;
+REG.describeDrivetrain = describeDrivetrain;
+
 /**
  * Трансмиссия по мотивам Yamaha YZ125 (2005+): первичная передача шестернями 64/19 на корзину
  * мокрого многодискового сцепления, шестиступенчатая коробка постоянного зацепления,
@@ -18,10 +40,12 @@
  */
 
 const drivetrainSpec = {
-  primary: 64 / 19,                              // первичная передача (шестерни, модуль 2, межосевое 83 мм)
-  final: 48 / 13,                                // цепь 520: 13 зубьев на выходе, 48 на колесе
-  gears: [31 / 13, 29 / 16, 28 / 19, 23 / 18, 26 / 23, 21 / 21],
-  gearTeeth: [[13, 31], [16, 29], [19, 28], [18, 23], [23, 26], [21, 21]], // [первичный, вторичный]
+  // Числа зубьев — из компоновки мотора (engine-core/layout/yz125-layout.ts): шестерни, которые
+  // там стоят на валах, и задают передаточные числа.
+  primary: PRIMARY.driven / PRIMARY.drive,       // первичная передача 64/19 (модуль 2, межосевое 83 мм)
+  final: FINAL.rear / FINAL.front,               // цепь 520: 13 зубьев на выходе, 48 на колесе
+  gears: getGearRatiosFromTeeth(),
+  gearTeeth: GEAR_TEETH.map(([m, c]) => [m, c]), // [первичный, вторичный]
   wheelRadiusM: 0.33,                            // 100/90-19
   // Инерция колёс — в основном шина с камерой и обод на большом радиусе: заднее 110/90-19
   // (шина ≈5.5 кг на r ≈ 0.29 м, камера, обод 19″, спицы, звезда, диск) ≈0.6 кг·м²,
@@ -90,17 +114,17 @@ const drivetrain = {
   frame: null
 };
 
+/** Упрощённой модели у 2Т больше нет: мотор всегда полный YZ125 (у 4Т — своя подмена в fs-mode.js). */
 function isSimplifiedEngineModel() {
-  const el = document.getElementById("simplifiedEngine");
-  return Boolean(el && el.checked);
+  return false;
 }
 
 function isFullDrivetrainActive() {
-  return !isSimplifiedEngineModel();
+  return !REG.isSimplifiedEngineModel();
 }
 
 function readDrivetrainNumber(id, fallback, min, max) {
-  const v = Number(document.getElementById(id)?.value);
+  const v = Number(coreInput(id)?.value);
   return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
 
@@ -139,7 +163,7 @@ function getGearLabel(g = drivetrain.gear) {
 const GEAR_SEQUENCE = [0, 1, 2, 3, 4, 5, 6];
 
 function requestGearShift(dir) {
-  if (!isFullDrivetrainActive()) return;
+  if (!REG.isFullDrivetrainActive()) return;
   const cur = drivetrain.shiftTimer > 0 ? drivetrain.targetGear : drivetrain.gear;
   const idx = GEAR_SEQUENCE.indexOf(cur);
   const next = GEAR_SEQUENCE[Math.max(0, Math.min(GEAR_SEQUENCE.length - 1, idx + dir))];
@@ -182,7 +206,7 @@ function resetDrivetrainMotion() {
   d.v = 0;
   d.omegaW = 0;
   d.phi = 0;
-  d.omegaH = d.gear === 0 ? gasModel.omega : 0;
+  d.omegaH = d.gear === 0 ? REG.gasModel.omega : 0;
   d.locked = d.gear === 0;
   d.distanceM = 0;
   d.accel = 0;
@@ -344,10 +368,10 @@ function endDrivetrainFrame(dt) {
   if (!f) return;
   const slipP = f.time > 0 ? f.slipEnergy / f.time : 0;
   d.slipPower += (slipP - d.slipPower) * Math.min(1, dt * 8);
-  const amb = typeof engineThermal !== "undefined" ? engineThermal.ambientK : 293;
+  const amb = typeof REG.engineThermal !== "undefined" ? REG.engineThermal.ambientK : 293;
   // Масло КПП греется от картера.
-  const oilT = typeof engineThermal !== "undefined" ? amb + 0.55 * (engineThermal.T.crank - amb) : amb;
-  const accel = typeof engineThermal !== "undefined" ? Math.max(1, engineThermal.accel) : 1;
+  const oilT = typeof REG.engineThermal !== "undefined" ? amb + 0.55 * (REG.engineThermal.T.crank - amb) : amb;
+  const accel = typeof REG.engineThermal !== "undefined" ? Math.max(1, REG.engineThermal.accel) : 1;
   // Нагрев идёт в реальном времени (тепло проскальзывания), остывание — с ускорением тепловых процессов.
   d.clutchT += (f.slipEnergy - s.clutchCoolW * (d.clutchT - oilT) * f.time * accel) / s.clutchHeatCap;
   d.clutchT = Math.max(amb - 1, Math.min(1200, d.clutchT));
@@ -356,7 +380,7 @@ function endDrivetrainFrame(dt) {
 
 /** Обдув рёбер, м/с: в полной модели — скорость мотоцикла, в упрощённой (мотор на стенде) — нет. */
 function getEffectiveCoolingAirSpeed() {
-  if (!isFullDrivetrainActive()) return 0;
+  if (!REG.isFullDrivetrainActive()) return 0;
   return Math.max(0, drivetrain.v);
 }
 
@@ -372,5 +396,10 @@ function describeDrivetrain() {
   return notes.join(", ");
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.drivetrain = drivetrain;
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.drivetrain = drivetrain;
+
+Object.defineProperty(REG, "drivetrainSpec", { value: drivetrainSpec, writable: false, configurable: true, enumerable: true });
+Object.defineProperty(REG, "drivetrain", { value: drivetrain, writable: false, configurable: true, enumerable: true });
+
+export { GEAR_SEQUENCE, beginDrivetrainFrame, describeDrivetrain, drivetrain, drivetrainCrankStep, drivetrainSpec, endDrivetrainFrame, getClutchEngagement, getClutchFrictionFactor, getClutchLeverSpeed, getCurrentGearRatio, getEffectiveCoolingAirSpeed, getGearLabel, getRiderMassKg, getTotalDriveRatio, isFullDrivetrainActive, isSimplifiedEngineModel, readDrivetrainNumber, requestGearShift, resetDrivetrainMotion, updateClutchLever };

@@ -1,5 +1,7 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { closeMobileMenu } from "../core.js";
 
-window.TwostrokeModules.modeMenu = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.modeMenu = {
   closeMobileMenu
 };

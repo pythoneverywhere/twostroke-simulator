@@ -1,3 +1,17 @@
+import { REG } from "../registry.ts";
+import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
+import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../main.js";
+import { getCarbSlideDownstreamX, getCarbSlideGap } from "./carburetor.ts";
+import { T_AMB, getExhaustPortWidthM, initGasModel } from "./gas-model.js";
+import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "./exhaust-pipe.js";
+import { engineGeom } from "./engine-state.ts";
+import { getPassThroughOpenings, getPistonY } from "./engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "flowField", { get: () => flowField, configurable: true, enumerable: true });
+REG.getExhaustPipeBounds = getExhaustPipeBounds;
+REG.getIntakeRunnerBounds = getIntakeRunnerBounds;
+
 /**
  * Визуальный слой газа поверх термодинамической модели (gas-model.js).
  *
@@ -53,7 +67,7 @@ const PIPE_TRACER_MAX_SIMPLIFIED = 480;
 
 function getRegionGasT(r) {
   const key = flowField.regionVolumeKey && flowField.regionVolumeKey[r];
-  const v = key && gasModel.vol[key];
+  const v = key && REG.gasModel.vol[key];
   return v && Number.isFinite(v.T) ? v.T : T_AMB;
 }
 
@@ -73,6 +87,11 @@ const flowField = {
   vy: null,
   regionCells: [[], [], [], [], []],
   portFaces: null,
+  // Боковые перепуски A и B: газ уходит из картера и приходит в цилиндр не через грань сетки,
+  // а через каналы за плоскостью разреза — источник/сток, распределённый по клеткам (px²/с).
+  src: null,
+  // Петлевой вихрь продувки (Шнюрле) в цилиндре: скорость по контуру, px/с.
+  tumbleU: 0,
   particlesPerDensityArea: 0,
   particlesPerDensityAreaSimplified: 0,
   regionVolumeKey: [null, "intake", "crank", "cyl", "exhaust"]
@@ -123,6 +142,7 @@ function ensureFlowFieldGrid() {
     flowField.bcS = new Float32Array(n);
     flowField.vx = new Float32Array(n);
     flowField.vy = new Float32Array(n);
+    flowField.src = new Float32Array(n);
     flowField.staticSignature = "";
     pressureField.cell = cell;
     pressureField.cols = cols;
@@ -158,6 +178,15 @@ function rebuildFlowStaticClasses() {
 
 function classifyFlowRegionAt(cx, cy, staticCls, pistonY) {
   if (staticCls === FLOW_STATIC_RUNNER) return FLOW_REGION_INTAKE;
+  // Разобранный мотор (assembly-physics.js): без головки камеры нет, без цилиндра — ни зеркала,
+  // ни выпускного канала; там атмосфера.
+  const mask = flowField.asmMask;
+  if (mask) {
+    if (mask.noCylinder && (staticCls === FLOW_STATIC_PIPE || cy < mask.deckY)) return FLOW_REGION_NONE;
+    if (mask.noHead && cy < mask.jointY) return FLOW_REGION_NONE;
+    // Без левой половины картера (и, значит, без цилиндра) полостей картера больше нет.
+    if (mask.noCase && staticCls === FLOW_STATIC_GRAY) return FLOW_REGION_NONE;
+  }
   if (staticCls === FLOW_STATIC_PIPE) return FLOW_REGION_EXHAUST;
   if (staticCls !== FLOW_STATIC_GRAY) return FLOW_REGION_NONE;
   if (isInsideSolidMechanicsAt(cx, cy, pistonY)) return FLOW_REGION_NONE;
@@ -169,11 +198,15 @@ function classifyFlowRegionAt(cx, cy, staticCls, pistonY) {
   // Справа от зеркала цилиндра на высоте цилиндра — выпускной патрубок; ниже — картер
   // (окружность картера шире цилиндра).
   if (cx >= boreRight && cy <= boreBottom) return FLOW_REGION_EXHAUST;
+  // Окно выпуска — вырез на дуге зеркала ±α: в проекции разреза оно начинается внутри цилиндра.
+  const exw = REG.getCylinderSectionGeom().exhaust;
+  if (cx >= exw.winX0 && cy >= exw.top && cy <= exw.bottom) return FLOW_REGION_EXHAUST;
   if (cx >= boreLeft && cy < pistonY) return FLOW_REGION_CYL;
   return FLOW_REGION_CRANK; // картер, пространство под поршнем, перепускные каналы, мост к reed
 }
 
 function rebuildFlowRegions(pistonY) {
+  flowField.asmMask = typeof REG.getAssemblyFlowMask === "function" ? REG.getAssemblyFlowMask() : null;
   const { cols, rows, cell, staticClass, region } = flowField;
   for (const list of flowField.regionCells) list.length = 0;
   for (let y = 0; y < rows; y += 1) {
@@ -196,10 +229,10 @@ function isFacePassable(rA, rB) {
   if (rA === rB) return rA !== FLOW_REGION_NONE;
   const pair = PORT_PAIRS[rA * 8 + rB];
   if (!pair) return false;
-  if (pair.port === "reed") return gasModel.reed.x > 0.02;
+  if (pair.port === "reed") return REG.gasModel.reed.x > 0.02 || Boolean(flowField.asmMask && flowField.asmMask.reedOut);
   // Перепуск/выпуск: сетка 10 px грубее кромки поршня, поэтому соединение областей
   // разрешаем только пока окно открыто в 0D-модели (площадь > 0) — ни градусом дольше.
-  return gasModel.ports.areas[pair.port] > 0;
+  return REG.gasModel.ports.areas[pair.port] > 0;
 }
 
 /** Граничные условия: стенки, поршень, окна, дроссель, срез трубы. */
@@ -209,7 +242,8 @@ function buildFlowBoundaryConditions(pistonVelPx) {
   bcW.fill(0);
   bcN.fill(0);
   bcS.fill(0);
-  const faces = { reed: [], transfer: [], exhaust: [], throttle: [], outlet: [] };
+  const faces = { reed: [], transfer: [], exhaust: [], throttle: [], outlet: [], cylVent: [], crankVent: [] };
+  const mask = flowField.asmMask;
   const pistonFaces = [];
   const boreLeft = engineGeom.cylinderX + 16;
   const boreRight = engineGeom.cylinderX + engineGeom.cylinderW - 16;
@@ -242,6 +276,11 @@ function buildFlowBoundaryConditions(pistonVelPx) {
           continue;
         }
         // Сосед — твёрдое тело или "снаружи".
+        // Разборка: открытый верх цилиндра, отверстие свечи, горловина картера без цилиндра.
+        if (mask && dir === 2 && isAssemblyVentFace(mask, r, cx, cy, cell)) {
+          pushFace(r === FLOW_REGION_CYL ? faces.cylVent : faces.crankVent, idx, dir, 1);
+          continue;
+        }
         if (r === FLOW_REGION_INTAKE && dir === 1 && cx - cell < runner.left) {
           pushFace(faces.throttle, idx, dir, -1);
         } else if (r === FLOW_REGION_EXHAUST && dir === 0 && cx + cell > pipe.exitX) {
@@ -257,8 +296,101 @@ function buildFlowBoundaryConditions(pistonVelPx) {
     }
   }
   for (const f of pistonFaces) setFaceOutVelocity(f.idx, f.dir, f.outVel);
+  // Отверстие свечи уже клетки сетки: если ни одна грань не попала — ближайшая к свече клетка.
+  if (mask && mask.plugOut && !mask.noHead && !faces.cylVent.length) {
+    let best = -1;
+    let bestD = Infinity;
+    for (const idx of flowField.regionCells[FLOW_REGION_CYL]) {
+      const d = Math.hypot((idx % cols) * cell + cell * 0.5 - mask.plugX, Math.floor(idx / cols) * cell + cell * 0.5 - mask.plugY);
+      if (d < bestD) { bestD = d; best = idx; }
+    }
+    if (best >= 0) pushFace(faces.cylVent, best, 2, 1);
+  }
+  collectSideTransferCells(faces, pistonY, pistonBottom);
   flowField.portFaces = faces;
   return faces;
+}
+
+/**
+ * Клетки, где газ боковых перепусков появляется в цилиндре (прямоугольники окон A и B на
+ * рисунке, выше поршня) и где он уходит из картера (основание цилиндра: туда выходят каналы).
+ */
+function collectSideTransferCells(faces, pistonY, pistonBottom) {
+  const { cell, cols } = flowField;
+  faces.trSide = [];
+  if (!(REG.gasModel.ports.areas.trSide > 0)) return;
+  const half = cell * 0.5;
+  for (const p of REG.gasModel.ports.tr || []) {
+    if (p.inPlane || !(pistonY > p.top)) continue;
+    const yBot = Math.min(p.bottom, pistonY);
+    for (const idx of flowField.regionCells[FLOW_REGION_CYL]) {
+      const cx = (idx % cols) * cell + half;
+      const cy = Math.floor(idx / cols) * cell + half;
+      if (Math.abs(cx - p.x) <= p.halfWPx + half && cy >= p.top - half && cy <= yBot + half) faces.trSide.push({ idx, src: true });
+    }
+  }
+  const boreLeft = engineGeom.cylinderX + 16;
+  const boreRight = engineGeom.cylinderX + engineGeom.cylinderW - 16;
+  const baseY = engineGeom.cylinderY + engineGeom.cylinderH - 22;
+  const y0 = Math.max(pistonBottom, baseY - 20);
+  for (const idx of flowField.regionCells[FLOW_REGION_CRANK]) {
+    const cx = (idx % cols) * cell + half;
+    const cy = Math.floor(idx / cols) * cell + half;
+    if (cx >= boreLeft && cx <= boreRight && cy >= y0 && cy <= y0 + 40) faces.trSide.push({ idx, src: true });
+  }
+}
+
+/** Верхняя грань клетки выходит в атмосферу через снятую деталь (разборка). */
+function isAssemblyVentFace(mask, r, cx, cy, cell) {
+  if (r === FLOW_REGION_CYL) {
+    if (mask.noHead) return cy - cell < mask.jointY;
+    if (mask.plugOut) return Math.abs(cx - mask.plugX) <= cell && cy < mask.plugY + 2 * cell;
+    return false;
+  }
+  if (r === FLOW_REGION_CRANK && mask.noCylinder) return cy - cell < mask.deckY;
+  return false;
+}
+
+/** Частица ушла из полости в атмосферу через снятую деталь (координаты следующего шага). */
+function isThroughAssemblyVent(mask, r, x, y) {
+  if (!mask) return false;
+  if (r === FLOW_REGION_CYL) {
+    if (mask.noHead) return y < mask.jointY + 2;
+    return mask.plugOut && Math.hypot(x - mask.plugX, y - mask.plugY) < 18;
+  }
+  return r === FLOW_REGION_CRANK && mask.noCylinder && y < mask.deckY + 2;
+}
+
+/**
+ * Струя из отверстия свечи / открытого цилиндра / горловины картера: частица вылетает вверх по
+ * оси цилиндра со скоростью, растущей с расходом (на экране скорость ограничена).
+ */
+function releaseTracerThroughVent(p, r) {
+  const mask = flowField.asmMask;
+  const fr = REG.gasModel.frame;
+  const acc = r === FLOW_REGION_CYL ? fr.cylVent : fr.crankVent;
+  const frameDt = Math.max(1e-6, fr.dt || 1e-3);
+  const v = REG.gasModel.vol[r === FLOW_REGION_CYL ? "cyl" : "crank"];
+  const rho = Math.max(0.05, v.m / Math.max(1e-9, v.V));
+  const narrow = r === FLOW_REGION_CYL && mask && mask.plugOut && !mask.noHead;
+  const areaM2 = narrow ? 1.04e-4 : Math.max(1e-4, REG.gasModel.pistonArea);
+  const u = Math.max(0, acc.m / frameDt) / (rho * areaM2); // м/с
+  p.free = true;
+  p.flowRegion = FLOW_REGION_NONE;
+  p.life = 0;
+  p.ttl = PARTICLE_FREE_TTL * (narrow ? 0.9 : 1.1);
+  p.vent = true; // видна и в виде «целиком»
+  const speed = Math.min(560, 70 + 9 * u) * (0.75 + Math.random() * 0.5);
+  const spread = narrow ? 0.28 : 0.7;
+  const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2 * spread;
+  p.vx = Math.cos(ang) * speed;
+  p.vy = Math.sin(ang) * speed;
+  if (narrow) {
+    p.x = mask.plugX + (Math.random() - 0.5) * 8;
+    p.y = mask.plugTopY - 2;
+  } else {
+    p.y = (r === FLOW_REGION_CYL ? mask.jointY : mask.deckY) - 2;
+  }
 }
 
 function setFaceOutVelocity(idx, dir, v) {
@@ -271,8 +403,8 @@ function setFaceOutVelocity(idx, dir, v) {
 /** Расход порта за кадр (кг/с, со знаком) → скорости на гранях с обеих сторон. */
 function applyPortFluxes(faces, frameDt) {
   const cell = flowField.cell;
-  const fr = gasModel.frame;
-  const vol = gasModel.vol;
+  const fr = REG.gasModel.frame;
+  const vol = REG.gasModel.vol;
   const regionArea = (r) => Math.max(1, flowField.regionCells[r].length) * cell * cell;
   const mdotOf = (port) => {
     if (port === "throttle") return fr.throttle.m / frameDt;
@@ -284,7 +416,7 @@ function applyPortFluxes(faces, frameDt) {
   // доля массы объёма в секунду × площадь области. Впуск и выпуск нарисованы только начальными
   // участками каналов, поэтому для них берётся реальная глубина канала (диффузор, ширина окна),
   // иначе газ в патрубке "ползёт" так, будто в нём весь объём глушителя.
-  const M = gasModel.mPerPx;
+  const M = REG.gasModel.mPerPx;
   const exhaustDepthM = getExhaustPortWidthM();
   const apply = (list, port) => {
     if (!list.length) return;
@@ -294,7 +426,7 @@ function applyPortFluxes(faces, frameDt) {
       const r = flowField.region[f.idx];
       const v = vol[flowField.regionVolumeKey[r]];
       if (!v) continue;
-      const depthM = r === FLOW_REGION_EXHAUST ? exhaustDepthM : r === FLOW_REGION_INTAKE ? engineSpec.carbBoreM : 0;
+      const depthM = r === FLOW_REGION_EXHAUST ? exhaustDepthM : r === FLOW_REGION_INTAKE ? REG.engineSpec.carbBoreM : 0;
       const flux2d = depthM > 0
         ? mdot / (Math.max(1e-6, v.m / v.V) * depthM * M * M)
         : (mdot / Math.max(1e-12, v.m)) * regionArea(r);
@@ -308,17 +440,83 @@ function applyPortFluxes(faces, frameDt) {
   apply(faces.exhaust, "exhaust");
   apply(faces.throttle, "throttle");
   apply(faces.outlet, "outlet");
+  apply(faces.cylVent || [], "cylVent");
+  apply(faces.crankVent || [], "crankVent");
+  // Боковые перепуски: приток в клетки окон цилиндра и отток из основания картера.
+  flowField.src.fill(0);
+  // Снята правая половина картера (цилиндр на месте): газ уходит из всей полости к зрителю.
+  const asmMask = flowField.asmMask;
+  if (asmMask && asmMask.caseOpen && !asmMask.noCylinder) {
+    const list = flowField.regionCells[FLOW_REGION_CRANK];
+    const mV = fr.crankVent.m / frameDt;
+    if (list.length && Math.abs(mV) > 1e-12) {
+      const q = ((mV / Math.max(1e-12, vol.crank.m)) * regionArea(FLOW_REGION_CRANK)) / list.length;
+      for (const idx of list) flowField.src[idx] -= q;
+    }
+  }
+  const mSide = fr.trSide.m / frameDt;
+  if (Math.abs(mSide) > 1e-12 && faces.trSide && faces.trSide.length) {
+    for (const r of [FLOW_REGION_CYL, FLOW_REGION_CRANK]) {
+      const own = faces.trSide.filter((f) => flowField.region[f.idx] === r);
+      const v = vol[flowField.regionVolumeKey[r]];
+      if (!own.length || !v) continue;
+      const q = ((mSide / Math.max(1e-12, v.m)) * regionArea(r)) / own.length;
+      const sign = r === FLOW_REGION_CYL ? 1 : -1;
+      for (const f of own) flowField.src[f.idx] += sign * q;
+    }
+  }
+  updateScavengeTumble(frameDt);
+}
+
+/**
+ * Петлевая продувка: струи перепусков поднимаются по задней стенке, проходят под головкой и
+ * опускаются к выпуску. Потенциальное поле этого не показывает (у него нет завихренности), поэтому
+ * в цилиндре добавлен вихрь с функцией тока ψ = A·sin(πx/W)·sin(πy/H) — он не протекает сквозь
+ * стенки, днище и головку. Скорость вихря раскручивается притоком из перепусков (с поправкой на
+ * качество продувки по геометрии окон) и затухает за несколько миллисекунд после их закрытия.
+ */
+function updateScavengeTumble(frameDt) {
+  const fr = REG.gasModel.frame;
+  const cyl = REG.gasModel.vol.cyl;
+  const cells = flowField.regionCells[FLOW_REGION_CYL].length;
+  const W = Math.max(10, engineGeom.cylinderW - 32);
+  const mIn = Math.max(0, fr.transfer.m) + Math.max(0, fr.trSide.m);
+  const Qin = cells > 0 ? ((mIn / frameDt) / Math.max(1e-12, cyl.m)) * cells * flowField.cell * flowField.cell : 0;
+  const quality = REG.gasModel.scav ? REG.gasModel.scav.quality : 0.7;
+  const target = (2.5 * quality * Qin) / W;
+  const U = flowField.tumbleU;
+  const tau = target > U ? 0.0015 : 0.006;
+  flowField.tumbleU = U + (target - U) * (1 - Math.exp(-frameDt / tau));
+  REG.gasModel.tumble = Math.min(1, flowField.tumbleU / 4000);
+}
+
+function sampleTumbleVelocity(x, y) {
+  const U = flowField.tumbleU;
+  if (!(U > 1)) return null;
+  const left = engineGeom.cylinderX + 16;
+  const W = Math.max(10, engineGeom.cylinderW - 32);
+  // Петлевой вихрь занимает цилиндр от вершины чаши до днища.
+  const top = REG.getCylinderSectionGeom().apexY;
+  const H = Math.max(10, getPistonY() - top);
+  const xs = Math.max(0, Math.min(1, (x - left) / W));
+  const ys = Math.max(0, Math.min(1, (y - top) / H));
+  // U — наибольшая скорость под головкой: A = U·H/π.
+  const A = (U * H) / Math.PI;
+  return {
+    x: A * (Math.PI / H) * Math.sin(Math.PI * xs) * Math.cos(Math.PI * ys),
+    y: -A * (Math.PI / W) * Math.cos(Math.PI * xs) * Math.sin(Math.PI * ys)
+  };
 }
 
 function solveFlowPotential() {
-  const { cols, cell, region, phi, bcE, bcW, bcN, bcS } = flowField;
+  const { cols, cell, region, phi, bcE, bcW, bcN, bcS, src } = flowField;
   // Условие совместности: q (сжатие/расширение) в каждой области = суммарный граничный поток / площадь.
   const q = [0, 0, 0, 0, 0];
   for (let r = 1; r <= 4; r += 1) {
     const list = flowField.regionCells[r];
     if (!list.length) continue;
     let sum = 0;
-    for (const idx of list) sum += bcE[idx] + bcW[idx] + bcN[idx] + bcS[idx];
+    for (const idx of list) sum += bcE[idx] + bcW[idx] + bcN[idx] + bcS[idx] - src[idx] / cell;
     q[r] = sum / (list.length * cell);
   }
   for (let iter = 0; iter < FLOW_SOLVER_ITERATIONS; iter += 1) {
@@ -335,7 +533,7 @@ function solveFlowPotential() {
         if (region[idx - cols] === r) { s += phi[idx - cols]; n += 1; }
         if (region[idx + cols] === r) { s += phi[idx + cols]; n += 1; }
         if (n === 0) continue;
-        const b = bcE[idx] + bcW[idx] + bcN[idx] + bcS[idx];
+        const b = bcE[idx] + bcW[idx] + bcN[idx] + bcS[idx] - src[idx] / cell;
         const target = (s + cell * b - qr) / n;
         phi[idx] += (target - phi[idx]) * FLOW_SOR_OMEGA;
       }
@@ -361,24 +559,24 @@ function solveFlowPotential() {
 function updatePressureVisualization() {
   const { values, mask } = pressureField;
   const { region } = flowField;
-  const vol = gasModel.vol;
-  const gauge = [0, vol.intake.p, vol.crank.p, vol.cyl.p, vol.exhaust.p].map((p) => p / P_AMB - 1);
+  const vol = REG.gasModel.vol;
+  const gauge = [0, vol.intake.p, vol.crank.p, vol.cyl.p, vol.exhaust.p].map((p) => p / REG.P_AMB - 1);
   for (let i = 0; i < region.length; i += 1) {
     const r = region[i];
     mask[i] = r !== FLOW_REGION_NONE ? 1 : 0;
     values[i] = r !== FLOW_REGION_NONE ? gauge[r] : 0;
   }
-  pressureField.cylinderAbsPressure = vol.cyl.p / P_AMB;
-  pressureField.crankcaseAbsPressure = vol.crank.p / P_AMB;
+  pressureField.cylinderAbsPressure = vol.cyl.p / REG.P_AMB;
+  pressureField.crankcaseAbsPressure = vol.crank.p / REG.P_AMB;
 }
 
 /** Замена старой "карты давления": области газа, граничные условия, поле течения. */
 function updatePressureField(dt, pistonY, angleDeg) {
   void angleDeg;
-  if (!gasModel.initialized) initGasModel();
+  if (!REG.gasModel.initialized) initGasModel();
   ensureFlowFieldGrid();
   rebuildFlowRegions(pistonY);
-  const fr = gasModel.frame;
+  const fr = REG.gasModel.frame;
   const frameDt = Math.max(1e-6, fr.dt || dt);
   const pistonVelPx = (fr.pistonYEnd - fr.pistonYStart) / frameDt;
   const faces = buildFlowBoundaryConditions(pistonVelPx);
@@ -435,14 +633,14 @@ function getParticlesPerDensityArea() {
     let cells = 0;
     for (let r = 1; r <= 4; r += 1) cells += flowField.regionCells[r].length;
     const areaPx = Math.max(1, cells) * flowField.cell * flowField.cell;
-    flowField.particlesPerDensityArea = PARTICLE_TARGET_COUNT / (RHO_AMB * areaPx);
-    flowField.particlesPerDensityAreaSimplified = PARTICLE_TARGET_COUNT_SIMPLIFIED / (RHO_AMB * areaPx);
+    flowField.particlesPerDensityArea = PARTICLE_TARGET_COUNT / (REG.RHO_AMB * areaPx);
+    flowField.particlesPerDensityAreaSimplified = PARTICLE_TARGET_COUNT_SIMPLIFIED / (REG.RHO_AMB * areaPx);
   }
   return simplified ? flowField.particlesPerDensityAreaSimplified : flowField.particlesPerDensityArea;
 }
 
 function spawnTracer(species, x, y, r) {
-  const p = createGasParticle(species, x, y, 0, 0, mixtureParticleRadius, Infinity, "gray");
+  const p = createGasParticle(species, x, y, 0, 0, REG.mixtureParticleRadius, Infinity, "gray");
   p.flowRegion = r;
   p.jitterSeed = Math.random() * 1000;
   if (species === PARTICLE_SPECIES.EXHAUST) p.gasT = getRegionGasT(r);
@@ -473,7 +671,7 @@ function getPortCentroid(list, r) {
 
 /** Где в области появляются/исчезают частицы: окна с наибольшим притоком/оттоком за кадр. */
 function getRegionPortFlows(r) {
-  const fr = gasModel.frame;
+  const fr = REG.gasModel.frame;
   const faces = flowField.portFaces || {};
   const out = [];
   const add = (port, inflowSign) => {
@@ -483,8 +681,8 @@ function getRegionPortFlows(r) {
     out.push({ port, faces: own, inflow: inflowSign * fr[port].m });
   };
   if (r === FLOW_REGION_INTAKE) { add("throttle", 1); add("reed", -1); }
-  if (r === FLOW_REGION_CRANK) { add("reed", 1); add("transfer", -1); }
-  if (r === FLOW_REGION_CYL) { add("transfer", 1); add("exhaust", -1); }
+  if (r === FLOW_REGION_CRANK) { add("reed", 1); add("transfer", -1); add("trSide", -1); add("crankVent", -1); }
+  if (r === FLOW_REGION_CYL) { add("transfer", 1); add("trSide", 1); add("exhaust", -1); add("cylVent", -1); }
   if (r === FLOW_REGION_EXHAUST) { add("exhaust", 1); add("outlet", -1); }
   return out;
 }
@@ -498,7 +696,16 @@ function pickSpawnPoint(r) {
     if (getFlowRegionAt(pt.x, pt.y) === r) return pt;
   }
   if (flows.length) {
-    const f = flows[0].faces[Math.floor(Math.random() * flows[0].faces.length)];
+    // Окно выбирается пропорционально притоку: смесь входит и через бустер, и через боковые окна.
+    let total = 0;
+    for (const fl of flows) total += fl.inflow;
+    let pick = Math.random() * total;
+    let chosen = flows[0];
+    for (const fl of flows) {
+      pick -= fl.inflow;
+      if (pick <= 0) { chosen = fl; break; }
+    }
+    const f = chosen.faces[Math.floor(Math.random() * chosen.faces.length)];
     return randomPointInCell(f.idx);
   }
   const list = flowField.regionCells[r];
@@ -511,8 +718,16 @@ function getSinkPoint(r) {
   return null;
 }
 
+/** Окно, через которое из области уходит больше всего газа (имя порта) или null. */
+function getSinkPort(r) {
+  const flows = getRegionPortFlows(r).filter((f) => f.inflow < 0).sort((a, b) => a.inflow - b.inflow);
+  return flows.length ? flows[0].port : null;
+}
+
 function getSparkPlugPoint() {
-  return { x: engineGeom.cylinderX + engineGeom.cylinderW * 0.5, y: engineGeom.cylinderY + 22 };
+  // Электроды свечи — у вершины чаши в головке (cylinder-section.js).
+  const sec = REG.getCylinderSectionGeom();
+  return { x: sec.axisX, y: sec.apexY + 4 };
 }
 
 /**
@@ -522,7 +737,7 @@ function getSparkPlugPoint() {
  */
 function reconcileTracers() {
   const k = getParticlesPerDensityArea();
-  const vol = gasModel.vol;
+  const vol = REG.gasModel.vol;
   const buckets = [];
   for (let r = 0; r <= 4; r += 1) buckets.push({ O: [], F: [], E: [] });
   for (let i = 0; i < mixtureParticles.length; i += 1) {
@@ -564,6 +779,7 @@ function reconcileTracers() {
       }
     }
     const sink = getSinkPoint(r);
+    const sinkPort = sink ? getSinkPort(r) : null;
     for (const sp of ["O", "F", "E"]) {
       const list = b[sp];
       let diff = list.length - target[sp];
@@ -574,7 +790,9 @@ function reconcileTracers() {
         for (let k = 0; k < diff; k += 1) {
           const p = ordered[k];
           // Ушедшее через срез выхлопной трубы / рот карбюратора — улетает в атмосферу.
-          if (r === FLOW_REGION_EXHAUST && sink && getRegionPortFlows(r).some((f) => f.port === "outlet" && f.inflow < 0)) {
+          if (sinkPort === "cylVent" || sinkPort === "crankVent") {
+            releaseTracerThroughVent(p, r);
+          } else if (r === FLOW_REGION_EXHAUST && sink && getRegionPortFlows(r).some((f) => f.port === "outlet" && f.inflow < 0)) {
             enterPipeTracer(p);
           } else if (r === FLOW_REGION_INTAKE && sink && getRegionPortFlows(r).some((f) => f.port === "throttle" && f.inflow < 0)) {
             releaseTracerToAtmosphere(p, -1);
@@ -620,11 +838,13 @@ function releaseTracerToAtmosphere(p, dirX) {
 }
 
 function pushParticleOutOfSolid(p, pistonY) {
+  const mask = flowField.asmMask;
   const pistonSolid = getPistonSolidBounds(pistonY, 0);
-  if (isInsidePistonSolid(p.x, p.y, pistonSolid)) {
-    if (p.flowRegion === FLOW_REGION_CYL) p.y = pistonY - 1 - Math.random() * 3;
+  if ((!mask || mask.pistonGuided) && isInsidePistonSolid(p.x, p.y, pistonSolid)) {
+    if (p.flowRegion === FLOW_REGION_CYL) p.y = REG.getPistonCrownTopY(p.x, pistonY) - 1 - Math.random() * 3;
     else p.y = getPistonBottomYAtX(p.x, pistonSolid) + 1 + Math.random() * 3;
   }
+  if (mask && mask.noCrank) return;
   const dx = p.x - engineGeom.crankcaseCx;
   const dy = p.y - engineGeom.crankcaseCy;
   const d = Math.hypot(dx, dy);
@@ -636,15 +856,22 @@ function pushParticleOutOfSolid(p, pistonY) {
   }
 }
 
+function sampleTracerVelocity(x, y, r) {
+  const v = sampleFlowVelocity(x, y, r);
+  if (r !== FLOW_REGION_CYL) return v;
+  const t = sampleTumbleVelocity(x, y);
+  return t ? { x: v.x + t.x, y: v.y + t.y } : v;
+}
+
 function advectTracer(p, simDt, realDt) {
   const r0 = p.flowRegion;
-  const v = sampleFlowVelocity(p.x, p.y, r0);
+  const v = sampleTracerVelocity(p.x, p.y, r0);
   p.vx = v.x;
   p.vy = v.y;
   let mx = v.x * simDt;
   let my = v.y * simDt;
   // Тепловое движение (визуальная диффузия, пропорциональна √T).
-  const T = gasModel.vol[flowField.regionVolumeKey[r0]]?.T ?? T_AMB;
+  const T = REG.gasModel.vol[flowField.regionVolumeKey[r0]]?.T ?? T_AMB;
   const jitter = 9 * Math.sqrt(T / T_AMB) * Math.sqrt(realDt);
   mx += (Math.random() - 0.5) * jitter;
   my += (Math.random() - 0.5) * jitter;
@@ -656,7 +883,7 @@ function advectTracer(p, simDt, realDt) {
   const steps = Math.max(1, Math.ceil(Math.hypot(mx, my) / 3));
   let region = r0;
   for (let s = 0; s < steps; s += 1) {
-    const sv = s === 0 ? null : sampleFlowVelocity(p.x, p.y, region);
+    const sv = s === 0 ? null : sampleTracerVelocity(p.x, p.y, region);
     const stepX = sv && (Math.abs(sv.x) + Math.abs(sv.y) > 0) ? (sv.x * simDt) / steps : mx / steps;
     const stepY = sv && (Math.abs(sv.x) + Math.abs(sv.y) > 0) ? (sv.y * simDt) / steps : my / steps;
     const sl = Math.hypot(stepX, stepY);
@@ -664,6 +891,10 @@ function advectTracer(p, simDt, realDt) {
     const nx = p.x + stepX * k;
     const ny = p.y + stepY * k;
     const rn = getFlowRegionAt(nx, ny);
+    if (rn === FLOW_REGION_NONE && isThroughAssemblyVent(flowField.asmMask, region, nx, ny)) {
+      releaseTracerThroughVent(p, region);
+      return;
+    }
     // Вылет через срез выхлопной трубы / обратный выброс изо рта карбюратора.
     if (rn === FLOW_REGION_NONE && region === FLOW_REGION_EXHAUST && nx > getExhaustPipeBounds().exitX - 2) {
       enterPipeTracer(p);
@@ -753,9 +984,9 @@ function relaxTracerDensity() {
 /** Замена старого движения смеси: перенос полем течения + сверка с массой газа. */
 function updateMixtureParticles(dt, angleDeg) {
   void angleDeg;
-  if (!gasModel.initialized) initGasModel();
-  const simDt = gasModel.frame.dt || dt;
-  const realDt = simDt / Math.max(0.01, getTimeScale());
+  if (!REG.gasModel.initialized) initGasModel();
+  const simDt = REG.gasModel.frame.dt || dt;
+  const realDt = simDt / Math.max(0.01, REG.getTimeScale());
   const pistonY = getPistonY();
   for (let i = mixtureParticles.length - 1; i >= 0; i -= 1) {
     const p = mixtureParticles[i];
@@ -827,12 +1058,15 @@ function updateMixtureParticles(dt, angleDeg) {
 const pipeTracerTmp = {};
 
 function isPipeTracerModelReady() {
-  return typeof exhaustPipe !== "undefined" && exhaustPipe.initialized && typeof getExhaustPipePoint === "function";
+  // Снятый резонатор: частиц в трубе нет, выхлоп вылетает из фланца.
+  if (typeof REG.exhaustPipe !== "undefined" && REG.exhaustPipe.removed) return false;
+  return typeof REG.exhaustPipe !== "undefined" && REG.exhaustPipe.initialized && typeof REG.getExhaustPipePoint === "function";
 }
 
 /** Частица уходит из канала выпуска через фланец в трубу. */
 function enterPipeTracer(p) {
-  if (!isPipeTracerModelReady()) {
+  // Резонатор снят: выхлоп бьёт прямо из фланца цилиндра.
+  if (!isPipeTracerModelReady() || (typeof REG.isExhaustPipeRemoved === "function" && REG.isExhaustPipeRemoved())) {
     releaseTracerToAtmosphere(p, 1);
     return;
   }
@@ -847,7 +1081,7 @@ function enterPipeTracer(p) {
 }
 
 function placePipeTracer(p) {
-  const pt = getExhaustPipePoint(p.ps, p.lat, pipeTracerTmp);
+  const pt = REG.getExhaustPipePoint(p.ps, p.lat, pipeTracerTmp);
   p.x = pt.x;
   p.y = pt.y;
   return pt;
@@ -855,14 +1089,14 @@ function placePipeTracer(p) {
 
 /** Номер ячейки 1D-модели по расстоянию от фланца, мм. */
 function getPipeCellIndexAt(sMm) {
-  const P = exhaustPipe;
+  const P = REG.exhaustPipe;
   return Math.max(P.nDuct, Math.min(P.n - 1, P.nDuct + Math.floor(sMm / (P.dx * 1000))));
 }
 
 /** Перенос по оси трубы. false — частицу убрать. */
 function advectPipeTracer(p, simDt, realDt) {
   if (!isPipeTracerModelReady()) return false;
-  const P = exhaustPipe;
+  const P = REG.exhaustPipe;
   const i = getPipeCellIndexAt(p.ps);
   const u = getExhaustPipeFrameVelocity(i);
   let ds = u * 1000 * simDt;
@@ -891,10 +1125,10 @@ function advectPipeTracer(p, simDt, realDt) {
   if (p.species === PARTICLE_SPECIES.EXHAUST) {
     p.gasT = p.gasT === undefined ? c.T : c.T + (p.gasT - c.T) * Math.exp(-simDt / EXHAUST_TRACER_TAU);
   } else if (c.ya > 1e-6) {
-    const phi = Math.max(0, (AFR_STOICH * c.yf) / c.ya);
+    const phi = Math.max(0, (REG.AFR_STOICH * c.yf) / c.ya);
     p.mixPhi = p.mixPhi === undefined ? phi : p.mixPhi + (phi - p.mixPhi) * 0.25;
   }
-  p.vx = (u / gasModel.mPerPx) * pipeTracerTmp.tx;
+  p.vx = (u / REG.gasModel.mPerPx) * pipeTracerTmp.tx;
   p.zone = "exhaust";
   return true;
 }
@@ -906,10 +1140,10 @@ function advectPipeTracer(p, simDt, realDt) {
  */
 function reconcilePipeTracers() {
   if (!isPipeTracerModelReady()) return;
-  const P = exhaustPipe;
+  const P = REG.exhaustPipe;
   const k = getParticlesPerDensityArea() * PIPE_TRACER_DENSITY_SCALE;
   const dxMm = P.dx * 1000;
-  const pxPerMm = getExhaustPxPerMm();
+  const pxPerMm = REG.getExhaustPxPerMm();
   const nBins = Math.ceil((P.n - P.nDuct) / PIPE_TRACER_BIN);
   const lists = [];
   for (let b = 0; b < nBins; b += 1) lists.push({ O: [], F: [], E: [] });
@@ -943,7 +1177,7 @@ function reconcilePipeTracers() {
     const u = getExhaustPipeFrameVelocity(Math.floor(0.5 * (iA + iB)));
     // Газ за кадр смещается заметно (замедленное время) — новые частицы входят с той стороны,
     // откуда течёт газ; иначе (реальное время, сверка поправляет дрейф) — по всему участку.
-    const frameShift = Math.abs(u) * 1000 * (gasModel.frame.dt || 0);
+    const frameShift = Math.abs(u) * 1000 * (REG.gasModel.frame.dt || 0);
     const fromEdge = frameShift > 0.15 * (s1 - s0);
     for (const sp of ["O", "F", "E"]) {
       const list = lists[b][sp];
@@ -956,7 +1190,7 @@ function reconcilePipeTracers() {
         for (let j = 0; j < -diff && pipeCount < pipeMax; j += 1) {
           pipeCount += 1;
           const species = sp === "O" ? PARTICLE_SPECIES.OXYGEN : sp === "F" ? PARTICLE_SPECIES.FUEL : PARTICLE_SPECIES.EXHAUST;
-          const np = createGasParticle(species, 0, 0, 0, 0, mixtureParticleRadius, Infinity, "gray");
+          const np = createGasParticle(species, 0, 0, 0, 0, REG.mixtureParticleRadius, Infinity, "gray");
           np.jitterSeed = Math.random() * 1000;
           np.inPipe = true;
           np.flowRegion = FLOW_REGION_NONE;
@@ -980,5 +1214,9 @@ function reconcilePipeTracers() {
   }
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.flowField = flowField;
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.flowField = flowField;
+
+Object.defineProperty(REG, "flowField", { value: flowField, writable: false, configurable: true, enumerable: true });
+
+export { EXHAUST_FLAME_T, EXHAUST_FREE_TAU, EXHAUST_TRACER_TAU, FLOW_REGION_CRANK, FLOW_REGION_CYL, FLOW_REGION_EXHAUST, FLOW_REGION_INTAKE, FLOW_REGION_NONE, FLOW_SOLVER_ITERATIONS, FLOW_SOR_OMEGA, FLOW_STATIC_GRAY, FLOW_STATIC_NONE, FLOW_STATIC_PIPE, FLOW_STATIC_RUNNER, PARTICLE_FREE_TTL, PARTICLE_MAX_MOVE_PER_FRAME, PARTICLE_TARGET_COUNT, PARTICLE_TARGET_COUNT_SIMPLIFIED, PIPE_TRACER_BIN, PIPE_TRACER_DENSITY_SCALE, PIPE_TRACER_MAX, PIPE_TRACER_MAX_MOVE_MM, PIPE_TRACER_MAX_SIMPLIFIED, PORT_PAIRS, advectPipeTracer, advectTracer, applyPortFluxes, buildFlowBoundaryConditions, classifyFlowRegionAt, collectSideTransferCells, ensureFlowFieldGrid, enterPipeTracer, flowField, getExhaustPipeBounds, getFlowCellIndex, getFlowRegionAt, getIntakeRunnerBounds, getParticlesPerDensityArea, getPipeCellIndexAt, getPortCentroid, getRegionGasT, getRegionPortFlows, getSinkPoint, getSinkPort, getSparkPlugPoint, isAssemblyVentFace, isFacePassable, isPipeTracerModelReady, isThroughAssemblyVent, pickSpawnPoint, pipeTracerTmp, placePipeTracer, pushParticleOutOfSolid, randomPointInCell, rebuildFlowRegions, rebuildFlowStaticClasses, reconcilePipeTracers, reconcileTracers, relaxTracerDensity, releaseTracerThroughVent, releaseTracerToAtmosphere, sampleFlowVelocity, sampleTracerVelocity, sampleTumbleVelocity, setFaceOutVelocity, solveFlowPotential, spawnTracer, updateMixtureParticles, updatePressureField, updatePressureVisualization, updateScavengeTumble };

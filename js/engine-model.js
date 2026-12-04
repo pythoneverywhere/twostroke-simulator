@@ -1,3 +1,4 @@
+import "./geometry-shared-config.js";
 /**
  * Модель двигателя — геометрия и данные для отрисовки.
  * Упрощённая система: только серая зона (газовый объём).
@@ -8,8 +9,10 @@
   // Запас слева: коробка передач и кикстартер полной модели, резонатор (уходит под
   // двигатель и назад, ≈0.5 м за осью коленвала) и место под шлейф выхлопа.
   const ENGINE_SHIFT_X = 1500;
-  const sharedGeometry = window.GeometrySharedConfig.getGeometryConfig();
-  const DEFAULT_GEOMETRY = window.GeometrySharedConfig.DEFAULT_GEOMETRY;
+  // Запас сверху: головка с вылетом свечи 19 мм и изолятором выше потолка камеры (cylinder-section.js).
+  const ENGINE_SHIFT_Y = 40;
+  const sharedGeometry = globalThis.GeometrySharedConfig.getGeometryConfig();
+  const DEFAULT_GEOMETRY = globalThis.GeometrySharedConfig.DEFAULT_GEOMETRY;
   // Ключи "сырой" геометрии (без сдвига ENGINE_SHIFT_X), которые копируются в engineGeom.
   const RAW_KEYS = [
     "cylinderX", "cylinderY", "cylinderW", "cylinderH", "pistonHeight", "pistonPinH", "pistonInset", "pistonCrownR",
@@ -17,7 +20,9 @@
     "crankcaseRx", "crankcaseRy", "bodyStroke", "chamberLeftR", "chamberRightR", "spurGapY", "spurOffsetY",
     "purgeHeadLen", "purgeRightHeadLen", "rightSpurW", "rightSpurH", "rightSpurOffsetY", "exhaustFlare", "intakeW", "intakeH",
     "intakeOffsetY", "reedRootOffsetFromPortX", "reedTipInsetX", "reedMaxLift", "reedClosePressure",
-    "reedOpenVacuum", "purgeHalfWidth"
+    "reedOpenVacuum", "purgeHalfWidth",
+    "trADropPx", "trAWidthMm", "trAAimDeg", "trAUpDeg", "trBDropPx", "trBWidthMm", "trBAimDeg", "trBUpDeg",
+    "trCWidthMm", "trCUpDeg"
   ];
 
   function buildPurgePath(g) {
@@ -115,7 +120,7 @@
     );
     const rightSpurCenterY = boreY + rightSpurOffsetY;
     // Выход канала к трубе: канал расширяется вверх и вниз от окна (EXHAUST_DUCT).
-    const flare = window.GeometrySharedConfig.getExhaustDuctFlareSplitPx(Math.round(rightSpurCenterY + rightSpurHalfH) - Math.round(rightSpurCenterY - rightSpurHalfH), engineGeom.exhaustFlare);
+    const flare = globalThis.GeometrySharedConfig.getExhaustDuctFlareSplitPx(Math.round(rightSpurCenterY + rightSpurHalfH) - Math.round(rightSpurCenterY - rightSpurHalfH), engineGeom.exhaustFlare);
     const outCenterY = rightSpurCenterY + 0.5 * (flare.down - flare.up);
     const outHalfH = rightSpurHalfH + 0.5 * flare.total;
 
@@ -181,6 +186,27 @@
     intakeMouth.y = intakeMidY;
   }
 
+  function shiftAllY(dy) {
+    if (!dy) return;
+    exhaustPort.y += dy;
+    intakeMouth.y += dy;
+    intakePort.y += dy;
+    engineGeom.cylinderY += dy;
+    engineGeom.crankcaseCy += dy;
+    engineGeom.pistonMinY += dy;
+    engineGeom.intakeTop += dy;
+    engineGeom.intakeBottom += dy;
+    for (const pt of engineGeom.transferPath) pt.y += dy;
+    for (const pt of engineGeom.purgePath) pt.y += dy;
+    for (const pt of engineGeom.intakePath) pt.y += dy;
+    for (const pt of engineGeom.exhaustPath) pt.y += dy;
+    exhaustBaseGeom.topWallY += dy;
+    for (const wall of staticWalls) {
+      wall.a.y += dy;
+      wall.b.y += dy;
+    }
+  }
+
   function shiftAll(shiftX) {
     if (!shiftX) return;
     exhaustPort.x += shiftX;
@@ -214,7 +240,7 @@
    * "сырой" геометрии. Объекты мутируются на месте — на них держат ссылки остальные модули.
    */
   function rebuildEngineGeometry(raw) {
-    const g = window.GeometrySharedConfig.normalizeGeometry(raw);
+    const g = globalThis.GeometrySharedConfig.normalizeGeometry(raw);
     for (const key of RAW_KEYS) engineGeom[key] = g[key];
     engineGeom.purgePath = buildPurgePath(g);
     engineGeom.transferPath = engineGeom.purgePath.map(pt => ({ x: pt.x, y: pt.y }));
@@ -225,6 +251,7 @@
     updateIntakeGeometry();
     rebuildExhaustGeometry();
     shiftAll(ENGINE_SHIFT_X);
+    shiftAllY(ENGINE_SHIFT_Y);
   }
 
   rebuildEngineGeometry(sharedGeometry);
@@ -232,12 +259,12 @@
   // Масштаб px → м фиксирован по геометрии по умолчанию (ход 54.5 мм у мотора 125 см³),
   // поэтому кубатура и степень сжатия меняются вместе с нарисованной геометрией.
   const DEFAULT_STROKE_PX = (() => {
-    const d = window.GeometrySharedConfig.normalizeGeometry(DEFAULT_GEOMETRY);
+    const d = globalThis.GeometrySharedConfig.normalizeGeometry(DEFAULT_GEOMETRY);
     const b = getPistonStrokeBounds(d);
     return Math.max(1, b.maxY - b.minY);
   })();
 
-  window.EngineModel = {
+  globalThis.EngineModel = {
     engineGeom,
     exhaustPort,
     intakeMouth,
@@ -245,6 +272,7 @@
     staticWalls,
     exhaustBaseGeom,
     ENGINE_SHIFT_X,
+    ENGINE_SHIFT_Y,
     DEFAULT_STROKE_PX,
     rebuildEngineGeometry,
     getPistonStrokeBounds,
@@ -256,3 +284,4 @@
   };
 })();
 
+export const EngineModel = globalThis.EngineModel;

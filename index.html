@@ -3,8 +3,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>2t by Tolik</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="js/fourstroke/fs-style.css">
+  <script>
+    // Какой мотор стоит в сцене: 2Т YZ125 или 4Т YZ250F. Поле, руль, условия и вкладки общие,
+    // меняется только двигатель. ?engine=4t / ?engine=2t в адресе переключает и запоминает.
+    (function () {
+      var KEY = "twostroke.engine-kind.v1";
+      var kind = null;
+      try {
+        var q = new URLSearchParams(location.search).get("engine");
+        if (q === "2t" || q === "4t") { kind = q; localStorage.setItem(KEY, q); }
+        if (!kind) kind = localStorage.getItem(KEY);
+      } catch (e) { /* без хранилища — 2Т */ }
+      window.ENGINE_KIND = kind === "4t" ? "4t" : "2t";
+      document.documentElement.setAttribute("data-engine", window.ENGINE_KIND);
+      window.switchEngineKind = function () {
+        var next = window.ENGINE_KIND === "4t" ? "2t" : "4t";
+        try { localStorage.setItem(KEY, next); } catch (e) { /* без хранилища */ }
+        location.href = location.pathname + "?engine=" + next;
+      };
+    })();
+  </script>
 </head>
 <body>
+  <a class="engine-switch engine-switch-right" href="?engine=4t" data-engine="2t" title="Поставить в сцену четырёхтактный YZ250F" onclick="switchEngineKind(); return false;">4Т&nbsp;YZ250F ⇄</a>
+  <a class="engine-switch engine-switch-right" href="?engine=2t" data-engine="4t" title="Поставить в сцену двухтактный YZ125" onclick="switchEngineKind(); return false;">2Т&nbsp;YZ125 ⇄</a>
   <button id="mobileMenuBtn" class="menu-btn" type="button" aria-label="Настройки" aria-controls="settingsPanel"><span class="menu-btn-ico">⚙</span><span class="menu-btn-text">Настройки</span></button>
   <div class="time-widget" id="timeWidget">
     <div class="time-widget-row">
@@ -20,7 +43,7 @@
       <header class="panel-head">
         <div>
           <div class="panel-title">Настройки</div>
-          <div class="panel-sub">2Т-симулятор by Tolik</div>
+          <div class="panel-sub"><span data-engine="2t">2Т YZ125 · симулятор by Tolik · <a href="?engine=4t" onclick="switchEngineKind(); return false;">4Т YZ250F ⇄</a></span><span data-engine="4t">4Т YZ250F · DOHC, 4 клапана, карбюратор FCR · <a href="?engine=2t" onclick="switchEngineKind(); return false;">2Т YZ125 ⇄</a></span></div>
         </div>
         <button id="menuCloseBtn" class="panel-close" type="button" aria-label="Закрыть">✕</button>
       </header>
@@ -29,48 +52,461 @@
         <button type="button" class="tab-btn" data-tab="thermal" role="tab"><span class="tab-ico">🌡</span><span>Температура</span></button>
         <button type="button" class="tab-btn" data-tab="ignition" role="tab"><span class="tab-ico">⚡</span><span>Зажигание</span></button>
         <button type="button" class="tab-btn" data-tab="geometry" role="tab"><span class="tab-ico">🔧</span><span>Двигатель</span></button>
+        <button type="button" class="tab-btn" data-engine="4t" data-tab="valvetrain" role="tab"><span class="tab-ico">⚙</span><span>ГРМ</span></button>
+        <button type="button" class="tab-btn" data-engine="4t" data-tab="exhaust" role="tab"><span class="tab-ico">💨</span><span>Выпуск</span></button>
         <button type="button" class="tab-btn" data-tab="repair" role="tab"><span class="tab-ico">🛠</span><span>Ремонт</span><span class="tab-alert" id="repairTabAlert" hidden>!</span></button>
         <button type="button" class="tab-btn" data-tab="controls" role="tab"><span class="tab-ico">🎛</span><span>Управление</span></button>
         <button type="button" class="tab-btn" data-tab="physics" role="tab"><span class="tab-ico">🔬</span><span>Физика</span></button>
-        <button type="button" class="tab-btn" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
+        <button type="button" class="tab-btn" data-engine="2t" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
         <button type="button" class="tab-btn" data-tab="help" role="tab"><span class="tab-ico">❔</span><span>Справка</span></button>
       </nav>
       <div class="tab-panes">
-      <section class="tab-pane" data-tab="carb" hidden>
+      <section class="tab-pane" data-engine="4t" data-tab="carb" hidden>
+        <h2 class="pane-title">Карбюратор и топливо</h2>
+        <p class="settings-hint">Keihin FCR-MX37 с плоским золотником на роликах, как на YZ250F. Бензин не дозируется отдельно: его подсасывает разрежение — у среза распылителя под золотником, у выходов ХХ и пускового канала за золотником. Сколько течёт, решают сами детали: жиклёры, воздушные жиклёры эмульсии, игла в распылителе, топливный винт, поплавок. При резком открытии газа добавляет порцию ускорительный насос. Штатно — по мануалу YZ250F.</p>
+
+        <h3 class="pane-subtitle">Топливо и пуск</h3>
+        <div class="setting-label-row">
+          <label for="octane">Октановое число бензина: <span id="octaneValue">98</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Сжатие 13.8:1 требует хорошего бензина. На низком октане при полном газе на средних оборотах появляется детонация: звон, удары по поршню, перегрев. Снять её можно более поздним зажиганием (вкладка «Зажигание»), более богатой смесью или меньшим сжатием (вкладка «Двигатель»).">?</span>
+        </div>
+        <input id="octane" data-fs-persist type="range" min="87" max="102" step="1" value="98">
+        <div class="toggle-row">
+          <label for="fsChokeToggle">Подсос (пусковой плунжер)</label>
+          <span class="help-tip" tabindex="0" data-tip="Открывает пусковой канал: богатая смесь в обход золотника. Нужен для пуска холодного мотора; когда головка прогреется выше ~60 °C, подсос убирают, иначе свечу зальёт. Клавиша C, кнопка «❄ подсос» на телефоне или клик по ручке на карбюраторе.">?</span>
+          <input id="fsChokeToggle" type="checkbox">
+        </div>
+        <div class="toggle-row">
+          <label for="fsHotStartToggle">Горячий пуск (красная кнопка)</label>
+          <span class="help-tip" tabindex="0" data-tip="Отдельный воздушный канал в обход золотника. Нужен, чтобы завести горячий мотор, у которого в каналах осталось много паров бензина (переобогащение): добавляет воздух — смесь беднее, обороты выше. На работающем прогретом моторе — убрать. Клавиша H.">?</span>
+          <input id="fsHotStartToggle" type="checkbox">
+        </div>
+        <div class="toggle-row">
+          <label for="fsTapToggle">Топливный краник открыт</label>
+          <span class="help-tip" tabindex="0" data-tip="Кран на баке. Закрытый кран — мотор доработает бензин из поплавковой камеры и заглохнет. Клавиша F или клик по кранику.">?</span>
+          <input id="fsTapToggle" type="checkbox" checked>
+        </div>
+
+        <h3 class="pane-subtitle">Холостой ход</h3>
+        <div class="setting-label-row">
+          <label for="fsIdleScrew">Винт холостых оборотов: <span id="fsIdleScrewValue">2.15 об</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Упор золотника: насколько золотник приоткрыт при отпущенной ручке. Закручивание — больше воздуха, холостые выше. Штатно ≈2000 об/мин на прогретом моторе.">?</span>
+        </div>
+        <input id="fsIdleScrew" data-fs-persist type="range" min="0" max="5" step="0.05" value="2.15">
+        <div class="setting-label-row">
+          <label for="fsFuelScrew">Винт качества смеси: <span id="fsFuelScrewValue">1.75 об</span></label>
+          <span class="help-tip" tabindex="0" data-tip="У FCR это топливный винт канала ХХ (обороты от закрытого): выкручивание — смесь на холостых и малых открытиях богаче, закручивание — беднее. На полный газ почти не влияет. Штатно 1¾ оборота.">?</span>
+        </div>
+        <input id="fsFuelScrew" data-fs-persist type="range" min="0" max="4" step="0.25" value="1.75">
+        <div class="setting-label-row">
+          <label for="fsPilotJet">Жиклёр холостого хода: <span id="fsPilotJetValue">#42</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Подача топлива на холостых и при открытии газа до ~1/4. Больше номер — богаче.">?</span>
+        </div>
+        <input id="fsPilotJet" data-fs-persist type="range" min="25" max="65" step="1" value="42">
+        <div class="setting-label-row">
+          <label for="fsPilotAirJet">Воздушный жиклёр ХХ: <span id="fsPilotAirJetValue">#100</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Воздух в эмульсию системы ХХ (из раструба). Больше — больше воздуха в эмульсии, смесь на холостых и малых открытиях беднее. Штатно #100.">?</span>
+        </div>
+        <input id="fsPilotAirJet" data-fs-persist type="range" min="60" max="160" step="5" value="100">
+
+        <h3 class="pane-subtitle">Средний газ: игла и золотник</h3>
+        <div class="setting-label-row">
+          <label for="fsCutaway">Срез золотника: <span id="fsCutawayValue">1.5 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Скос входной кромки золотника. Выше срез — медленнее воздух над распылителем на 1/8–1/4 газа, смесь там беднее. Штатно 1.5 мм.">?</span>
+        </div>
+        <input id="fsCutaway" data-fs-persist type="range" min="0.5" max="3.5" step="0.25" value="1.5">
+        <div class="setting-label-row">
+          <label for="fsNeedleClip">Игла: положение клипсы: <span id="fsNeedleClipValue">4</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Клипса на игле золотника: больше номер — игла выше, конус раньше выходит из распылителя, смесь на 1/4–3/4 газа богаче. Канавки через 1 мм. Штатно 4.">?</span>
+        </div>
+        <input id="fsNeedleClip" data-fs-persist type="range" min="1" max="7" step="1" value="4">
+        <div class="setting-label-row">
+          <label for="fsNeedleD">Игла: Ø прямой части: <span id="fsNeedleDValue">2.695 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Прямая часть иглы стоит в распылителе Ø2.8 мм на малых открытиях (до ~1/4): тоньше — шире зазор, богаче.">?</span>
+        </div>
+        <input id="fsNeedleD" data-fs-persist type="range" min="2.6" max="2.78" step="0.005" value="2.695">
+        <div class="setting-label-row">
+          <label for="fsNeedleTaper">Игла: конусность: <span id="fsNeedleTaperValue">1.20° на сторону</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Угол конуса иглы: больше — зазор в распылителе растёт быстрее с подъёмом золотника, смесь от 1/4 до 3/4 богатеет сильнее.">?</span>
+        </div>
+        <input id="fsNeedleTaper" data-fs-persist type="range" min="0.4" max="1.8" step="0.05" value="1.2">
+
+        <h3 class="pane-subtitle">Полный газ</h3>
+        <div class="setting-label-row">
+          <label for="fsMainJet">Главный жиклёр: <span id="fsMainJetValue">#172</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Номер — диаметр в сотых долях мм. На больших открытиях игла почти вышла из распылителя, и бензин ограничивает главный жиклёр: меньше номер — беднее (перегрев, детонация), больше — богаче.">?</span>
+        </div>
+        <input id="fsMainJet" data-fs-persist type="range" min="130" max="210" step="2" value="172">
+        <div class="setting-label-row">
+          <label for="fsMainAirJet">Главный воздушный жиклёр: <span id="fsMainAirJetValue">#200</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Воздух в эмульсионные отверстия распылителя. Чем сильнее поток, тем больше воздуха подмешивается и тем меньше бензина проходит через зазор иглы: больший жиклёр обедняет верх, почти не трогая средние открытия.">?</span>
+        </div>
+        <input id="fsMainAirJet" data-fs-persist type="range" min="100" max="300" step="5" value="200">
+
+        <h3 class="pane-subtitle">Ускорительный насос, подсос, поплавок</h3>
+        <div class="setting-label-row">
+          <label for="fsLeakJet">Насос: жиклёр утечки: <span id="fsLeakJetValue">#70</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Кулачок на оси золотника давит через пружину на диафрагму насоса. Бензин уходит через обратный клапан в форсунку в диффузоре и одновременно обратно в камеру через жиклёр утечки. При медленном открытии давление мало, клапан форсунки не открывается — всё уходит в утечку. Больше номер — слабее впрыск (провал на резком газу), меньше — сильнее (может залить).">?</span>
+        </div>
+        <input id="fsLeakJet" data-fs-persist type="range" min="40" max="120" step="5" value="70">
+        <div class="setting-label-row">
+          <label for="fsPumpStart">Насос: начало хода: <span id="fsPumpStartValue">3%</span></label>
+          <span class="help-tip" tabindex="0" data-tip="С какого открытия золотника кулачок начинает давить на диафрагму (регулировочный винт рычага). Больше — насос включается позже, на холостых и первых миллиметрах открытия не брызгает.">?</span>
+        </div>
+        <input id="fsPumpStart" data-fs-persist type="range" min="0" max="25" step="1" value="3">
+        <div class="setting-label-row">
+          <label for="fsStarterJet">Пусковой жиклёр (подсос): <span id="fsStarterJetValue">#72</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Бензин пусковой системы: с подсосом холодный мотор получает богатую смесь в обход золотника. Больше — богаче пуск (может залить свечу), меньше — холодный мотор хуже заводится.">?</span>
+        </div>
+        <input id="fsStarterJet" data-fs-persist type="range" min="50" max="100" step="1" value="72">
+        <div class="setting-label-row">
+          <label for="fsFloatHeight">Высота поплавка: <span id="fsFloatHeightValue">8 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="От плоскости разъёма камеры до поплавка, когда игольчатый клапан только что закрылся. Больше — уровень бензина ниже, смесь беднее (сильнее на ХХ и малых открытиях).">?</span>
+        </div>
+        <input id="fsFloatHeight" data-fs-persist type="range" min="5" max="11" step="0.25" value="8">
+        <div class="settings-buttons">
+          <button id="fsCarbResetBtn" type="button">Карбюратор по умолчанию</button>
+        </div>
+        <div class="fs-readout" id="carbReadout">-</div>
+      </section>
+
+      <section class="tab-pane" data-engine="4t" data-tab="ignition" hidden>
+        <h2 class="pane-title">Зажигание</h2>
+        <p class="settings-hint">Коммутатор (CDI) задаёт опережение по оборотам и положению газа. Как в настройке коммутатора YZ250F, вы правите не саму карту, а поправку к заводской: «+» — раньше (больше мощности, ближе к детонации), «−» — позже (мягче, горячее выпуск). Между узлами значения плавно интерполируются.</p>
+        <h3 class="pane-subtitle">Поправка к заводской карте, °</h3>
+        <table class="fs-grid" id="ignGrid"></table>
+        <h3 class="pane-subtitle">Итоговое опережение, ° до ВМТ</h3>
+        <table class="fs-grid fs-grid-ro" id="ignResult"></table>
+        <div class="settings-buttons">
+          <button id="gridResetBtn" type="button">Сбросить поправки</button>
+        </div>
+        <h3 class="pane-subtitle">Ограничитель оборотов</h3>
+        <div class="toggle-row">
+          <label for="fsRevLimiterOn">Отсечка искры</label>
+          <span class="help-tip" tabindex="0" data-tip="Выше порога коммутатор не даёт искру (карбюратор продолжает подавать смесь — несгоревшая уходит в выпуск и может стрелять). Без ограничителя мотор на полном газу без нагрузки раскручивается, пока не начнут зависать клапаны: около 15 000 об/мин штатные пружины уже не удерживают их на кулачке, а дальше тарелки встречаются с поршнем.">?</span>
+          <input id="fsRevLimiterOn" data-fs-persist type="checkbox" checked>
+        </div>
+        <div class="setting-label-row">
+          <label for="revLimit">Порог отсечки: <span id="revLimitValue">13900 об/мин</span></label>
+        </div>
+        <input id="revLimit" data-fs-persist type="range" min="9000" max="16000" step="100" value="13900">
+        <div class="fs-readout" id="fiReadout">-</div>
+      </section>
+
+      <section class="tab-pane" data-engine="4t" data-tab="geometry" hidden>
+        <h2 class="pane-title">Двигатель</h2>
+        <div class="fs-summary" id="fsBuildSummary">-</div>
+        <h3 class="pane-subtitle">Цилиндр, поршень, коленвал</h3>
+        <p class="settings-hint">Сборка меняется только на заглушенном двигателе. Под другой ход или шатун ставится поршень с подходящей компрессионной высотой, так что в ВМТ он стоит там же. Расстояние от поршня до головки (вытеснитель) задают прокладка и фрезеровка головки. От него зависит степень сжатия и запас до клапанов.</p>
+        <div class="setting-label-row">
+          <label for="fsBore">Диаметр цилиндра: <span id="fsBoreValue">77.0 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Ремонтные поршни и «big bore»-кит до 80 мм. Больше диаметр — больше объём и сжатие (камера в головке та же), больше мощности, ближе детонация, тяжелее поршень.">?</span>
+        </div>
+        <input id="fsBore" data-fs-persist data-fs-build type="range" min="76" max="80" step="0.25" value="77">
+        <div class="setting-label-row">
+          <label for="fsStroke">Ход поршня: <span id="fsStrokeValue">53.6 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Коленвал с другим радиусом кривошипа («строкер»). Длинный ход — больше объём и момент на низах, но выше скорость поршня: растут трение и инерционные нагрузки на шатун, мотор хуже крутится. Короткий — наоборот.">?</span>
+        </div>
+        <input id="fsStroke" data-fs-persist data-fs-build type="range" min="50" max="58" step="0.2" value="53.6">
+        <div class="setting-label-row">
+          <label for="fsRod">Длина шатуна: <span id="fsRodValue">103.5 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Между осями головок. Длинный шатун дольше держит поршень у ВМТ (лучше горение, меньше боковая нагрузка), короткий — быстрее уводит. Поршень подбирается под шатун по высоте; слишком длинный шатун с длинным ходом не собрать — для колец не останется места.">?</span>
+        </div>
+        <input id="fsRod" data-fs-persist data-fs-build type="range" min="99" max="107" step="0.5" value="103.5">
+        <div class="setting-label-row">
+          <label for="fsPiston">Поршень</label>
+          <span class="help-tip" tabindex="0" data-tip="Высокий купол поднимает сжатие (мощность, ближе детонация, меньше места клапанам), плоский — снижает (можно лить бензин похуже).">?</span>
+        </div>
+        <select id="fsPiston" data-fs-persist data-fs-build class="fs-select">
+          <option value="std" selected>Штатный купол</option>
+          <option value="high">Высокий купол (+1 ед. сжатия)</option>
+          <option value="low">Плоский (−1.3 ед. сжатия)</option>
+          <option value="pockets">Глубокие выборки под клапаны (−0.6 ед. сжатия)</option>
+        </select>
+        <div class="setting-label-row">
+          <label for="fsGasket">Прокладка головки: <span id="fsGasketValue">0.60 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Толщина металлической прокладки. Тоньше — головка ближе к поршню: выше сжатие, меньше зазор клапан–поршень и поршень–головка. Толще — наоборот. Поршень на оборотах подтягивается к головке на несколько десятых мм (растяжение шатуна, зазоры в подшипниках), поэтому вытеснитель меньше ~0.5 мм опасен.">?</span>
+        </div>
+        <input id="fsGasket" data-fs-persist data-fs-build type="range" min="0.3" max="1.6" step="0.05" value="0.6">
+        <div class="setting-label-row">
+          <label for="fsMill">Фрезеровка головки: <span id="fsMillValue">0 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Снять слой с привалочной плоскости головки — дешёвый способ поднять сжатие. Действует как более тонкая прокладка: вытеснитель и запас до клапанов уменьшаются.">?</span>
+        </div>
+        <input id="fsMill" data-fs-persist data-fs-build type="range" min="0" max="1" step="0.05" value="0">
+        <div class="settings-buttons">
+          <button type="button" class="fs-edit-btn">✋ Тянуть точки на рисунке</button>
+          <button id="fsBuildResetBtn" type="button">Заводская сборка</button>
+        </div>
+        <div class="fs-readout" id="fsBuildReadout">-</div>
+
+        <h3 class="pane-subtitle">Пуск</h3>
+        <div class="setting-label-row">
+          <label for="fsStarterType">Чем заводить</label>
+        </div>
+        <select id="fsStarterType" data-fs-persist class="fs-select">
+          <option value="electric" selected>Электростартер (жёлтая кнопка / держать K)</option>
+          <option value="kick">Кикстартер (K)</option>
+        </select>
+        <div class="toggle-row">
+          <label for="decompressor">Декомпрессор</label>
+          <span class="help-tip" tabindex="0" data-tip="Грузик на звёздочке выпускного вала: пока обороты ниже ~550, штифт чуть приоткрывает выпускной клапан в конце такта сжатия — стартеру и кику легче провернуть мотор. Первые вспышки раскручивают мотор, и грузик отходит сам. Без декомпрессора прокрутка медленнее, а стартер тянет больший ток.">?</span>
+          <input id="decompressor" data-fs-persist type="checkbox" checked>
+        </div>
+        <h3 class="pane-subtitle">Смазка</h3>
+        <p class="settings-hint">Трохоидный насос (внутренний ротор — 4 зуба, наружный — 5) приводится от коленвала и подаёт масло через фильтр в главную магистраль. Оттуда оно идёт к коренным подшипникам и нижней головке шатуна, по каналу в цилиндре к постелям распредвалов и на форсунку, которая охлаждает поршень снизу. Лишнее сбрасывает редукционный клапан (≈4.9 бар). На холодном густом масле давление упирается в клапан, на горячем жидком оно падает на холостых.</p>
+        <div class="setting-label-row">
+          <label for="oilType">Масло</label>
+          <span class="help-tip" tabindex="0" data-tip="Жидкое масло — меньше трения и легче пуск на холоде, но на горячем моторе ниже давление и тоньше плёнка в подшипниках. Густое — наоборот.">?</span>
+        </div>
+        <select id="oilType" data-fs-persist class="fs-select">
+          <option value="5w30">5W-30 (жидкое)</option>
+          <option value="10w40" selected>10W-40 (штатное)</option>
+          <option value="10w50">10W-50</option>
+          <option value="20w50">20W-50 (густое)</option>
+        </select>
+        <div class="setting-label-row">
+          <label for="oilLevel">Уровень масла: <span id="oilLevelValue">0.95 л</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Штатно ≈0.95 л. Если масла мало, маслоприёмник на разгоне и торможении хватает воздух: масло вспенивается, давление скачет, подшипники недополучают смазку. Совсем без масла роликовый подшипник нижней головки шатуна за десятки секунд на оборотах перегревается, и у него рвётся сепаратор; шейки распредвалов задираются ещё раньше.">?</span>
+        </div>
+        <input id="oilLevel" type="range" min="0" max="1.2" step="0.01" value="0.95">
+        <div class="settings-buttons">
+          <button id="oilChangeBtn" type="button" class="primary">Заменить масло и фильтр</button>
+        </div>
+        <div class="fs-readout" id="oilReadout">-</div>
+
+      </section>
+
+      <section class="tab-pane" data-engine="4t" data-tab="valvetrain" hidden>
+        <h2 class="pane-title">ГРМ: распредвалы, клапаны, цепь</h2>
+        <p class="settings-hint">Два распредвала (DOHC) вращаются цепью от коленвала вдвое медленнее него. Кулачки давят на стаканы через регулировочные шайбы, клапаны закрывают пружины.</p>
+
+        <div class="settings-buttons">
+          <button type="button" class="fs-edit-btn">✋ Тянуть точки на рисунке</button>
+        </div>
+
+        <h3 class="pane-subtitle">Распредвалы и пружины</h3>
+        <div class="setting-label-row">
+          <label for="fsCams">Распредвалы</label>
+          <span class="help-tip" tabindex="0" data-tip="Заводские — компромисс. Эндуро: меньше подъём и длительность — тянет с низов, верха пропадают. Гоночные: больше подъём и длительность — подхват выше 9 тыс., внизу вяло; ускорения клапанов выше — штатные пружины раньше перестают держать, а клапаны ближе подходят к поршню. «Свои» — кулачки, заточенные по вашим подъёму и длительности (ползунки ниже).">?</span>
+        </div>
+        <select id="fsCams" data-fs-persist data-fs-build class="fs-select">
+          <option value="std" selected>Заводские</option>
+          <option value="soft">Эндуро (момент на низах)</option>
+          <option value="race">Гоночные (подхват на верхах)</option>
+          <option value="custom">Свои (заточка по ползункам)</option>
+        </select>
+        <div class="setting-label-row">
+          <label for="fsCamInLift">Впуск, подъём кулачка: <span id="fsCamInLiftValue">9.40 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Насколько кулачок поднимает клапан (без теплового зазора). Больше подъём — шире щель, больше воздуха на верхах. Но у плоского толкателя (стакана) подъём ограничен длительностью: точка контакта кулачка уходит к краю стакана Ø26.5, а вершина кулачка становится острой — такой не прошлифовать. Ещё предел — пружина: при слишком большом ходе её витки садятся друг на друга. Хотите больше подъём — увеличивайте длительность или ставьте гоночные пружины.">?</span>
+        </div>
+        <input id="fsCamInLift" data-fs-persist data-fs-build type="range" min="6.5" max="11.5" step="0.05" value="9.4">
+        <div class="setting-label-row">
+          <label for="fsCamInDur">Впуск, длительность по 1 мм: <span id="fsCamInDurValue">231°</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Сколько градусов коленвала клапан открыт больше чем на 1 мм (так пишут в каталогах распредвалов). Длиннее — клапан закрывается позже после НМТ: на высоких оборотах инерция столба воздуха ещё набивает цилиндр, а на низких часть заряда выталкивается обратно во впуск — низы пропадают, холостые хуже. Короче — наоборот.">?</span>
+        </div>
+        <input id="fsCamInDur" data-fs-persist data-fs-build type="range" min="180" max="290" step="1" value="231">
+        <div class="setting-label-row">
+          <label for="fsCamExLift">Выпуск, подъём кулачка: <span id="fsCamExLiftValue">8.40 мм</span></label>
+        </div>
+        <input id="fsCamExLift" data-fs-persist data-fs-build type="range" min="6" max="11" step="0.05" value="8.4">
+        <div class="setting-label-row">
+          <label for="fsCamExDur">Выпуск, длительность по 1 мм: <span id="fsCamExDurValue">208°</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Длиннее — выпуск открывается раньше (теряется часть рабочего хода, зато на верхах меньше работы на выталкивание) и закрывается позже (больше перекрытие — волна разрежения из трубы вытягивает остаточные газы, но на низах и холостых выхлоп забрасывает во впуск).">?</span>
+        </div>
+        <input id="fsCamExDur" data-fs-persist data-fs-build type="range" min="170" max="280" step="1" value="208">
+        <div class="setting-label-row">
+          <label for="fsSprings">Пружины клапанов</label>
+          <span class="help-tip" tabindex="0" data-tip="Усиленные держат клапаны на кулачке до более высоких оборотов, но сильнее нагружают кулачки (трение, износ) и цепь. Просевшие старые пружины отпускают клапаны раньше: зависание, удары о седло, встреча с поршнем.">?</span>
+        </div>
+        <select id="fsSprings" data-fs-persist data-fs-build class="fs-select">
+          <option value="std" selected>Штатные</option>
+          <option value="heavy">Усиленные (гоночные)</option>
+          <option value="weak">Просевшие (старые)</option>
+        </select>
+
+        <h3 class="pane-subtitle">Клапаны и впускной тракт</h3>
+        <div class="setting-label-row">
+          <label for="fsValveIn">Впускные клапаны, Ø тарелки: <span id="fsValveInValue">31.0 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Больше тарелка — шире щель и горловина седла, но клапан тяжелее (раньше зависает) и ближе к стенке цилиндра (стенка затеняет щель). Без расточки канала выигрыш мал: узкое место — канал. Четыре седла должны поместиться в цилиндр с перемычками ≥1.6 мм — большие клапаны требуют большего диаметра цилиндра. Край большей тарелки ближе к поршню.">?</span>
+        </div>
+        <input id="fsValveIn" data-fs-persist data-fs-build type="range" min="28" max="34" step="0.5" value="31">
+        <div class="setting-label-row">
+          <label for="fsValveEx">Выпускные клапаны, Ø тарелки: <span id="fsValveExValue">25.0 мм</span></label>
+        </div>
+        <input id="fsValveEx" data-fs-persist data-fs-build type="range" min="22" max="28" step="0.5" value="25">
+        <div class="setting-label-row">
+          <label for="fsPortIn">Впускной канал, наименьший Ø: <span id="fsPortInValue">34.0 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Расточка канала (у направляющих клапанов). Шире — меньше сопротивление на верхах, но скорость потока на низах падает: смесь хуже наполняет цилиндр и инерционный наддув слабее. Уже — момент на низах, верха душатся.">?</span>
+        </div>
+        <input id="fsPortIn" data-fs-persist data-fs-build type="range" min="30" max="38" step="0.5" value="34">
+        <div class="setting-label-row">
+          <label for="fsStackL">Удлинитель раструба: <span id="fsStackLValue">нет</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Труба между раструбом и карбюратором. Длиннее впуск — волна давления, отражённая от среза раструба, возвращается к клапану позже, и инерционный наддув переезжает на более низкие обороты: момент на середине растёт, на верхах падает. Короче — наоборот.">?</span>
+        </div>
+        <input id="fsStackL" data-fs-persist data-fs-build type="range" min="0" max="160" step="5" value="0">
+
+        <h3 class="pane-subtitle">Фазы газораспределения</h3>
+        <div class="setting-label-row">
+          <label for="camShiftIn">Впускной вал, сдвиг на зубья: <span id="camShiftInValue">0</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Ошибка сборки на зуб цепи: 1 зуб звёздочки распредвала (38 зубьев) = 18.9° коленвала. Зазоры клапан–поршень малы: даже один зуб часто означает встречу клапана с поршнем. «−» — раньше, «+» — позже.">?</span>
+        </div>
+        <input id="camShiftIn" data-fs-persist type="range" min="-2" max="2" step="1" value="0">
+        <div class="setting-label-row">
+          <label for="camShiftEx">Выпускной вал, сдвиг на зубья: <span id="camShiftExValue">0</span></label>
+        </div>
+        <input id="camShiftEx" data-fs-persist type="range" min="-2" max="2" step="1" value="0">
+        <div class="setting-label-row">
+          <label for="camFineIn">Впуск, разрезная звёздочка: <span id="camFineInValue">0°</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Тонкая подстройка фаз в градусах коленвала. Раньше впуск — больше момента на низах и середине; позже — подхват на верхах. Следите за зазором клапан–поршень в сводке ниже.">?</span>
+        </div>
+        <input id="camFineIn" data-fs-persist type="range" min="-12" max="12" step="1" value="0">
+        <div class="setting-label-row">
+          <label for="camFineEx">Выпуск, разрезная звёздочка: <span id="camFineExValue">0°</span></label>
+        </div>
+        <input id="camFineEx" data-fs-persist type="range" min="-12" max="12" step="1" value="0">
+        <div class="settings-buttons">
+          <button id="timingResetBtn" type="button">Выставить по меткам</button>
+        </div>
+
+        <h3 class="pane-subtitle">Тепловые зазоры клапанов</h3>
+        <div class="setting-label-row">
+          <label for="lashIn">Впускные: <span id="lashInValue">0.12 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Зазор на холодном моторе между кулачком и стаканом. Штатно 0.10–0.15 мм. Маленький — на горячем моторе клапан может не сесть в седло: теряется компрессия, тарелка перегревается. Большой — стук, удары, меньше подъём и длительность. Титановые впускные клапаны со временем проседают в сёдла, и зазор уменьшается.">?</span>
+        </div>
+        <input id="lashIn" data-fs-persist type="range" min="0" max="0.4" step="0.01" value="0.12">
+        <div class="setting-label-row">
+          <label for="lashEx">Выпускные: <span id="lashExValue">0.20 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Штатно 0.17–0.22 мм. Выпускной клапан горячее, ему нужен зазор больше: без зазора он не садится, не отдаёт тепло через седло и прогорает.">?</span>
+        </div>
+        <input id="lashEx" data-fs-persist type="range" min="0" max="0.45" step="0.01" value="0.2">
+        <div class="settings-buttons">
+          <button id="lashResetBtn" type="button">Зазоры по мануалу</button>
+        </div>
+
+        <h3 class="pane-subtitle">Цепь и натяжитель</h3>
+        <div class="setting-label-row">
+          <label for="fsTensioner">Натяжитель цепи</label>
+          <span class="help-tip" tabindex="0" data-tip="Автоматический (штатный): пружина выдвигает плунжер по мере вытяжки цепи, храповик не даёт ему уйти обратно. Ручной (винтовой): натяг задаёте вы. Слабо — цепь провисает и хлещет: фазы гуляют, стук, при большом провисе цепь перескакивает на зуб. Туго — цепь воет, отбирает мощность и быстро изнашивает себя, башмак и кулачки. На прогретом моторе цилиндр удлиняется и цепь натягивается сильнее.">?</span>
+        </div>
+        <select id="fsTensioner" data-fs-persist class="fs-select">
+          <option value="auto" selected>Автоматический (пружина + храповик)</option>
+          <option value="manual">Ручной (винт)</option>
+        </select>
+        <div id="fsTensionerAutoRow">
+          <div class="setting-label-row">
+            <label for="fsTensionerSpring">Пружина натяжителя</label>
+            <span class="help-tip" tabindex="0" data-tip="Слабая пружина не держит башмак против рывков цепи на высоких оборотах: цепь хлопает, фазы гуляют. Усиленная держит лучше, но цепь всегда немного перетянута.">?</span>
+          </div>
+          <select id="fsTensionerSpring" data-fs-persist class="fs-select">
+            <option value="std" selected>Штатная</option>
+            <option value="weak">Ослабшая</option>
+            <option value="strong">Усиленная</option>
+          </select>
+        </div>
+        <div id="fsTensionerManualRow" hidden>
+          <div class="setting-label-row">
+            <label for="fsTensionerTurns">Натяг винтом: <span id="fsTensionerTurnsValue">2 об</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Обороты винта от упора; 1 оборот ≈ 0.8 мм хода плунжера. Правильно: затянуть до лёгкого сопротивления на холодном моторе (≈2 оборота на новой цепи) — по мере вытяжки цепи подтягивать. Следите за провисом и натягом в сводке ниже.">?</span>
+          </div>
+          <input id="fsTensionerTurns" data-fs-persist type="range" min="0" max="6" step="0.25" value="2">
+        </div>
+        <div class="fs-readout" id="vtReadout">-</div>
+      </section>
+
+      <section class="tab-pane" data-engine="4t" data-tab="exhaust" hidden>
+        <h2 class="pane-title">Выпуск</h2>
+        <p class="settings-hint">Как резонатор у 2Т: коллектор от фланца на головке до глушителя задаётся точками «от фланца, мм — Ø, мм». Длинная труба — момент на средних оборотах, короткая — на верхах; волна разрежения от среза коллектора помогает продувке в перекрытии клапанов. Изменения применяются сразу.</p>
+        <div class="geometry-info" id="fsExhaustInfo">-</div>
+        <table class="pipe-profile-table" id="fsPipeTable"></table>
+        <div class="settings-buttons">
+          <button id="fsPipeAddBtn" type="button">Добавить точку</button>
+          <button id="fsPipeDefaultBtn" type="button">Выпуск по умолчанию</button>
+          <button type="button" class="fs-edit-btn">✋ Тянуть точки на рисунке</button>
+        </div>
+        <div class="setting-label-row">
+          <label for="fsMufL">Объём глушителя: <span id="fsMufLValue">2.6 л</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Большой глушитель тише и меньше мешает выпуску; маленький — громче, подпор выше.">?</span>
+        </div>
+        <input id="fsMufL" type="range" min="0.8" max="6" step="0.1" value="2.6">
+        <div class="setting-label-row">
+          <label for="fsOutD">Выходное отверстие глушителя: <span id="fsOutDValue">35 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Узкий выход (вставка-«заглушка» для тренировки) режет мощность на верхах и глушит звук.">?</span>
+        </div>
+        <input id="fsOutD" type="range" min="18" max="60" step="1" value="35">
+      </section>
+
+
+      <section class="tab-pane" data-engine="2t" data-tab="carb" hidden>
         <h2 class="pane-title">Карбюратор</h2>
+        <p class="settings-hint">Keihin PWK38S с плоским золотником, как на YZ125. Бензин не дозируется отдельно: его подсасывает разрежение — у среза распылителя (скорость воздуха под золотником), у выхода ХХ (разрежение во впуске) и у power jet. Сколько течёт, решают сами детали, поэтому каждая настройка действует там же, где на настоящем карбюраторе. Штатно — по мануалу YZ125.</p>
+
+        <h3 class="pane-subtitle">Холостой ход и до 1/4 газа</h3>
         <div class="setting-label-row">
           <label for="idleScrew">Винт холостого хода: <span id="idleScrewValue">0.8 об</span></label>
-          <span class="help-tip" tabindex="0" data-tip="Упор золотника: на сколько золотник остаётся приоткрыт при отпущенной ручке газа. Закручивание (больше оборотов) поднимает золотник — холостые обороты растут. 1 оборот ≈ 2.8% открытия.">?</span>
+          <span class="help-tip" tabindex="0" data-tip="Упор золотника: на сколько золотник остаётся приоткрыт при отпущенной ручке газа. Закручивание поднимает золотник — холостые обороты растут.">?</span>
         </div>
         <input id="idleScrew" data-persist type="range" min="0" max="5" step="0.1" value="0.8">
-
         <div class="setting-label-row">
-          <label for="airScrew">Винт качества: <span id="airScrewValue">1.5 об</span></label>
-          <span class="help-tip" tabindex="0" data-tip="Воздушный винт системы холостого хода (обороты от закрытого положения). Выкручивание добавляет воздух в канал ХХ — смесь на холостых и малых открытиях беднеет; закручивание — богатеет. На полный газ почти не влияет.">?</span>
+          <label for="airScrew">Винт качества (воздушный): <span id="airScrewValue">1.38 об</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Воздушный винт системы ХХ (обороты от закрытого). Конус винта открывает воздух в эмульсию ХХ: выкручивание — смесь на холостых и малых открытиях беднее, закручивание — богаче. После ~3 оборотов канал уже открыт полностью и винт почти не действует — тогда меняют жиклёр ХХ. Штатно 1⅜.">?</span>
         </div>
-        <input id="airScrew" data-persist type="range" min="0" max="5" step="0.25" value="1.5">
-
+        <input id="airScrew" data-persist type="range" min="0" max="5" step="0.125" value="1.375">
         <div class="setting-label-row">
-          <label for="pilotJet">Жиклёр холостого хода: <span id="pilotJetValue">#40</span></label>
-          <span class="help-tip" tabindex="0" data-tip="Подача топлива на холостых и при открытии золотника до ~1/4. Больше номер — богаче смесь на холостых и в начале открытия газа.">?</span>
+          <label for="pilotJet">Жиклёр холостого хода: <span id="pilotJetValue">#65</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Бензин системы ХХ: холостые и открытие золотника до ~1/4. Номер ≈ диаметр в сотых мм. Если винт качества для хорошего ХХ приходится выкручивать больше 3 оборотов — жиклёр велик, меньше 1 — мал.">?</span>
         </div>
-        <input id="pilotJet" data-persist type="range" min="15" max="80" step="2.5" value="40">
+        <input id="pilotJet" data-persist type="range" min="30" max="100" step="1" value="65">
 
+        <h3 class="pane-subtitle">Средний газ: игла и золотник</h3>
         <div class="setting-label-row">
-          <label for="mainJet">Главный жиклёр: <span id="mainJetValue">#150</span></label>
-          <span class="help-tip" tabindex="0" data-tip="Номер = диаметр в сотых долях мм. Ограничивает подачу топлива на больших открытиях и полном газу: больше номер — богаче смесь вверху, меньше — беднее (риск перегрева и пропусков).">?</span>
+          <label for="cutaway">Срез золотника: <span id="cutawayValue">#7</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Скос на передней (входной) кромке золотника. Чем выше срез, тем медленнее воздух над распылителем на 1/8–1/4 газа — смесь там беднее. Штатно #7.">?</span>
         </div>
-        <input id="mainJet" data-persist type="range" min="100" max="250" step="2.5" value="150">
+        <input id="cutaway" data-persist type="range" min="3" max="9" step="0.5" value="7">
+        <div class="setting-label-row">
+          <label for="needleClip">Игла: положение клипсы: <span id="needleClipValue">2</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Клипса на игле золотника: больше номер — игла выше, конус раньше выходит из распылителя, смесь на 1/4–3/4 богаче. Канавки через 1 мм. Штатно 2.">?</span>
+        </div>
+        <input id="needleClip" data-persist type="range" min="1" max="5" step="1" value="2">
+        <div class="setting-label-row">
+          <label for="needleD">Игла: Ø прямой части: <span id="needleDValue">2.725 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Прямая часть иглы стоит в распылителе Ø2.9 мм на малых открытиях (до ~1/4): тоньше игла — шире кольцевой зазор, богаче.">?</span>
+        </div>
+        <input id="needleD" data-persist type="range" min="2.65" max="2.85" step="0.005" value="2.725">
+        <div class="setting-label-row">
+          <label for="needleTaper">Игла: конусность: <span id="needleTaperValue">1.35° на сторону</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Угол конуса иглы. Больше угол — зазор в распылителе растёт быстрее с подъёмом золотника, смесь от 1/4 до 3/4 богатеет сильнее.">?</span>
+        </div>
+        <input id="needleTaper" data-persist type="range" min="0.4" max="1.6" step="0.05" value="1.35">
 
+        <h3 class="pane-subtitle">Полный газ</h3>
         <div class="setting-label-row">
-          <label for="needleClip">Игла (положение клипсы): <span id="needleClipValue">3</span></label>
-          <span class="help-tip" tabindex="0" data-tip="Положение клипсы на игле золотника: 1 — игла опущена, смесь беднее; 5 — поднята, смесь богаче. Действует на средних открытиях газа (1/4–3/4).">?</span>
+          <label for="mainJet">Главный жиклёр: <span id="mainJetValue">#178</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Номер = диаметр в сотых мм. На больших открытиях игла уже почти вышла из распылителя, и бензин ограничивает главный жиклёр: больше — богаче вверху, меньше — беднее (перегрев, детонация, прихват поршня).">?</span>
         </div>
-        <input id="needleClip" data-persist type="range" min="1" max="5" step="1" value="3">
+        <input id="mainJet" data-persist type="range" min="120" max="240" step="2" value="178">
+        <div class="setting-label-row">
+          <label for="mainAirJet">Главный воздушный жиклёр: <span id="mainAirJetValue">#200</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Воздух в эмульсионную трубку распылителя. Чем сильнее поток, тем больше воздуха подмешивается к бензину и тем меньше бензина проходит через зазор: больший воздушный жиклёр обедняет смесь на высоких оборотах, почти не трогая средние.">?</span>
+        </div>
+        <input id="mainAirJet" data-persist type="range" min="100" max="300" step="5" value="200">
+        <div class="setting-label-row">
+          <label for="powerJet">Power jet: <span id="powerJetValue">#95</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Отдельный жиклёр с распылителем в потолке диффузора перед золотником. Он высоко над уровнем бензина, поэтому начинает подавать только на большом открытии и большом расходе воздуха — обогащает верх оборотов. 0 — заглушен.">?</span>
+        </div>
+        <input id="powerJet" data-persist type="range" min="0" max="130" step="5" value="95">
+
+        <h3 class="pane-subtitle">Поплавковая камера</h3>
+        <div class="setting-label-row">
+          <label for="floatHeight">Высота поплавка: <span id="floatHeightValue">5.5 мм</span></label>
+          <span class="help-tip" tabindex="0" data-tip="Измеряется от плоскости разъёма камеры до поплавка, когда игольчатый клапан только что закрылся. Больше — поплавок закрывает клапан при более низком уровне бензина: бензин поднимать выше, смесь беднее (сильнее всего на ХХ и малых открытиях).">?</span>
+        </div>
+        <input id="floatHeight" data-persist type="range" min="3" max="9" step="0.25" value="5.5">
 
         <div class="settings-buttons">
           <button id="carbResetBtn" type="button">По умолчанию</button>
         </div>
+        <div class="fs-readout carb-readout" id="carbReadout2t">-</div>
       </section>
       <section class="tab-pane" data-tab="thermal" id="thermalGroup" hidden>
         <h2 class="pane-title">Температура</h2>
@@ -92,14 +528,19 @@
         </div>
         <input id="thermalAccel" data-persist type="range" min="1" max="10" step="1" value="1">
 
-        <div class="thermal-readout" id="thermalReadout">-</div>
-        <div class="settings-buttons">
+        <div class="thermal-readout" data-engine="2t" id="thermalReadout">-</div>
+        <div class="settings-buttons" data-engine="2t">
           <button id="thermalResetBtn" type="button">По умолчанию</button>
           <button id="thermalWarmBtn" type="button">Прогреть</button>
           <button id="thermalCoolBtn" type="button">Остудить</button>
         </div>
+        <div class="settings-buttons" data-engine="4t">
+          <button id="fsWarmBtn" type="button">Прогреть</button>
+          <button id="fsCoolBtn" type="button">Остудить</button>
+        </div>
+        <div class="fs-readout" data-engine="4t" id="fsThermalReadout">-</div>
       </section>
-      <section class="tab-pane" data-tab="ignition" id="ignitionMapGroup" hidden>
+      <section class="tab-pane" data-engine="2t" data-tab="ignition" id="ignitionMapGroup" hidden>
         <h2 class="pane-title">Карта зажигания</h2>
         <p class="settings-hint">Опережение зажигания (градусы до ВМТ) в зависимости от оборотов; ниже жёлтой линии ВМТ — искра после ВМТ. Перетаскивайте точки вверх-вниз; между точками угол интерполируется. Оранжевая метка — текущая работа двигателя. Слишком рано: детонация, обратный удар кикстартера, перегрев днища. Слишком поздно: вялый мотор, пламя догорает в выпуске, обратные вспышки в картер, пропуски.</p>
         <canvas id="ignitionMapCanvas" class="ignition-map" width="600" height="300"></canvas>
@@ -118,13 +559,8 @@
           <button id="ignitionMapResetBtn" type="button">По умолчанию</button>
         </div>
       </section>
-      <section class="tab-pane" data-tab="geometry" id="geometryGroup" hidden>
+      <section class="tab-pane" data-engine="2t" data-tab="geometry" id="geometryGroup" hidden>
         <h2 class="pane-title">Двигатель</h2>
-        <div class="toggle-row">
-          <label for="simplifiedEngine">Упрощённая модель двигателя</label>
-          <span class="help-tip" tabindex="0" data-tip="Прежняя модель: только разрез цилиндра и картера, цилиндр вертикальный, коленвал крутится свободно — без сцепления, коробки передач и мотоцикла. Снимите галочку — полная модель по Yamaha YZ125: наклонённый цилиндр, картеры с корзиной сцепления и шестиступенчатой коробкой, цепь на заднее колесо, масса мотоцикла с гонщиком, сопротивление качению и воздуха. Охлаждение в обеих моделях воздушное.">?</span>
-          <input id="simplifiedEngine" data-persist type="checkbox">
-        </div>
         <div class="info-line">Резонатор: <span id="exhaustPipeValue">-</span></div>
         <div class="info-line">Кубатура: <span id="displacementValue">-</span></div>
         <div class="info-line">Степень сжатия: <span id="compressionRatioValue">-</span></div>
@@ -142,6 +578,64 @@
           </div>
           <input id="geometryCrankAngle" type="range" min="0" max="359" step="1" value="0">
           <div class="geometry-info" id="geometryInfo">-</div>
+
+          <h3 class="pane-subtitle">Перепускные окна</h3>
+          <p class="settings-hint">Как у YZ125 — пять окон. Главные A (пара у выпуска) и вспомогательные B (пара за ними) лежат на стенке цилиндра за плоскостью разреза — на рисунке видно по одному окну каждой пары, каналы к картеру показаны пунктиром. Бустер — окно и канал в плоскости разреза, напротив выпуска. У каждой группы свой канал со своей инерцией газа; качество продувки и прямой выброс смеси в выпуск зависят от направления струй.</p>
+          <div class="setting-label-row">
+            <label for="trADur">A — фаза: <span id="trADurValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Фаза окна — сколько градусов поворота коленвала окно открыто. Чем выше верхняя кромка, тем раньше окно открывается и тем больше фаза. Окно не может открываться раньше выпуска: давление в цилиндре должно успеть упасть (свободный выхлоп).">?</span>
+          </div>
+          <input id="trADur" class="tr-port-input" type="range" min="100" max="150" step="0.5" value="100">
+          <div class="setting-label-row">
+            <label for="trAWidthMm">A — ширина окна: <span id="trAWidthMmValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Ширина окна по хорде. Шире — больше сечение и наполнение, но окна должны поместиться по окружности цилиндра между выпуском и бустером с перегородками ≈4 мм.">?</span>
+          </div>
+          <input id="trAWidthMm" class="tr-port-input" type="range" min="6" max="26" step="0.5" value="6">
+          <div class="setting-label-row">
+            <label for="trAAimDeg">A — разворот к задней стенке: <span id="trAAimDegValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Разворот струи в плане от радиального направления (на ось цилиндра) к задней стенке, напротив выпуска. Боковые струи должны сходиться у задней стенки и подниматься по ней к головке (петлевая продувка Шнюрле). Если развернуть струю к выпуску, свежая смесь уходит в него напрямую. Большой разворот уменьшает сечение поперёк потока (× cos угла).">?</span>
+          </div>
+          <input id="trAAimDeg" class="tr-port-input" type="range" min="-20" max="80" step="1" value="-20">
+          <div class="setting-label-row">
+            <label for="trAUpDeg">A — подъём струи: <span id="trAUpDegValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Подъём струи к головке. Боковым окнам нужно ≈10–20°: плоская струя стелется по днищу, крутая сразу уходит вверх у своей стенки и укорачивает петлю. Сечение поперёк потока × cos угла.">?</span>
+          </div>
+          <input id="trAUpDeg" class="tr-port-input" type="range" min="0" max="60" step="1" value="0">
+          <div class="setting-label-row">
+            <label for="trBDur">B — фаза: <span id="trBDurValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Фаза окна — сколько градусов поворота коленвала окно открыто. Чем выше верхняя кромка, тем раньше окно открывается и тем больше фаза. Окно не может открываться раньше выпуска: давление в цилиндре должно успеть упасть (свободный выхлоп).">?</span>
+          </div>
+          <input id="trBDur" class="tr-port-input" type="range" min="100" max="150" step="0.5" value="100">
+          <div class="setting-label-row">
+            <label for="trBWidthMm">B — ширина окна: <span id="trBWidthMmValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Ширина окна по хорде. Шире — больше сечение и наполнение, но окна должны поместиться по окружности цилиндра между выпуском и бустером с перегородками ≈4 мм.">?</span>
+          </div>
+          <input id="trBWidthMm" class="tr-port-input" type="range" min="6" max="26" step="0.5" value="6">
+          <div class="setting-label-row">
+            <label for="trBAimDeg">B — разворот к задней стенке: <span id="trBAimDegValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Разворот струи в плане от радиального направления (на ось цилиндра) к задней стенке, напротив выпуска. Боковые струи должны сходиться у задней стенки и подниматься по ней к головке (петлевая продувка Шнюрле). Если развернуть струю к выпуску, свежая смесь уходит в него напрямую. Большой разворот уменьшает сечение поперёк потока (× cos угла).">?</span>
+          </div>
+          <input id="trBAimDeg" class="tr-port-input" type="range" min="-20" max="80" step="1" value="-20">
+          <div class="setting-label-row">
+            <label for="trBUpDeg">B — подъём струи: <span id="trBUpDegValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Подъём струи к головке. Боковым окнам нужно ≈10–20°: плоская струя стелется по днищу, крутая сразу уходит вверх у своей стенки и укорачивает петлю. Сечение поперёк потока × cos угла.">?</span>
+          </div>
+          <input id="trBUpDeg" class="tr-port-input" type="range" min="0" max="60" step="1" value="0">
+          <div class="setting-label-row">
+            <label for="trCDur">Бустер — фаза: <span id="trCDurValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Фаза окна — сколько градусов поворота коленвала окно открыто. Чем выше верхняя кромка, тем раньше окно открывается и тем больше фаза. Окно не может открываться раньше выпуска: давление в цилиндре должно успеть упасть (свободный выхлоп).">?</span>
+          </div>
+          <input id="trCDur" class="tr-port-input" type="range" min="100" max="150" step="0.5" value="100">
+          <div class="setting-label-row">
+            <label for="trCWidthMm">Бустер — ширина окна: <span id="trCWidthMmValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Ширина окна бустера по хорде. Ноль — бустера нет (окно заглушено, канал остаётся объёмом картера). Без бустера у задней стенки под свечой остаётся плохо продутая зона.">?</span>
+          </div>
+          <input id="trCWidthMm" class="tr-port-input" type="range" min="0" max="26" step="0.5" value="0">
+          <div class="setting-label-row">
+            <label for="trCUpDeg">Бустер — подъём струи: <span id="trCUpDegValue">-</span></label>
+            <span class="help-tip" tabindex="0" data-tip="Подъём струи бустера (окно напротив выпуска). ≈50–60° — струя идёт вверх по задней стенке под свечу и вытесняет газы из «мёртвой» зоны. Плоский бустер бьёт через цилиндр прямо в окно выпуска.">?</span>
+          </div>
+          <input id="trCUpDeg" class="tr-port-input" type="range" min="0" max="80" step="1" value="0">
           <h3 class="pane-subtitle">Резонатор</h3>
           <p class="settings-hint">Оранжевые точки на трубе — стыки конусов: вдоль трубы двигают стык, поперёк — меняют диаметр. Начало трубы — продолжение канала выпуска в цилиндре: её диаметр у фланца берётся по выходу канала. Последняя точка — срез стингера (тянуть вдоль — длина трубы). Прямую трубу можно сделать, выставив всем точкам одинаковый диаметр. Точные значения — в таблице.</p>
           <div class="geometry-info" id="pipeProfileInfo">-</div>
@@ -162,7 +656,7 @@
           <label for="pistonClearance">Тепловой зазор поршня: <span id="pistonClearanceValue">0.045 мм</span></label>
           <span class="help-tip" tabindex="0" data-tip="Зазор между юбкой поршня и цилиндром на холодную (по диаметру). Поршень греется сильнее цилиндра и расширяется — рабочий зазор уменьшается. Маленький зазор: задиры и заклинивание при перегреве или резком газе на холодную. Большой: стук, прорыв газов, хуже компрессия.">?</span>
         </div>
-        <input id="pistonClearance" data-persist type="range" min="0.01" max="0.12" step="0.005" value="0.045">
+        <input id="pistonClearance" data-persist type="range" min="0.01" max="0.15" step="0.005" value="0.045">
 
         <div class="setting-label-row">
           <label for="ringEndGap">Зазор в замке кольца: <span id="ringEndGapValue">0.20 мм</span></label>
@@ -170,11 +664,7 @@
         </div>
         <input id="ringEndGap" data-persist type="range" min="0.04" max="0.8" step="0.01" value="0.2">
 
-        <div class="toggle-row">
-          <label for="ironLiner">Чугунная гильза (вместо никасила)</label>
-          <span class="help-tip" tabindex="0" data-tip="Чугун расширяется вдвое меньше алюминия: при нагреве поршень выбирает зазор быстрее даже со стальными вставками в юбке, нужен больший холодный зазор (≈0.08–0.10 мм). Гильза хуже отводит тепло от поршня и кольца.">?</span>
-          <input id="ironLiner" data-persist type="checkbox">
-        </div>
+        <div class="trans-readout parts-readout" id="partsReadout">-</div>
 
         <h3 class="pane-subtitle">Запуск</h3>
         <div class="toggle-row">
@@ -210,22 +700,29 @@
       </section>
       <section class="tab-pane" data-tab="repair" id="repairGroup" hidden>
         <h2 class="pane-title">Ремонт</h2>
-        <p class="settings-hint">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
-        <div class="repair-summary" id="repairSummary">-</div>
+        <p class="settings-hint" data-engine="4t">Износ копится от наработки, быстрее на высоких оборотах, на грязном масле и при нехватке смазки. Поломки бывают от перекрута (зависание клапанов, встреча с поршнем), масляного голодания, перегрева и детонации. Детали меняются только на заглушенном двигателе.</p>
+        <p class="settings-hint" data-engine="2t">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
+        <div class="repair-summary" data-engine="2t" id="repairSummary">-</div>
         <div class="setting-label-row">
           <label for="wearAccel">Ускорение износа: <span id="wearAccelValue">×1</span></label>
           <span class="help-tip" tabindex="0" data-tip="×1 — реальный ресурс: кольцо живёт ~12 моточасов, поршень ~30, подшипники 45–120. Ускорение сжимает только постепенный износ от наработки; поломки от неправильной эксплуатации (детонация, перекрут, перегрев) и так происходят за секунды–минуты и не ускоряются.">?</span>
         </div>
         <input id="wearAccel" data-persist type="range" min="0" max="30" step="1" value="0">
-        <div class="settings-buttons">
+        <div class="settings-buttons" data-engine="2t">
           <button id="repairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
           <button id="repairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
         </div>
-        <div class="repair-notice" id="repairNotice" hidden></div>
-        <div class="repair-list" id="repairList"></div>
-        <div class="settings-buttons">
+        <div class="repair-notice" data-engine="2t" id="repairNotice" hidden></div>
+        <div class="repair-list" data-engine="2t" id="repairList"></div>
+        <div class="settings-buttons" data-engine="2t">
           <button id="repairHoursResetBtn" type="button">Сбросить счётчик моточасов</button>
         </div>
+        <div class="repair-summary" data-engine="4t" id="fsRepairSummary">-</div>
+        <div class="settings-buttons" data-engine="4t">
+          <button id="fsRepairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
+          <button id="fsRepairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
+        </div>
+        <div class="repair-list" data-engine="4t" id="fsPartsList"></div>
       </section>
       <section class="tab-pane" data-tab="controls" hidden>
         <h2 class="pane-title">Управление и звук</h2>
@@ -235,7 +732,7 @@
         </div>
         <input id="throttle" data-persist type="range" min="0" max="100" value="45">
 
-        <div class="clutch-speed-row">
+        <div class="clutch-speed-row" data-engine="2t">
         <div class="setting-label-row">
           <label for="clutchSpeed">Скорость рычага сцепления: <span id="clutchSpeedValue">50</span></label>
           <span class="help-tip" tabindex="0" data-tip="Как быстро рычаг сцепления ходит при нажатии и отпускании Shift — в обе стороны, как ручка газа. Медленно — плавное трогание с пробуксовкой дисков; быстро — «бросок» сцепления: мотор глохнет или колесо срывается в пробуксовку. Диски греются от пробуксовки; перегретые (выше ~250 °C) теряют трение. Рычаг, который тянете мышью, идёт за указателем.">?</span>
@@ -248,6 +745,11 @@
           <span class="help-tip" tabindex="0" data-tip="Громкость звука. Звук не записан и не синтезирован осцилляторами: его порождает физика — волны в выхлопной трубе, всасывание через карбюратор, струи газа, удары лепестков и поршня, давление сгорания через стенки цилиндра.">?</span>
         </div>
         <input id="masterVolume" data-persist type="range" min="0" max="120" value="100">
+        <div data-engine="4t">
+          <div class="settings-buttons">
+            <button id="fsSettingsResetBtn" type="button">Сбросить все настройки 4Т</button>
+          </div>
+        </div>
       </section>
       <section class="tab-pane" data-tab="physics" hidden>
         <h2 class="pane-title">Физика и наблюдение</h2>
@@ -269,7 +771,7 @@
           <input id="simplifiedPhysics" data-persist type="checkbox">
         </div>
       </section>
-      <section class="tab-pane" data-tab="configs" id="configsGroup" hidden>
+      <section class="tab-pane" data-engine="2t" data-tab="configs" id="configsGroup" hidden>
         <h2 class="pane-title">Конфиги</h2>
         <p class="settings-hint">Сохраняйте наборы настроек под своими названиями и переключайтесь между ними. В конфиг можно положить всё или только нужные разделы — например, одну геометрию с резонатором: при применении остальные настройки не трогаются.</p>
         <div class="config-status" id="configStatus" hidden></div>
@@ -304,6 +806,7 @@
         <input id="configImportFile" type="file" accept=".json,application/json" hidden>
       </section>
       <section class="tab-pane" data-tab="help" hidden>
+        <div data-engine="2t">
         <h2 class="pane-title">Обучение</h2>
         <p class="settings-hint">Интерактивный тур по симулятору: подсказки появляются прямо на сцене и ждут, пока вы выполните действие — откроете краник, заведёте мотор, тронетесь. Любой шаг можно пропустить.</p>
         <div class="settings-buttons tut-start-row">
@@ -327,12 +830,50 @@
         <li>Физика: 0D-термодинамика объёмов (p = mRT/V), истечение газа через окна, лепестки — пружина, горение по Вибе. Выпуск от окна до среза стингера — нестационарная 1D-газодинамика трубы переменного сечения (волны давления, трение, остывание о стенки). Частицы — метки плотности газа.</li>
         <li>Резонатор уходит вниз под двигатель. Внутри трубы цвет — давление (красный — избыток, синий — разрежение). Волна продувки, отразившись от диффузора, возвращается к окну разрежением и вытягивает выхлоп из цилиндра; отразившись от конуса перед стингером (тонкая труба на конце, открыта в атмосферу) — давлением и заталкивает выброшенную свежую смесь обратно в цилиндр перед закрытием окна. Зелёные частицы в трубе — выброшенная при продувке смесь.</li>
         <li>Цвет свежего заряда показывает состав смеси: насыщенно-зелёный — норма (стехиометрия), голубовато-зелёный — бедная, жёлтый — богатая, оливково-бурый — переобогащённая (не загорится), бледно-голубой — воздух почти без топлива (кран закрыт, камера пуста или смесь беднее предела воспламенения). Отработавшие газы окрашены по температуре: бело-жёлтое и оранжевое пламя (горячее ~900 K), ниже — тёмно-красное тление и серый дым; в атмосфере дым остывает, расплывается и тает.</li>
+        <li>Перепускных окон пять, как у YZ125. Бустер с каналом — в плоскости разреза, напротив выпуска. Боковые окна A (главные, у выпуска) и B лежат на стенке цилиндра за плоскостью разреза: на рисунке видно по одному окну каждой пары, каналы к картеру — пунктиром, зелёная стрелка — направление струи. Струи разворачиваются к задней стенке, поднимаются по ней к головке и опускаются к выпуску (петлевая продувка), поэтому свежая смесь выдавливает выхлоп, а не смешивается с ним. Ширину, фазу и направление окон можно менять в редакторе геометрии.</li>
         <li>Между карбюратором и картером — лепестковый клапан: V-образный пакет, жёлтые лепестки прижаты винтами у основания и отгибаются концами, когда в картере разрежение; серо-голубые пластины снаружи — ограничители хода. Газ проходит в картер только из-под поднятых лепестков.</li>
         <li>Стенки, рёбра, поршень и кольцо окрашены по температуре: от серого через красно-бурый (условный нагрев, ~70–470 °C) к настоящему свечению накала выше ~500 °C — тёмно-вишнёвый, затем оранжевый. Тёмная полоса у верха поршня — кольцо.</li>
         <li>Износ и поломки: все основные детали (поршень, кольцо, цилиндр, прокладка головки, свеча, подшипники шатуна и коленвала, шатун, сальники, лепестки, сцепление) изнашиваются от наработки и ломаются от перегрузок — детонации, перекрута, перегрева, нехватки масла, обратных вспышек. Поломка сопровождается вспышкой, искрами и обломками; некоторые заклинивают двигатель. Состояние и замена каждой детали — во вкладке «Ремонт».</li>
         <li>Рычаг с белым концом — кик стартер. С электростартером на его месте мотор: в окне крышки видны коллектор и щётки (искрят под током), красный провод — от АКБ.</li>
+        <li>Карбюратор Keihin PWK38S в разрезе, в масштабе: плоский золотник с вырезом, игла по настоящему профилю (на газу видно, как она выходит из распылителя), эмульсионная трубка с пузырьками воздуха от воздушного главного жиклёра, главный жиклёр, жиклёр ХХ, винт качества (воздушный, слева под диффузором), выход ХХ и байпасы, поплавок с игольчатым клапаном, power jet (пунктиром — канал в другой плоскости, распылитель в потолке диффузора за золотником). Пунктир внутри канала бежит со скоростью бензина, у срезов — струи распыла.</li>
         <li>Чёрный круг — дроссель.</li>
       </ul>
+        </div>
+        <div data-engine="4t">
+        <h2 class="pane-title">Справка</h2>
+        <p class="settings-hint">Четырёхтактный двигатель на основе Yamaha YZ250F: Ø77 × 53.6 мм, 249 см³, сжатие 13.8:1, DOHC, 2 впускных клапана Ø31 и 2 выпускных Ø25 из титана, карбюратор Keihin FCR-MX37 (как на YZ250F до 2014 г.; раскладка как у 2Т: впуск сзади, выпуск спереди, коллектор под двигателем), Пока только упрощённая модель, как у 2Т: коленвал крутится свободно, без сцепления, коробки и мотоцикла. Модель собрана по образцу 2Т: тот же бак с краником и поплавковой камерой, та же физика подсоса топлива разрежением, та же свеча, литьё стенками, фланцы со шпильками, выпуск по профилю. Цифры по клапанам — из открытых данных Yamaha; профили кулачков и проводимости масляной системы подобраны так, чтобы мотор вёл себя как реальный: около 41 л.с. при 12 000 об/мин, отсечка 13 900.</p>
+        <p class="settings-hint"><a class="fs-link" href="?engine=2t" onclick="switchEngineKind(); return false;">← Поставить двухтактный YZ125</a></p>
+        <h3 class="pane-subtitle">Клавиши</h3>
+        <ul class="legend">
+          <li><b>W</b> — газ (держать), мышью — ручка газа на руле слева вверху (держать).</li>
+          <li><b>K</b> — стартер: с электростартером держать K или жёлтую кнопку на руле, пока мотор не схватит (≈1–2 с); с кикстартером — удар по кику.</li>
+          <li><b>C</b>, клик по жёлтой ручке на карбюраторе или «❄ подсос» — пусковая система (подсос): богатая смесь в обход золотника для холодного пуска. <b>H</b> или клик по красной кнопке — горячий пуск: воздух в обход золотника, чтобы завести горячий или залитый мотор. <b>F</b> или клик по кранику — подача топлива.</li>
+          <li><b>I</b> (держать) или красная кнопка на руле — глушение.</li>
+          <li><b>← / →</b> (или <b>↓ / ↑</b>) — скорость времени. <b>Ctrl + ЛКМ</b> — листание карты, <b>Ctrl + колесо</b> — зум (как у 2Т).</li>
+          <li>Телефон: руль внизу — как у 2Т в упрощённой модели (газ пальцем по правой грипсе, красная — глушение, жёлтая — стартер), над ним «Кик» (с кикстартером), «❄ подсос» и ⛽ краник.</li>
+          <li>Цвета те же, что у 2Т: частицы свежего заряда окрашены по составу смеси (зелёный — норма, голубоватый — бедная, жёлтый — богатая), отработавшие газы — по температуре (пламя → тление → серый дым); красный/синий фон — давление выше/ниже атмосферного (яркость — во вкладке «Физика»); металл — по температуре, как у 2Т.</li>
+        </ul>
+        <h3 class="pane-subtitle">Где что настраивается</h3>
+        <ul class="legend">
+          <li><b>Карбюратор</b> (Keihin FCR-MX37) — бензин (октан), подсос, горячий пуск и краник; холостой ход (винт оборотов, топливный винт, жиклёр ХХ, воздушный жиклёр ХХ); вырез золотника, игла (клипса, диаметр, конус), главный и воздушный главный жиклёры; ускорительный насос (жиклёр утечки, начало хода), пусковой жиклёр, высота поплавка. Внизу вкладки — что карбюратор делает сейчас.</li>
+          <li><b>Зажигание</b> — поправки к карте опережения (с итоговой картой) и ограничитель оборотов.</li>
+          <li><b>Двигатель</b> — сборка: диаметр, ход, шатун, поршень, прокладка и фрезеровка головки (объём и сжатие считаются сразу); пуск (стартер/кик, декомпрессор); смазка.</li>
+          <li><b>ГРМ</b> — распредвалы и пружины клапанов, фазы, тепловые зазоры, цепь и натяжитель (автоматический или ручной).</li>
+          <li><b>Выпуск</b> — профиль коллектора и глушитель. <b>Температура</b> — воздух, высота, прогрев. <b>Ремонт</b> — износ и замена деталей.</li>
+          <li>Кнопка «✋ Тянуть точки на рисунке» (вкладки «Двигатель» и «Выпуск») — как редактор геометрии 2Т: жёлтые точки на стенке цилиндра, шатунной шейке, поршневом пальце и стыке головки меняют диаметр, ход, шатун и прокладку; оранжевые — профиль выпуска.</li>
+          <li>Поломки видны на рисунке: вспышки, искры, обломки (остаются лежать в поддоне или в ванночке головки, пока деталь не заменят), ролики шатуна, звенья оборванной цепи, пламя из пробитой прокладки и прогоревшего клапана, сизый дым изношенных колец, трещины и прогар поршня, риски на зеркале, нагар на свече, обрыв шатуна с пробитым картером, лопнувшая пружина. Отработанное масло темнеет.</li>
+          <li>Сборку, распредвалы и пружины меняют только на заглушенном моторе; если детали не сочетаются (поршень не помещается, упирается в головку), сборка не меняется, а внизу появится объяснение.</li>
+        </ul>
+        <h3 class="pane-subtitle">Что на рисунке</h3>
+        <ul class="legend">
+          <li>Цвет газа: голубой — воздух, зелёный — смесь с бензином, серый/оранжевый — продукты сгорания (оранжевее — горячее), яркость — давление.</li>
+          <li>Карбюратор FCR в разрезе, в масштабе: золотник на роликах с вырезом, игла по настоящему профилю (видно, как она выходит из распылителя), эмульсионная трубка с пузырьками воздуха от воздушного главного жиклёра, главный жиклёр, жиклёр ХХ с топливным винтом снизу, выходы ХХ и байпасы, поплавок с игольчатым клапаном, слева — подсос (жёлтая ручка), справа — горячий пуск (красная кнопка), под камерой — диафрагма ускорительного насоса с жиклёром утечки. Пунктиром — каналы в другой плоскости (подсос, насос). Пунктир внутри канала бежит со скоростью бензина, у срезов — струи распыла.</li>
+          <li>Кулачки нарисованы по настоящему профилю. Между кулачком и стаканом — тепловой зазор. Жёлтая шайба на стакане — регулировочная. Красная точка над стаканом — клапан оторвался от кулачка (зависание).</li>
+          <li>Цепь ГРМ огибает звёздочку коленвала и обе звёздочки распредвалов. Сзади её поджимает башмак натяжителя, спереди держит успокоитель. Цветные точки на звёздочках — метки фаз.</li>
+          <li>Внизу картера — маслонасос (видно вращение роторов) и масляный фильтр. Пунктир на магистралях бежит со скоростью подачи масла, яркость показывает давление.</li>
+          
+        </ul>
+        </div>
       </section>
       </div>
       <div style="display: none;" class="toggle-row">
@@ -367,53 +908,14 @@
         <span class="mc-gear-val" id="mcGear">N</span>
         <button type="button" class="mc-btn" id="mcGearUp" aria-label="Передача вверх">▲</button>
       </div>
+      <button type="button" class="mc-btn" id="mcChoke" data-engine="4t" title="Подсос (C)">❄ подсос</button>
       <button type="button" class="mc-btn mc-fuel" id="mcFuel">⛽ <span id="mcFuelState">откр.</span></button>
     </div>
     <canvas id="handlebarCanvas" aria-label="Руль: справа газ, слева сцепление, красная кнопка — глушение, жёлтая — стартер"></canvas>
   </div>
 
-  <script src="js/geometry-shared-config.js"></script>
-  <script src="js/engine-model.js"></script>
-  <script src="js/app/core.js"></script>
-  <script src="js/app/dom/refs.js"></script>
-  <script src="js/app/dom/mode-menu.js"></script>
-  <script src="js/app/dom/settings-menu.js"></script>
-  <script src="js/app/constants/simulation.js"></script>
-  <script src="js/app/viewport/transform.js"></script>
-  <script src="js/app/settings/controls.js"></script>
-  <script src="js/app/particles/species.js"></script>
-  <script src="js/app/audio/state.js"></script>
-  <script src="js/app/audio/engine-sound.js"></script>
-  <script src="js/app/state/store.js"></script>
-  <script src="js/app/main.js"></script>
-  <script src="js/app/settings/user-settings.js"></script>
-  <script src="js/app/settings/ignition-map.js"></script>
-  <script src="js/app/physics/carburetor.js"></script>
-  <script src="js/app/physics/thermal.js"></script>
-  <script src="js/app/physics/wear.js"></script>
-  <script src="js/app/physics/gas-model.js"></script>
-  <script src="js/app/physics/exhaust-pipe.js"></script>
-  <script src="js/app/physics/drivetrain.js"></script>
-  <script src="js/app/physics/electric-starter.js"></script>
-  <script src="js/app/physics/flow-field.js"></script>
-  <script src="js/app/physics/update-step.js"></script>
-  <script src="js/app/audio/audio-step.js"></script>
-  <script src="js/app/editor/geometry-editor.js"></script>
-  <script src="js/app/render/thermal-render.js"></script>
-  <script src="js/app/render/engine-body-render.js"></script>
-  <script src="js/app/render/crank-render.js"></script>
-  <script src="js/app/render/transmission-render.js"></script>
-  <script src="js/app/render/starter-render.js"></script>
-  <script src="js/app/render/exhaust-pipe-render.js"></script>
-  <script src="js/app/render/exhaust-smoke.js"></script>
-  <script src="js/app/render/wear-effects.js"></script>
-  <script src="js/app/render/draw-scene.js"></script>
-  <script src="js/app/input/bind-events.js"></script>
-  <script src="js/app/input/mobile-controls.js"></script>
-  <script src="js/app/settings/configs.js"></script>
-  <script src="js/app/settings/repair-tab.js"></script>
-  <script src="js/app/bootstrap/orchestrator.js"></script>
-  <script src="js/app/ui/tutorial.js"></script>
+  <script type="module" src="js/index.js"></script>
+
 
 
 </body>

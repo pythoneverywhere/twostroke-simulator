@@ -6,8 +6,11 @@
  */
 const SETTINGS_TAB_STORAGE_KEY = "twostroke.settings-tab.v1";
 
+/** Вкладки текущего мотора (у 2Т и 4Т часть вкладок своя, см. data-engine). */
 function getSettingsPanes() {
-  return Array.from(document.querySelectorAll(".tab-pane[data-tab]"));
+  const kind = window.ENGINE_KIND || "2t";
+  return Array.from(document.querySelectorAll(".tab-pane[data-tab]"))
+    .filter((p) => !p.dataset.engine || p.dataset.engine === kind);
 }
 
 function isSettingsMenuOpen() {
@@ -26,7 +29,7 @@ function notifyActivePane() {
 function selectSettingsTab(tab) {
   const panes = getSettingsPanes();
   if (!panes.some((p) => p.dataset.tab === tab)) tab = panes[0]?.dataset.tab;
-  for (const p of panes) p.hidden = p.dataset.tab !== tab;
+  for (const p of document.querySelectorAll(".tab-pane[data-tab]")) p.hidden = !panes.includes(p) || p.dataset.tab !== tab;
   for (const b of document.querySelectorAll(".tab-btn[data-tab]")) {
     const on = b.dataset.tab === tab;
     b.classList.toggle("active", on);
@@ -65,10 +68,12 @@ function initSettingsMenu() {
 
 initSettingsMenu();
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.settingsMenu = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.settingsMenu = {
   selectSettingsTab,
   setSettingsMenuOpen,
   isSettingsMenuOpen,
   isSettingsPaneVisible
 };
+
+export { SETTINGS_TAB_STORAGE_KEY, getSettingsPanes, initSettingsMenu, isSettingsMenuOpen, isSettingsPaneVisible, notifyActivePane, selectSettingsTab, setSettingsMenuOpen };

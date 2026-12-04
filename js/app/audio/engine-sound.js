@@ -1,3 +1,7 @@
+import { REG } from "../registry.ts";
+import { engineAudio } from "../core.js";
+import { connectSoundSink } from "../../engine-core/sound-sink.ts";
+
 /**
  * Звук двигателя, порождённый физической моделью (а не нарисованный осцилляторами).
  *
@@ -10,7 +14,8 @@
  *   4  трение — интенсивность сухого трения задира × скорость поршня;
  *   5  обороты якоря стартера, об/с; 6 — ток стартера, А; 7 — нагрузка на зубья стартера (0..1);
  *   8  удар лепестка о седло/упор (импульс), 9 — перекладка поршня (ВМТ/НМТ), 10 — детонация,
- *   11 щелчок тягового реле стартера, 12 — удар обгонной муфты стартера.
+ *   11 щелчок тягового реле стартера, 12 — удар обгонной муфты стартера,
+ *   13 отстрел — вспышка кармана смеси в трубе (энергия, Дж), 14 — резерв.
  *
  * Здесь они передискретизируются в частоту звуковой карты (усреднение по интервалу отсчёта),
  * а звуковой процессор (AudioWorklet) считает давление у слушателя:
@@ -19,13 +24,16 @@
  *   • турбулентный шум струи: p_rms ∝ ρ₀·u³·D/(c·r), спектр — пик Струхаля f ≈ 0.2·u/D;
  *   • удары и давление сгорания возбуждают собственные моды оребрённого цилиндра (резонаторы);
  *   • детонация звенит на первой окружной моде камеры f = 1.84·c/(π·B);
+ *   • отстрел: объём газа ΔV = Q·(γ−1)/(γ·p₀), выброшенный из среза за время горения кармана, —
+ *     монопольный «удар» (p ∝ d²ΔV/dt²) и звон стального коллектора и банки; ровное догорание
+ *     в трубе звучит как раньше — через удар по конструкции (канал 9);
  *   • отражение от земли и короткий «уличный» хвост, поглощение в воздухе.
  * Ни одного генератора тона: высота, тембр, «бульканье» на ХХ и пропуски — следствие физики.
  */
 
 /* Код DSP — самодостаточная функция: её текст переносится в AudioWorklet через Blob. */
 function engineSoundDspFactory() {
-  const NCH = 13;
+  const NCH = 15;
   const CONT = 8; // непрерывные каналы, остальные — импульсы
   const TWO_PI = Math.PI * 2;
 
@@ -76,6 +84,7 @@ function engineSoundDspFactory() {
         structK: 3.2e-5, slapK: 60, reedK: 0.6, knockK: 5, scrapeK: 0.03,
         knockHz: 9000,
         starterK: 1, clunkK: 25,
+        popK: 1, crackleK: 1,
         timeScale: 1,
         fullScalePa: 60
       };
@@ -125,6 +134,82 @@ function engineSoundDspFactory() {
       this.airL = 0; this.airR = 0;
       this.fade = 0;
       this.initStarter(sr);
+      this.initPops(sr);
+    }
+
+    /**
+     * Отстрел. Карман смеси сгорает за τ ≈ 1–4 мс; продукты (ΔV = Q·(γ−1)/(γ·p₀)) выталкивают газ
+     * из среза — монопольный импульс p = ρ₀/(4πr)·d²ΔV/dt². Форма ΔV(t) — гладкая ступенька
+     * (полуволна ускорения + отрицательная фаза, когда труба «выдыхает» лишнее и подсасывает).
+     * Сверху — шум турбулентного фронта пламени (треск) и звон тонкостенной стали коллектора и
+     * банки глушителя, по которой ударила волна. Каждый хлопок со своими τ и долями — «живые».
+     */
+    initPops(sr) {
+      this.pops = [];   // активные хлопки: {t, tau, E, ring, boom}
+      // Моды стального коллектора и банки глушителя (тонкая сталь/алюминий — долгий звон).
+      this.shell = [
+        [310, 0.060, 0.55], [585, 0.045, 0.8], [960, 0.034, 1], [1480, 0.026, 0.85],
+        [2240, 0.018, 0.6], [3350, 0.012, 0.4], [5100, 0.007, 0.25]
+      ].map(([f, t, g]) => makeResonator(f, t, g, sr));
+      // «Бочка»: полость глушителя и столб газа в трубе — глухой низ хлопка.
+      this.boom = [makeResonator(72, 0.045, 1, sr), makeResonator(148, 0.03, 0.6, sr)];
+      this.popCrack = { ic1: 0, ic2: 0, a1: 1, a2: 0, a3: 0, k: 1, norm: 0 };
+      this.tuneBand(this.popCrack, 2600, 0.45);
+      this.popCrackLo = { ic1: 0, ic2: 0, a1: 1, a2: 0, a3: 0, k: 1, norm: 0 };
+      this.tuneBand(this.popCrackLo, 700, 0.6);
+      this.crackleAcc = 0;
+    }
+
+    rand() { return (this.noise() + 1) * 0.5; }
+
+    addPop(E, small) {
+      if (!(E > 0)) return;
+      const r = this.rand();
+      // Фронт пламени проходит карман за время ∝ его размеру: τ ∝ E^(1/3), поэтому удар
+      // (∝ E/τ²) растёт лишь как E^(1/3). Разброс — турбулентность и место кармана в трубе.
+      const tau = (small ? 0.0005 + 0.0006 * r : 0.0011 + 0.0011 * r) * Math.cbrt(Math.max(0.02, E) / 200);
+      if (this.pops.length > 24) this.pops.shift();
+      this.pops.push({
+        t: 0, tau, E,
+        ring: small ? 0.3 + 0.3 * this.rand() : 0.6 + 0.8 * this.rand(),
+        boom: small ? 0.35 + 0.3 * this.rand() : 0.7 + 0.6 * this.rand()
+      });
+    }
+
+    /** Давление у слушателя от всех хлопков (Па), отсчёт. */
+    renderPops(v, ts) {
+      const P = this.params;
+      if (v[13] > 0) this.addPop(v[13] * P.popK, false);
+      if (this.pops.length === 0) return 0;
+      const sr = this.sr;
+      const dt = 1 / sr;
+      // ΔV = Q·(γ−1)/(γ·p₀); монополь ρ₀/(4πr)·d²ΔV/dt², ускорение — импульс формы
+      // s(x) = x·e^(1−x)·(1 − x/2) (вытолкнуть и чуть подсосать обратно), x = t/τ.
+      const kV = 0.4 / (1.4 * 101325);
+      const rad = P.rho0 / (4 * Math.PI * P.rEx);
+      let pBoom = 0, ringX = 0;
+      for (let i = this.pops.length - 1; i >= 0; i -= 1) {
+        const p = this.pops[i];
+        // Хлопок звучит в реальном времени и в замедлении: растянутый треск — это «шшш».
+        p.t += dt;
+        const x = p.t / p.tau;
+        if (x > 14) { this.pops.splice(i, 1); continue; }
+        const acc = (kV * p.E) / (p.tau * p.tau);           // масштаб d²ΔV/dt²
+        const shape = x * Math.exp(1 - x) * (1 - 0.5 * x);
+        // Глушитель срезает верх удара: на срезе — примерно 1/3 от «голой» трубы.
+        const pb = rad * acc * shape * 0.33;
+        pBoom += pb * p.boom;
+        ringX += pb * p.ring;
+      }
+      // Без шумового «треска»: наложение шумовых вспышек слышно как «шшш».
+      const y = pBoom * 0.55;
+      // Сталь звенит и от удара, и от шершавого фронта пламени (он раскачивает верхние моды).
+      let ring = 0;
+      const rx = ringX * 0.25;
+      for (const m of this.shell) ring += runResonator(m, rx);
+      let boom = 0;
+      for (const m of this.boom) boom += runResonator(m, pBoom * 0.05);
+      return y + ring + boom;
     }
 
     /**
@@ -336,6 +421,9 @@ function engineSoundDspFactory() {
         let pEx = radEx * this.lpEx * P.exRadK;
         let pIn = radIn * this.lpIn * P.inRadK;
 
+        // Отстрелы — со стороны выхлопа.
+        pEx += this.renderPops(v, ts);
+
         // Турбулентный шум струй. Частоту полосы подстраиваем раз в 16 отсчётов.
         const uJet = Math.max(0, qEx) / aExArea;
         const uHiss = Math.max(0, v[2]);
@@ -401,7 +489,7 @@ function engineSoundDspFactory() {
   return EngineSoundDSP;
 }
 
-const ENGINE_SOUND_NCH = 13;
+const ENGINE_SOUND_NCH = 15;
 const ENGINE_SOUND_CONT = 8;
 
 const engineSound = {
@@ -538,7 +626,7 @@ function initEngineAudio() {
   engineSound.sr = ctx.sampleRate;
 
   const master = ctx.createGain();
-  master.gain.value = getMasterVolumeGain();
+  master.gain.value = REG.getMasterVolumeGain();
   // Как у микрофона с автоуровнем: сжимает разницу ХХ ↔ полный газ, но не «плющит» удары.
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -20;
@@ -614,5 +702,8 @@ registerProcessor("engine-sound", EngineSoundProcessor);`;
   }
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.engineSound = engineSound;
+connectSoundSink(engineSound);
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.engineSound = engineSound;
+
+export { ENGINE_SOUND_CONT, ENGINE_SOUND_NCH, createOutdoorImpulse, engineSound, engineSoundDspFactory, initEngineAudio };

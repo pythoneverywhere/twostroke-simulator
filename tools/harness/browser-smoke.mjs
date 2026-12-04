@@ -1,0 +1,89 @@
+// Дымовая проверка в настоящем Chromium через сервер Vite (или собранную версию: SMOKE_PREVIEW=1): оба мотора, все вкладки, кнопки
+// панели, клавиши, вид снаружи, разборка. Печатает ошибки консоли и страницы.
+//   node tools/harness/browser-smoke.mjs [url-базы, по умолчанию поднимет vite сам]
+import { chromium } from "playwright-core";
+import { createServer, preview } from "vite";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { existsSync, readdirSync } from "node:fs";
+
+const ROOT = process.env.SMOKE_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+function findChromium() {
+  const base = path.join(process.env.HOME, ".cache/ms-playwright");
+  for (const d of existsSync(base) ? readdirSync(base) : []) {
+    const p = path.join(base, d, "chrome-headless-shell-linux64/chrome-headless-shell");
+    if (d.startsWith("chromium_headless_shell") && existsSync(p)) return p;
+  }
+  throw new Error("не найден chromium (npx playwright install chromium-headless-shell)");
+}
+
+// SMOKE_PREVIEW=1 — проверять собранную версию (dist/, после npm run build), а не dev-сервер.
+const server = process.env.SMOKE_PREVIEW
+  ? await preview({ root: ROOT, preview: { port: 5181, strictPort: true }, logLevel: "error" })
+  : await createServer({ root: ROOT, server: { port: 5181, strictPort: true }, logLevel: "error" });
+if (!process.env.SMOKE_PREVIEW) await server.listen();
+const browser = await chromium.launch({ executablePath: findChromium() });
+let failed = false;
+for (const kind of ["2t", "4t"]) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  // Обучение при первом визите перекрывает экран — помечаем его просмотренным.
+  await page.addInitScript(() => localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} })));
+  await page.goto(`http://localhost:5181/index.html?engine=${kind}`);
+  await page.waitForTimeout(1500);
+  const step = async (label, fn) => {
+    try { await fn(); } catch (e) { errors.push(`${label}: ${e.message.split("\n")[0]}`); }
+    await page.waitForTimeout(150);
+  };
+  const press = (k, ms = 80) => step("key " + k, async () => { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); });
+  await step("warm", () => page.evaluate(() => { document.getElementById(window.ENGINE_KIND === "4t" ? "fsWarmBtn" : "thermalWarmBtn")?.click(); }));
+  if (kind === "2t") { for (let i = 0; i < 4; i++) { await press("k"); await page.waitForTimeout(500); } }
+  else await press("k", 3000);
+  await page.waitForTimeout(1000);
+  await press("w", 1500);
+  await page.waitForTimeout(800);
+  const rpm = await page.evaluate(() => window.ENGINE_KIND === "4t" ? window.FourStrokeState.omega * 60 / 2 / Math.PI : window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI);
+  // все вкладки
+  const tabs = await page.$$eval(".tab-btn", (bs) => bs.filter((b) => b.offsetParent !== null).map((b) => b.dataset.tab));
+  await step("open menu", () => page.evaluate(() => document.getElementById("mobileMenuBtn")?.click()));
+  for (const t of tabs) await step("tab " + t, () => page.click(`.tab-btn[data-tab="${t}"]:visible`, { timeout: 3000 }));
+  // нажать безопасные кнопки сброса/прогрева в панели
+  for (const id of ["carbResetBtn", "thermalCoolBtn", "thermalWarmBtn", "ignitionMapResetBtn", "fsCarbResetBtn", "timingResetBtn", "lashResetBtn", "fsWarmBtn"]) {
+    await step("btn " + id, () => page.evaluate((i) => { const b = document.getElementById(i); if (b && b.offsetParent !== null) b.click(); }, id));
+  }
+  await step("close menu", () => page.evaluate(() => document.getElementById("menuCloseBtn")?.click()));
+  await press("v"); await page.waitForTimeout(600); await press("v");
+  await press("c"); await press("f"); await press("f"); await press("e"); await press("q"); await press("i", 300);
+  // разборка (2Т): кнопка «Разборка», затем Esc
+  if (kind === "2t") {
+    await step("assembly", async () => {
+      const b = await page.$("#assemblyToggle");
+      if (b) { await b.click(); await page.waitForTimeout(600); await page.mouse.click(700, 400); await page.waitForTimeout(600); await page.keyboard.press("Escape"); }
+    });
+    await step("engine views", async () => {
+      // Ракурсы (views/engine-views.js): все по клавишам 1–8, рентген, назад в разрез.
+      for (let i = 2; i <= 8; i += 1) {
+        await page.keyboard.press(`Digit${i}`);
+        await page.waitForTimeout(500);
+      }
+      await page.keyboard.press("Digit2");
+      await page.keyboard.press("KeyX");
+      await page.waitForTimeout(300);
+      await page.keyboard.press("KeyX");
+      await page.keyboard.press("Digit1");
+      await page.waitForTimeout(500);
+    });
+    await step("geometry editor", () => page.evaluate(() => { document.getElementById("geometryEditBtn")?.click(); }));
+    await page.waitForTimeout(400);
+  }
+  await page.waitForTimeout(800);
+  console.log(`${kind}: об/мин после газа ${Math.round(rpm)}, вкладок ${tabs.length}, ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+await browser.close();
+await (server.close ? server.close() : server.httpServer.close());
+process.exit(failed ? 1 : 0);

@@ -1,17 +1,20 @@
+import { REG } from "../registry.ts";
+import { stepEnginePhysics } from "./physics-step.ts";
+import { updateMixtureParticles, updatePressureField } from "./flow-field.js";
+import { getPistonY } from "./engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.runSimulationStep = runSimulationStep;
+
+/** Кадр приложения: физика (ядро) + то, что нужно только картинке (поле давления, частицы, дым). */
 function runSimulationStep(dt, simStepStart) {
-  // Редактор геометрии: двигатель стоит, коленвал повёрнут на выбранный угол.
-  if (isGeometryEditorActive()) return angleToDegrees(engine.crankAngle);
-  // Пустой кадр (метка времени не сдвинулась) — физику не трогаем: шаг с dt = 0 ей не нужен.
-  if (!(dt > 0)) return angleToDegrees(engine.crankAngle);
-  // Органы управления живут в реальном времени, физика — в масштабированном (замедление).
-  updateThrottleHandle(dt);
-  updateKickStarter(dt);
-  updateClutchLever(dt);
-  const simDt = dt * getTimeScale();
-  const angleDeg = updateEngineCycle(simDt, simStepStart);
+  const { angleDeg, simDt } = stepEnginePhysics(dt, simStepStart);
+  if (!(simDt > 0)) return angleDeg;
   const pistonY = getPistonY();
   updatePressureField(simDt, pistonY, angleDeg);
   updateMixtureParticles(simDt, angleDeg);
-  updateExhaustSmoke(dt);
+  REG.updateExhaustSmoke(dt);
   return angleDeg;
 }
+
+export { runSimulationStep };

@@ -1,3 +1,18 @@
+import { REG } from "../registry.ts";
+import { ctx } from "../core.js";
+import { selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
+import { getReedCageGeometry } from "../main.js";
+import { WEAR_REF_RPM, engineWear } from "../physics/wear.js";
+import { coolingWindState } from "./thermal-render.js";
+import { getCrankPinPos, getWristPinPos } from "./crank-render.js";
+import { engine, engineGeom } from "../physics/engine-state.ts";
+import { getPistonY } from "../physics/engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.drawWearPistonOverlay = drawWearPistonOverlay;
+REG.drawWearEngineOverlay = drawWearEngineOverlay;
+REG.getWearReedPetalFraction = getWearReedPetalFraction;
+
 /**
  * Эффекты износа и разрушения (wear.js):
  *   - вспышки, искры (металл по металлу), обломки с отскоками внутри картера, иглы и шарики
@@ -36,12 +51,12 @@ function getWearFxGeom() {
     g,
     pistonY,
     pistonCx: g.boreX + g.boreW * 0.5,
-    jointY: g.boreY + (typeof CASTING !== "undefined" ? CASTING.gasketBelowBore : 34),
+    jointY: typeof REG.getCylinderSectionGeom === "function" ? REG.getCylinderSectionGeom().jointY : g.boreY + 34,
     leftOuter: g.boreX - 26,
     rightOuter: g.rightWallX + 26,
     crank: { x: engineGeom.crankcaseCx, y: engineGeom.crankcaseCy, r: R },
     wrist: getWristPinPos(pistonY),
-    crankPin: getCrankPinPos(engine.crankAngle + getCrankAngleOffsetRad())
+    crankPin: getCrankPinPos(engine.crankAngle + REG.getCrankAngleOffsetRad())
   };
 }
 
@@ -244,7 +259,7 @@ function emitContinuousWearFx(G, dt) {
     const whole = Math.floor(n) + (Math.random() < n - Math.floor(n) ? 1 : 0);
     for (let i = 0; i < whole; i += 1) {
       const right = Math.random() < 0.6;
-      const hot = gasModel.burn && gasModel.burn.active;
+      const hot = REG.gasModel.burn && REG.gasModel.burn.active;
       if (hot) burstFlame(right ? G.rightOuter : G.leftOuter, G.jointY, right ? 0 : Math.PI, 1, 300);
       else burstSmoke(right ? G.rightOuter : G.leftOuter, G.jointY, 1, { speed: 120, dir: right ? 0 : Math.PI, size: 4, life: 0.8, color: [110, 110, 118] });
     }
@@ -263,7 +278,7 @@ function emitContinuousWearFx(G, dt) {
     burstSparks(right ? G.g.rightWallX - 3 : G.g.boreX + 3, G.pistonY + 7, 3, 260, { dir: right ? Math.PI : 0, spread: 1, inside: true });
   }
   // Сгоревшее сцепление на пробуксовке — дым из картера.
-  if (typeof drivetrain !== "undefined" && isFullDrivetrainActive() && (P.clutch.broken || P.clutch.wear > 0.6) && drivetrain.slipPower > 800 && Math.random() < dt * 8) {
+  if (typeof REG.drivetrain !== "undefined" && REG.isFullDrivetrainActive() && (P.clutch.broken || P.clutch.wear > 0.6) && REG.drivetrain.slipPower > 800 && Math.random() < dt * 8) {
     burstSmoke(G.crank.x - G.crank.r * 0.2, G.crank.y + G.crank.r * 0.5, 1, { speed: 40, size: 10, life: 2.5, color: [120, 112, 100] });
   }
   // Вибрация от разбитых подшипников (видна как дрожь всей сцены).
@@ -281,7 +296,7 @@ function stepWearParticles(dt, G) {
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const p = list[i];
     // Деталь заменили — её обломки убрали из картера.
-    if (p.persist && P[p.persist] && !P[p.persist].broken && !(p.persist === "piston" && engineThermal.holed > 0)) {
+    if (p.persist && P[p.persist] && !P[p.persist].broken && !(p.persist === "piston" && REG.engineThermal.holed > 0)) {
       list.splice(i, 1);
       continue;
     }
@@ -463,7 +478,7 @@ function drawWearParticles() {
 function drawWearPistonOverlay(pl, pr, py, pb) {
   if (typeof engineWear === "undefined") return;
   const P = engineWear.parts;
-  const th = engineThermal;
+  const th = REG.engineThermal;
   const w = pr - pl;
   const cx = (pl + pr) * 0.5;
   ctx.save();
@@ -594,7 +609,7 @@ function drawWearEngineOverlay(sparkX, sparkTipY) {
     }
   }
   // Прокладка головки: прогоревший стык светится, пробитый — пульсирует.
-  const jointY = g.boreY + (typeof CASTING !== "undefined" ? CASTING.gasketBelowBore : 34);
+  const jointY = typeof REG.getCylinderSectionGeom === "function" ? REG.getCylinderSectionGeom().jointY : g.boreY + 34;
   const gk = P.gasket.broken ? 1 : Math.max(0, Math.max(P.gasket.wear, P.gasket.damage) - 0.4) / 0.6;
   if (gk > 0.02) {
     const pulse = P.gasket.broken && engine.rpm > 60 ? 0.6 + 0.4 * Math.sin(t * 40) : 1;
@@ -665,7 +680,7 @@ function updateAndDrawWearEffects() {
   const dtReal = Math.min(0.05, Math.max(0, (now - (wearFx.lastNow || now)) / 1000));
   wearFx.lastNow = now;
   // В замедлении обломки летят медленнее, но не замирают (как дым выхлопа).
-  const ts = typeof getTimeScale === "function" ? getTimeScale() : 1;
+  const ts = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
   const dt = dtReal * Math.min(1, Math.sqrt(Math.max(0.0001, ts)));
   const G = getWearFxGeom();
   if (G) {
@@ -719,5 +734,7 @@ function showWearBanner(title, cause) {
   wearFx.bannerTimer = setTimeout(() => el.classList.remove("show"), 7000);
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.wearEffects = { wearFx, updateAndDrawWearEffects, showWearBanner };
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.wearEffects = { wearFx, updateAndDrawWearEffects, showWearBanner };
+
+export { WEAR_FX_MAX, addWearFlash, addWearShake, burstFlame, burstShards, burstSmoke, burstSparks, drawWearEngineOverlay, drawWearParticles, drawWearPistonOverlay, emitContinuousWearFx, getWearFxGeom, getWearReedPetalFraction, getWearShakeOffset, makeShardVerts, showWearBanner, spawnWearFailureFx, spawnWearParticle, stepWearParticles, updateAndDrawWearEffects, wearFx, wearFxRand };

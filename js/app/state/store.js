@@ -1,6 +1,10 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { REG } from "../registry.ts";
+import { engineAudio, mixtureParticles, pressureField } from "../core.js";
+import { engine, kickStarter, throttleHandle } from "../physics/engine-state.ts";
 
-window.TwostrokeModules.store = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.store = {
   mixtureParticles,
   engine,
   kickStarter,
@@ -9,22 +13,22 @@ window.TwostrokeModules.store = {
   engineAudio,
   timing: {
     get lastTime() {
-      return lastTime;
+      return REG.lastTime;
     },
     set lastTime(value) {
-      lastTime = value;
+      REG.lastTime = value;
     },
     get simClockSec() {
-      return simClockSec;
+      return REG.simClockSec;
     },
     set simClockSec(value) {
-      simClockSec = value;
+      REG.simClockSec = value;
     },
     get statsUpdateTimerSec() {
-      return statsUpdateTimerSec;
+      return REG.statsUpdateTimerSec;
     },
     set statsUpdateTimerSec(value) {
-      statsUpdateTimerSec = value;
+      REG.statsUpdateTimerSec = value;
     }
   }
 };

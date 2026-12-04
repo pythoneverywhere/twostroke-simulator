@@ -1,3 +1,19 @@
+import { REG } from "../registry.ts";
+import { canvas, ctx, getKickStarterPivotPosition } from "../core.js";
+import { getReedCageGeometry } from "../main.js";
+import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
+import { getHotMetalColor, rgbCss } from "../physics/thermal.js";
+import { getThermalWallZones } from "./thermal-render.js";
+import { engineGeom } from "../physics/engine-state.ts";
+import { getTransferWindowBounds } from "../physics/engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "CASTING", { get: () => CASTING, configurable: true, enumerable: true });
+REG.buildCastingFins = buildCastingFins;
+REG.drawCastingFinGlow = drawCastingFinGlow;
+REG.roundRectPath = roundRectPath;
+REG.drawEngineCasting = drawEngineCasting;
+
 /**
  * Внешний корпус двигателя (литьё): толстые стенки вокруг газовых полостей, отдельная
  * головка с прокладкой, рёбра охлаждения трапециевидного сечения со скруглёнными кромками,
@@ -14,21 +30,23 @@ const CASTING = {
   finRoot: 5.2,      // толщина ребра у основания
   finTip: 2.6,       // у кромки
   headFinPitch: 9,
-  headTop: 18,       // насколько верх головки выше камеры сгорания (под резьбу свечи)
-  gasketBelowBore: 34
+  headTop: 18,       // запас: верх головки над потолком камеры, если нет геометрии разреза
+  gasketBelowBore: 34,
+  plugReachMm: 19,   // вылет резьбы свечи (NGK BR9EG): толщина головки над чашей
+  plugHexMm: 16      // шестигранник свечи под ключ 16 мм
 };
 
 function castingColor(T, k = 1) {
-  const rgb = typeof engineThermal !== "undefined" && engineThermal.initialized ? getHotMetalColor(T).rgb : [122, 138, 154];
+  const rgb = typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized ? getHotMetalColor(T).rgb : [122, 138, 154];
   return rgbCss([rgb[0] * k, rgb[1] * k, rgb[2] * k]);
 }
 
 function getCastTemps() {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) {
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) {
     const a = 293;
     return { head: a, barrel: a, crank: a, pipe: a };
   }
-  return engineThermal.T;
+  return REG.engineThermal.T;
 }
 
 /** Самая левая точка полостей (стенка цилиндра или перепускной канал) на высоте y. */
@@ -50,8 +68,11 @@ function getLeftCavityX(g, y) {
 
 function getCastingFrame(g) {
   const w = CASTING.wall;
-  const headTopY = g.boreY - CASTING.headTop;
-  const gasketY = g.boreY + CASTING.gasketBelowBore;
+  // Верх головки — площадка свечи: над вершиной чаши на вылет резьбы. Стык с цилиндром —
+  // кромка вытеснителя у зеркала (cylinder-section.js).
+  const mmPx = typeof getSectionMmPerPx === "function" ? getSectionMmPerPx() : 0.4467;
+  const headTopY = Number.isFinite(g.apexY) ? g.apexY - CASTING.plugReachMm / mmPx : g.boreY - CASTING.headTop;
+  const gasketY = Number.isFinite(g.jointY) ? g.jointY : g.boreY + CASTING.gasketBelowBore;
   const headL = g.boreX - w - 5;
   const headR = g.rightWallX + w + 5;
   const baseY = g.cylinderSkirtBottomY;
@@ -76,7 +97,8 @@ function buildCastingFins(g) {
     const y = f.headTopY - 6 - k * 8;
     const x0 = f.headL + 6 + k * 6;
     const x1 = f.headR - 6 - k * 6;
-    const cuts = [[g.sparkX - 17, g.sparkX + 17], ...nutXs.map((x) => [x - 10, x + 10])].sort((a, b) => a[0] - b[0]);
+    const plugCut = 0.5 * CASTING.plugHexMm / (typeof getSectionMmPerPx === "function" ? getSectionMmPerPx() : 0.4467) + 5;
+    const cuts = [[g.sparkX - plugCut, g.sparkX + plugCut], ...nutXs.map((x) => [x - 10, x + 10])].sort((a, b) => a[0] - b[0]);
     let cur = x0;
     for (const [c0, c1] of cuts) {
       if (c0 > cur + 4) fins.push({ top: true, x0: cur, x1: Math.min(c0, x1), y, T: T.head });
@@ -152,7 +174,7 @@ function drawCastingFin(fin) {
 }
 
 function drawCastingFinGlow(fin) {
-  if (typeof engineThermal === "undefined" || !engineThermal.initialized) return;
+  if (typeof REG.engineThermal === "undefined" || !REG.engineThermal.initialized) return;
   const { rgb, glow } = getHotMetalColor(fin.T);
   if (glow <= 0.01) return;
   ctx.beginPath();
@@ -260,7 +282,7 @@ function getCrankcaseBolts(g, caseOuterR, lugs) {
   const cy = engineGeom.crankcaseCy;
   const r = caseOuterR - 4;
   const bolts = [];
-  const unifiedCase = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
+  const unifiedCase = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
   const kick = !unifiedCase && typeof getKickStarterPivotPosition === "function" ? getKickStarterPivotPosition() : null;
   for (let i = 0; i < 14; i += 1) {
     const ang = -Math.PI * 0.35 + (i / 13) * Math.PI * 1.85;
@@ -294,7 +316,7 @@ function drawEngineCasting(g, fins) {
 
   // Приливы крепления — под стенкой картера. В полной модели крепления стоят на общей
   // отливке с коробкой (transmission-render.js).
-  const unified = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
+  const unified = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
   const lugs = unified ? [] : getCrankcaseLugs(caseOuterR);
   for (const l of lugs) {
     const a0 = l.ang - 0.3;
@@ -332,8 +354,8 @@ function drawEngineCasting(g, fins) {
   g.strokePath();
   ctx.stroke();
   // Полная модель: картер коленвала и коробка — одна отливка, наружной кромки между ними нет.
-  if (unified && typeof drawUnifiedCaseSeam === "function") drawUnifiedCaseSeam();
-  const zones = typeof getThermalWallZones === "function" && typeof engineThermal !== "undefined" && engineThermal.initialized
+  if (unified && typeof REG.drawUnifiedCaseSeam === "function") REG.drawUnifiedCaseSeam();
+  const zones = typeof getThermalWallZones === "function" && typeof REG.engineThermal !== "undefined" && REG.engineThermal.initialized
     ? getThermalWallZones(g)
     : [{ clip: { x0: -W, y0: -H, x1: 2 * W, y1: 2 * H }, T: 293 }];
   for (const z of zones) {
@@ -384,8 +406,9 @@ function drawEngineCasting(g, fins) {
   ctx.fillStyle = "rgba(190, 160, 110, 0.55)";
   ctx.fillRect(f.headL, f.gasketY - 0.4, f.headR - f.headL, 0.9);
   // Площадка под свечу.
+  const padHalf = 0.5 * CASTING.plugHexMm / (typeof getSectionMmPerPx === "function" ? getSectionMmPerPx() : 0.4467) + 3;
   ctx.beginPath();
-  roundRectPath(g.sparkX - 13, f.headTopY - 3, 26, 5, 2);
+  roundRectPath(g.sparkX - padHalf, f.headTopY - 3, 2 * padHalf, 5, 2);
   ctx.fillStyle = castingColor(T.head, 0.9);
   ctx.fill();
   ctx.strokeStyle = "rgba(14, 19, 28, 0.7)";
@@ -393,7 +416,7 @@ function drawEngineCasting(g, fins) {
   ctx.stroke();
 
   // Гильза цилиндра: чугунная видна тёмной полосой по зеркалу (никасил — покрытие, не видно).
-  const iron = typeof engineThermal !== "undefined" && engineThermal.ironLiner;
+  const iron = typeof REG.engineThermal !== "undefined" && REG.engineThermal.ironLiner;
   if (iron) {
     const linerW = 4.5;
     const top = g.boreY + 10;
@@ -428,12 +451,18 @@ function drawEngineCasting(g, fins) {
   }
   ctx.fillStyle = "#2c3340";
   ctx.fillRect(baseL, f.baseY - 0.6, baseR - baseL, 1.8);
-  drawNutSide(baseL + 6, f.baseY - 15, 10, 7);
-  drawNutSide(baseR - 6, f.baseY - 15, 10, 7);
+  // Крепёж снятой (или снимаемой) детали рисует engine-assembly.js — гайки откручиваются.
+  const fastenerOn = (id) => typeof REG.isAsmFastenerOn !== "function" || REG.isAsmFastenerOn(id);
+  if (fastenerOn("cylinder")) {
+    drawNutSide(baseL + 6, f.baseY - 15, 10, 7);
+    drawNutSide(baseR - 6, f.baseY - 15, 10, 7);
+  }
 
   // Гайки шпилек головки — в карманах между верхними рёбрами.
-  drawNutSide(g.boreX - f.w * 0.5, f.headTopY - 8, 11, 7.5);
-  drawNutSide(g.rightWallX + f.w * 0.5, f.headTopY - 8, 11, 7.5);
+  if (fastenerOn("head")) {
+    drawNutSide(g.boreX - f.w * 0.5, f.headTopY - 8, 11, 7.5);
+    drawNutSide(g.rightWallX + f.w * 0.5, f.headTopY - 8, 11, 7.5);
+  }
 
   // Фланец выпуска со шпильками.
   const exTop = (g.rightSpurOutTopY ?? g.rightSpurTopY) - f.w - 10;
@@ -461,6 +490,7 @@ function drawEngineCasting(g, fins) {
   const reed = typeof getReedCageGeometry === "function" ? getReedCageGeometry() : null;
   if (reed) {
     const fx = reed.baseX - 4;
+    const reedNuts = fastenerOn("reed");
     for (const [y0, y1] of [[reed.top - f.w - 8, reed.top + 1], [reed.bottom - 1, reed.bottom + f.w + 8]]) {
       ctx.beginPath();
       roundRectPath(fx, y0, 8, y1 - y0, 2);
@@ -470,20 +500,18 @@ function drawEngineCasting(g, fins) {
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-    ctx.save();
-    ctx.translate(fx - 1, reed.top - f.w * 0.5 - 4);
-    ctx.rotate(-Math.PI / 2);
-    drawNutSide(0, -6, 7, 5);
-    ctx.restore();
-    ctx.save();
-    ctx.translate(fx - 1, reed.bottom + f.w * 0.5 + 4);
-    ctx.rotate(-Math.PI / 2);
-    drawNutSide(0, -6, 7, 5);
-    ctx.restore();
+    for (const ny of reedNuts ? [reed.top - f.w * 0.5 - 4, reed.bottom + f.w * 0.5 + 4] : []) {
+      ctx.save();
+      ctx.translate(fx - 1, ny);
+      ctx.rotate(-Math.PI / 2);
+      drawNutSide(0, -6, 7, 5);
+      ctx.restore();
+    }
   }
 
-  // Болты по разъёму картера.
-  for (const b of getCrankcaseBolts(g, caseOuterR, lugs)) {
+  // Болты по разъёму картера (при раскрытом картере вывернуты — engine-assembly.js).
+  const caseBolts = typeof REG.areCaseBoltsVisible === "function" ? REG.areCaseBoltsVisible() : true;
+  for (const b of caseBolts ? getCrankcaseBolts(g, caseOuterR, lugs) : []) {
     ctx.beginPath();
     ctx.arc(b.x, b.y, 7.5, 0, Math.PI * 2);
     ctx.fillStyle = castingColor(T.crank, 0.9);
@@ -509,3 +537,7 @@ function drawEngineCasting(g, fins) {
     ctx.fill();
   }
 }
+
+Object.defineProperty(REG, "CASTING", { value: CASTING, writable: false, configurable: true, enumerable: true });
+
+export { CASTING, buildCastingFins, castingColor, drawBoltHead, drawCastingFin, drawCastingFinGlow, drawEngineCasting, drawNutSide, getCastTemps, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX, roundRectPath, traceFin };

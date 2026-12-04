@@ -1,3 +1,11 @@
+import { REG } from "../registry.ts";
+import { ctx } from "../core.js";
+import { engine, engineGeom } from "../physics/engine-state.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.getCrankAngleOffsetRad = getCrankAngleOffsetRad;
+REG.drawCrankAndRod = drawCrankAndRod;
+
 /**
  * Кривошипно-шатунный механизм: полноразмерная щека коленвала с противовесом,
  * двутавровый шатун с неразъёмной нижней головкой (как у 2Т) и игольчатыми подшипниками,
@@ -77,7 +85,7 @@ function getCrankPinPos(crankAngle) {
 }
 
 function getRenderMPerPx() {
-  return typeof gasModel !== "undefined" && gasModel.mPerPx > 0 ? gasModel.mPerPx : 0.0004;
+  return typeof REG.gasModel !== "undefined" && REG.gasModel.mPerPx > 0 ? REG.gasModel.mPerPx : 0.0004;
 }
 
 // ───────────────────────────── коленвал ─────────────────────────────
@@ -150,15 +158,17 @@ function drawCrankWeb(cx, cy, a) {
   ctx.fill();
 }
 
-function drawCrankPin(pin, a) {
-  // Игольчатый подшипник нижней головки (сепаратор крутится с половинной скоростью).
-  ctx.beginPath();
-  ctx.arc(pin.x, pin.y, rodDims().bigBore, 0, Math.PI * 2);
-  ctx.fillStyle = "#121925";
-  ctx.fill();
+function drawCrankPin(pin, a, withRod = true) {
   const d = rodDims();
   const rr = (d.bigBore + d.pinR) * 0.5;
-  const n = Math.max(8, Math.floor((Math.PI * 2 * rr) / (d.needleR * 2.3)));
+  const n = withRod ? Math.max(8, Math.floor((Math.PI * 2 * rr) / (d.needleR * 2.3))) : 0;
+  // Игольчатый подшипник нижней головки (сепаратор крутится с половинной скоростью).
+  if (withRod) {
+    ctx.beginPath();
+    ctx.arc(pin.x, pin.y, d.bigBore, 0, Math.PI * 2);
+    ctx.fillStyle = "#121925";
+    ctx.fill();
+  }
   ctx.fillStyle = "#a9b6c9";
   for (let i = 0; i < n; i += 1) {
     const t = a * 0.5 + (i / n) * Math.PI * 2;
@@ -345,7 +355,7 @@ function getRodLengthPx() {
 
 function startRodBreakAnim(crankAngleVis, pistonY) {
   const A = rodBreakAnim;
-  const th = engineThermal;
+  const th = REG.engineThermal;
   A.active = true;
   A.t = 0;
   A.lastNow = performance.now();
@@ -425,7 +435,7 @@ function stepRodBreakAnim(pistonY) {
   const now = performance.now();
   const real = Math.min(0.05, Math.max(0, (now - A.lastNow) / 1000));
   A.lastNow = now;
-  const ts = typeof getTimeScale === "function" ? getTimeScale() : 1;
+  const ts = typeof REG.getTimeScale === "function" ? REG.getTimeScale() : 1;
   let remaining = real * ts;
   const mpp = getRenderMPerPx();
   const L = getRodLengthPx();
@@ -577,11 +587,18 @@ function drawDebris() {
 
 // ───────────────────────────── вход ─────────────────────────────
 
-/** Коленвал, шатун и палец. Вызывается из drawEngine после поршня. */
-function drawCrankAndRod(pistonY) {
+/**
+ * Коленвал, шатун и палец. Вызывается из drawEngine после поршня.
+ * opts.rod — шатун запрессован в коленвал; opts.piston — поршень с пальцем стоит на шатуне.
+ * opts.rodChi — шатун не направлен поршнем в цилиндре (разборка, assembly-physics.js): висит на
+ * шейке под этим углом (от шейки к верхней головке).
+ */
+function drawCrankAndRod(pistonY, opts = {}) {
+  const withRod = opts.rod !== false;
+  const withPiston = opts.piston !== false;
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
-  const broken = typeof engineThermal !== "undefined" && engineThermal.rodBroken;
+  const broken = withRod && typeof REG.engineThermal !== "undefined" && REG.engineThermal.rodBroken;
   let a = engine.crankAngle + getCrankAngleOffsetRad();
   const wrist = getWristPinPos(pistonY);
 
@@ -597,12 +614,15 @@ function drawCrankAndRod(pistonY) {
 
   const pin = getCrankPinPos(a);
   drawCrankWeb(cx, cy, a);
-  drawPistonPinBoss(wrist);
 
   if (!broken) {
-    drawRodBetween(pin, wrist);
-    drawCrankPin(pin, a);
-    drawWristPin(wrist);
+    const free = Number.isFinite(opts.rodChi);
+    const top = free
+      ? { x: pin.x + Math.cos(opts.rodChi) * engineGeom.rodLength, y: pin.y + Math.sin(opts.rodChi) * engineGeom.rodLength }
+      : wrist;
+    if (withRod) drawRodBetween(pin, top);
+    drawCrankPin(pin, a, withRod);
+    if (withRod && withPiston) drawWristPin(top);
     return;
   }
 
@@ -615,14 +635,33 @@ function drawCrankAndRod(pistonY) {
   drawRodLocal(L, "low");
   ctx.restore();
   drawCrankPin(pin, a);
-  // Верхний обломок: χ_up направлено от пальца к излому, т.е. ось шатуна = χ_up + π.
-  ctx.save();
-  ctx.translate(wrist.x, wrist.y);
-  ctx.rotate(A.up.chi + Math.PI);
-  ctx.translate(-L, 0);
-  drawRodLocal(L, "up");
-  ctx.restore();
-  drawWristPin(wrist);
+  if (withPiston) {
+    // Верхний обломок: χ_up направлено от пальца к излому, т.е. ось шатуна = χ_up + π.
+    ctx.save();
+    ctx.translate(wrist.x, wrist.y);
+    ctx.rotate(A.up.chi + Math.PI);
+    ctx.translate(-L, 0);
+    drawRodLocal(L, "up");
+    ctx.restore();
+    drawWristPin(wrist);
+  }
   drawDebris();
   drawCrackMarks();
 }
+
+/** Коленвал на верстаке (с шатуном, если он запрессован): угол щёк и шатуна — какие были при снятии. */
+function drawCrankBenchPart(angle, withRod, rodChi = -Math.PI / 2) {
+  const cx = engineGeom.crankcaseCx;
+  const cy = engineGeom.crankcaseCy;
+  const pin = getCrankPinPos(angle);
+  drawCrankWeb(cx, cy, angle);
+  if (withRod) drawRodBetween(pin, { x: pin.x + Math.cos(rodChi) * engineGeom.rodLength, y: pin.y + Math.sin(rodChi) * engineGeom.rodLength });
+  drawCrankPin(pin, angle, withRod);
+}
+
+/** Шатун отдельно (распрессован): вертикально, нижняя головка внизу в точке (x, y). */
+function drawRodBenchPart(x, y) {
+  drawRodBetween({ x, y }, { x, y: y - engineGeom.rodLength });
+}
+
+export { ROD_BREAK_FRAC, ROD_FRACTURE, ROD_MM, drawCrackMarks, drawCrankAndRod, drawCrankBenchPart, drawCrankPin, drawCrankWeb, drawDebris, drawPistonPinBoss, drawRodBenchPart, drawRodBetween, drawRodBody, drawRodLocal, drawWristPin, getCrankAngleOffsetRad, getCrankPinPos, getCrankWebRadius, getFracturePoints, getRenderMPerPx, getRodLengthPx, getWristPinPos, isCaseWallAngle, isInsideCrankCavity, rodBreakAnim, rodDims, rodDimsCache, startRodBreakAnim, stepRodBreakAnim, stepStub, traceRodOutline };

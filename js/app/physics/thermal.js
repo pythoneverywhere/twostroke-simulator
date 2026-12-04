@@ -1,3 +1,14 @@
+import { REG } from "../registry.ts";
+import { clamp01 } from "./engine-geometry.ts";
+import { coreInput } from "../../engine-core/env.ts";
+import { engineBuild, onEngineBuildChange } from "../../engine-core/parts/engine-build.ts";
+import { MATERIALS } from "../../engine-core/parts/catalog-2t.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+Object.defineProperty(REG, "engineThermal", { get: () => engineThermal, configurable: true, enumerable: true });
+REG.warmUpEngineThermal = warmUpEngineThermal;
+REG.coolDownEngineThermal = coolDownEngineThermal;
+
 /**
  * Тепловая модель двигателя воздушного охлаждения (сосредоточенные теплоёмкости).
  *
@@ -26,10 +37,9 @@ const THERMAL_T_REF = 293; // температура сборки, при кот
 const STEFAN_BOLTZMANN = 5.67e-8;
 
 const thermalSpec = {
-  // Теплоёмкости, Дж/К (масса × удельная теплоёмкость).
+  // Теплоёмкости, Дж/К (масса × удельная теплоёмкость). Головка и цилиндр — детали каталога
+  // (engine-core/parts/catalog-2t.ts): их теплоёмкость и площадь рёбер берутся из engineBuild.
   C: {
-    head: 0.55 * 900,     // алюминиевая головка с рёбрами
-    barrel: 1.1 * 900,    // цилиндр с рёбрами
     crown: 0.05 * 900,    // днище поршня (вместе с зоной колец)
     skirt: 0.07 * 900,    // юбка поршня
     ring: 0.012 * 460,    // чугунное кольцо + канавка
@@ -48,8 +58,8 @@ const thermalSpec = {
   },
   // Наружное охлаждение: эффективная площадь (с учётом КПД рёбер), м², и степень черноты.
   cool: {
-    head: { A: 0.12, eps: 0.85 },
-    barrel: { A: 0.26, eps: 0.85 },
+    head: { eps: 0.85 },     // площадь рёбер — engineBuild.headCoolAreaM2 (штатная ГБЦ 0.12 м²)
+    barrel: { eps: 0.85 },   // площадь рёбер — engineBuild.barrelCoolAreaM2 (штатный цилиндр 0.26 м²)
     crank: { A: 0.3, eps: 0.6 },     // картер с коробкой передач и сцеплением
     pipe: { A: 0.22, eps: 0.75, hFactor: 0.55 } // резонатор ≈0.22 м², под двигателем — в тени от потока
   },
@@ -59,12 +69,10 @@ const thermalSpec = {
   crankH: 250,              // быстрые струи смеси в картере
   pistonUnderH: 350,          // днище снизу и юбка изнутри: обдув свежей смесью в картере
   // Канал выпуска и труба: теплоотдача газа по 1D-модели трубы (exhaust-pipe.js).
-  // Тепловое расширение, 1/К.
-  alphaPiston: 19.5e-6,       // заэвтектический силумин (4032)
-  alphaPistonStrut: 15e-6,    // поршень со стальными вставками в юбке — ставят под чугунную гильзу
+  // Тепловое расширение, 1/К. Поршня и зеркала цилиндра — по материалам деталей (MATERIALS в
+  // engine-core/parts/catalog-2t.ts): никасил 22·10⁻⁶, чугун 11·10⁻⁶, поршень 4032 19.5·10⁻⁶,
+  // со стальными вставками в юбке 15·10⁻⁶, кованый 2618 22.3·10⁻⁶.
   alphaRing: 11e-6,
-  alphaBoreAlu: 22e-6,        // алюминиевый цилиндр с никасилом
-  alphaBoreIron: 11e-6,       // чугунная гильза
   ironLinerG: 0.7,            // чугунная гильза хуже проводит тепло от кольца/юбки в рёбра
   crownExtraM: 0.25e-3,       // днище (огневой пояс) на холодную меньше юбки на 0.25 мм
   // Поршень не изотермичен: верх юбки у кольцевого пояса заметно горячее низа.
@@ -86,13 +94,12 @@ const thermalSpec = {
   seizeMm: -0.004,            // натяг — поршень встаёт
   unseizeMm: 0.003,
   scuffFmepPa: 6e5,           // доп. давление трения при полном выборе зазора
-  // Прогар днища.
-  crownMeltK: 830,
+  // Прогар днища — порог у поршня из каталога (engineBuild.crownMeltK, штатный литой 830 К).
   // Перекрут: инерционная сила на шатун F = m·r·ω²·(1+λ). Ниже предела выносливости
   // (rodSafeRpm при штатном ходе rodRefStrokeM) усталость не копится; выше — по закону
   // Басквина: скорость повреждения ∝ (F/F_пред)^b − 1. Изношенный подшипник даёт люфт
   // и трение, при полном износе шатун обрывается.
-  rodSafeRpm: 13500,          // YZ125: рабочие обороты до ~13 000 шатун держит неограниченно
+  // rodSafeRpm — у шатуна из каталога (engineBuild.rodSafeRpm, штатный YZ125 — 13 500 об/мин).
   rodRefStrokeM: 0.0545,
   rodBasquinExp: 9,
   rodDamagePerS: 0.006,       // при 13 900 об/мин (≈ естественный потолок) — ≈30 с до обрыва
@@ -155,7 +162,7 @@ function makeThermalAccumulator() {
 }
 
 function readThermalInput(id, fallback, min, max) {
-  const el = document.getElementById(id);
+  const el = coreInput(id);
   const v = Number(el?.value);
   return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
@@ -166,13 +173,13 @@ function readThermalSettings() {
   th.ambientK = 273.15 + readThermalInput("ambientTemp", 20, -40, 50);
   // Высота над уровнем моря → атмосферное давление (стандартная атмосфера, тропосфера).
   th.altitudeM = readThermalInput("altitude", 0, 0, 4500);
-  if (typeof P_AMB_SEA !== "undefined") P_AMB = P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588);
-  th.airSpeed = getEffectiveCoolingAirSpeed();
+  if (typeof REG.P_AMB_SEA !== "undefined") REG.P_AMB = REG.P_AMB_SEA * Math.pow(1 - 2.25577e-5 * th.altitudeM, 5.25588);
+  th.airSpeed = REG.getEffectiveCoolingAirSpeed();
   th.accel = th.accelOverride > 0 ? th.accelOverride : readThermalInput("thermalAccel", 1, 1, 10);
   th.coldClearanceM = readThermalInput("pistonClearance", 0.045, 0.005, 0.2) * 1e-3;
   th.ringGapColdM = readThermalInput("ringEndGap", 0.2, 0.02, 1.0) * 1e-3;
-  const iron = document.getElementById("ironLiner");
-  th.ironLiner = Boolean(iron && iron.checked);
+  // Гильза — деталь цилиндра (каталог), а не настройка.
+  th.ironLiner = engineBuild.liner === "iron";
 }
 
 function initEngineThermal(tempK) {
@@ -222,21 +229,22 @@ function rebuildEngineThermal() {
 }
 
 function getBoreAlpha() {
-  return engineThermal.ironLiner ? thermalSpec.alphaBoreIron : thermalSpec.alphaBoreAlu;
+  return MATERIALS.bore[engineBuild.liner];
 }
 
 function updateThermalClearances() {
   const th = engineThermal;
   const T = th.T;
-  const D = (typeof gasModel !== "undefined" && gasModel.boreM) || 0.058;
+  const D = (typeof REG.gasModel !== "undefined" && REG.gasModel.boreM) || 0.058;
   const aB = getBoreAlpha();
   const dB = aB * (T.barrel - THERMAL_T_REF);
   // Чугунная гильза: внутренний диаметр определяется её температурой (≈ стенка цилиндра).
-  const aSkirt = th.ironLiner ? thermalSpec.alphaPistonStrut : thermalSpec.alphaPiston;
+  const aPiston = MATERIALS.piston[engineBuild.pistonAlloy];
+  const aSkirt = aPiston.skirt;
   // Износ юбки и зеркала (wear.js) увеличивает холодный зазор.
-  const cold = th.coldClearanceM + (typeof getWearClearanceExtraM === "function" ? getWearClearanceExtraM() : 0);
+  const cold = th.coldClearanceM + (typeof REG.getWearClearanceExtraM === "function" ? REG.getWearClearanceExtraM() : 0);
   th.clearanceSkirtM = cold + D * (dB - aSkirt * (T.skirt - THERMAL_T_REF));
-  th.clearanceCrownM = cold + thermalSpec.crownExtraM + D * (dB - thermalSpec.alphaPiston * (T.crown - THERMAL_T_REF));
+  th.clearanceCrownM = cold + thermalSpec.crownExtraM + D * (dB - aPiston.crown * (T.crown - THERMAL_T_REF));
   // Верх юбки со стороны выпуска: горячее среднего и по высоте (рядом с днищем), и по окружности.
   th.upperSkirtK = T.skirt + thermalSpec.skirtTopCrownShare * (T.crown - T.skirt);
   const pistonExK = th.upperSkirtK + th.exhaustSideK;
@@ -250,7 +258,7 @@ function updateThermalClearances() {
   th.filmShiftK = thermalSpec.oilFilmStarveK * (1 - Math.min(1.3, th.oilSupply));
   const weakK = thermalSpec.oilFilmWeakK - th.filmShiftK;
   th.filmWeak = clamp01((th.filmK - weakK) / (thermalSpec.oilFilmDryK - thermalSpec.oilFilmWeakK));
-  const ringGapCold = th.ringGapColdM + (typeof getWearRingGapExtraM === "function" ? getWearRingGapExtraM() : 0);
+  const ringGapCold = th.ringGapColdM + (typeof REG.getWearRingGapExtraM === "function" ? REG.getWearRingGapExtraM() : 0);
   th.ringGapM = ringGapCold + Math.PI * D * (dB - thermalSpec.alphaRing * (T.ring - THERMAL_T_REF));
   // Насколько выбран зазор: 0 — масляная плёнка цела, 1 — поршень трётся всухую.
   const cMm = th.clearanceM * 1e3;
@@ -273,7 +281,7 @@ function getRingLeakArea() {
   // Замок кольца: щель ≈ зазор × радиальная высота канала; плюс задиры и прогар.
   const gapArea = Math.max(0, th.ringGapM) * 0.35e-3;
   const rock = Math.max(0, th.clearanceSkirtM - 0.05e-3) * 0.4e-3; // перекладка поршня при большом зазоре
-  const wear = typeof getWearRingLeakExtraM2 === "function" ? getWearRingLeakExtraM2() : 0;
+  const wear = typeof REG.getWearRingLeakExtraM2 === "function" ? REG.getWearRingLeakExtraM2() : 0;
   return 0.02e-6 + gapArea + rock + getScuffLeakArea(th.scuff) + th.holed * 150e-6 + wear;
 }
 
@@ -364,6 +372,10 @@ function stepEngineThermal(dt) {
   const T = th.T;
   const C = thermalSpec.C;
   const G = thermalSpec.G;
+  const cHead = engineBuild.headHeatCapJK;
+  const cBarrel = engineBuild.barrelHeatCapJK;
+  const coolHead = { A: engineBuild.headCoolAreaM2, eps: thermalSpec.cool.head.eps };
+  const coolBarrel = { A: engineBuild.barrelCoolAreaM2, eps: thermalSpec.cool.barrel.eps };
   const Q = th.Q;
   const accel = th.accel;
   const tTotal = dt * accel;
@@ -384,15 +396,15 @@ function stepEngineThermal(dt) {
     const fRB = G.ringBarrel * linerG * (T.ring - T.barrel);
     const fSB = G.skirtBarrel * linerG * (T.skirt - T.barrel);
     const fPB = G.pipeBarrel * (T.pipe - T.barrel);
-    const dHead = qRate.head - fHB - ext("head", thermalSpec.cool.head);
-    const dBarrel = qRate.barrel + fHB - fBC + fRB + fSB + fPB - ext("barrel", thermalSpec.cool.barrel);
+    const dHead = qRate.head - fHB - ext("head", coolHead);
+    const dBarrel = qRate.barrel + fHB - fBC + fRB + fSB + fPB - ext("barrel", coolBarrel);
     const dCrown = qRate.crown - fCS - fCR;
     const dSkirt = qRate.skirt + fCS - fSB;
     const dRing = qRate.ring + fCR - fRB;
     const dCrank = qRate.crank + fBC - ext("crank", thermalSpec.cool.crank);
     const dPipe = qRate.pipe - fPB - ext("pipe", thermalSpec.cool.pipe);
-    T.head += (dHead * h) / C.head;
-    T.barrel += (dBarrel * h) / C.barrel;
+    T.head += (dHead * h) / cHead;
+    T.barrel += (dBarrel * h) / cBarrel;
     T.crown += (dCrown * h) / C.crown;
     T.skirt += (dSkirt * h) / C.skirt;
     T.ring += (dRing * h) / C.ring;
@@ -405,7 +417,7 @@ function stepEngineThermal(dt) {
     qSum += Q[k];
     Q[k] = 0;
   }
-  if (dt > 0) th.lastWallHeatW += (qSum / dt - th.lastWallHeatW) * 0.1;
+  if (dt > 0) th.lastWallHeatW += (qSum / dt - th.lastWallHeatW) * (1 - Math.exp(-dt / 0.158));
   // Местный перегрев стороны выпуска: следует за теплом в стенку окна с запаздыванием в секунды.
   if (dt > 0) th.portHeatW += (th.portHeatJ / dt - th.portHeatW) * Math.min(1, dt * 20);
   th.portHeatJ = 0;
@@ -415,8 +427,8 @@ function stepEngineThermal(dt) {
   updateThermalClearances();
 
   // Прогар днища: силумин размягчается и выгорает выше ~560 °C.
-  if (T.crown > thermalSpec.crownMeltK) {
-    th.holed = Math.min(1, th.holed + ((T.crown - thermalSpec.crownMeltK) / 40) * tTotal * 0.05);
+  if (T.crown > engineBuild.crownMeltK) {
+    th.holed = Math.min(1, th.holed + ((T.crown - engineBuild.crownMeltK) / 40) * tTotal * 0.05);
   }
   th.knockLevel *= Math.exp(-dt / 0.4);
 }
@@ -456,8 +468,8 @@ function updateSeizure(omega, dt) {
 
 /** Нагрузка на шатун относительно предела выносливости: F ∝ r·ω². */
 function getRodLoadRatio(omega) {
-  const stroke = typeof gasModel !== "undefined" && gasModel.strokeM > 0 ? gasModel.strokeM : thermalSpec.rodRefStrokeM;
-  const omegaSafe = (thermalSpec.rodSafeRpm * 2 * Math.PI) / 60;
+  const stroke = typeof REG.gasModel !== "undefined" && REG.gasModel.strokeM > 0 ? REG.gasModel.strokeM : thermalSpec.rodRefStrokeM;
+  const omegaSafe = (engineBuild.rodSafeRpm * 2 * Math.PI) / 60;
   return (stroke / thermalSpec.rodRefStrokeM) * (omega / omegaSafe) * (omega / omegaSafe);
 }
 
@@ -477,7 +489,7 @@ function updateOverrevDamage(omega, dt) {
 /** Доп. среднее давление трения от разбитого подшипника, Па. */
 function getBearingFmep() {
   // Износ подшипников ведёт wear.js (верхняя/нижняя головка, коренные).
-  if (typeof getWearBearingFmepPa === "function") return getWearBearingFmepPa();
+  if (typeof REG.getWearBearingFmepPa === "function") return REG.getWearBearingFmepPa();
   const w = engineThermal.rodWear;
   return thermalSpec.bearingFmepPa * w * w;
 }
@@ -533,8 +545,8 @@ function kToC(T) {
   return T - 273.15;
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.thermal = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.thermal = {
   thermalSpec,
   engineThermal,
   initEngineThermal,
@@ -542,3 +554,13 @@ window.TwostrokeModules.thermal = {
   coolDownEngineThermal,
   rebuildEngineThermal
 };
+
+Object.defineProperty(REG, "engineThermal", { value: engineThermal, writable: false, configurable: true, enumerable: true });
+
+// Замена гильзы или поршня: зазоры пересчитываются сразу, не дожидаясь шага.
+onEngineBuildChange(() => {
+  engineThermal.ironLiner = engineBuild.liner === "iron";
+  if (engineThermal.initialized) updateThermalClearances();
+});
+
+export { INCANDESCENT_STOPS, METAL_BASE_RGB, METAL_HEAT_RGB, STEFAN_BOLTZMANN, THERMAL_T_REF, addThermalHeat, coolDownEngineThermal, engineThermal, getBearingFmep, getBoreAlpha, getCoolingH, getCylinderHeatTransferCoeff, getFilmEvapRate, getFuelDepositFraction, getHohenbergSpeedFactor, getHotMetalColor, getKnockDelaySec, getLeanLimitPhi, getOilViscosityFactor, getRingLeakArea, getRodLoadRatio, getScuffFmep, getScuffLeakArea, initEngineThermal, kToC, lerpRgb, makeThermalAccumulator, readThermalInput, readThermalSettings, rebuildEngineThermal, rgbCss, stepEngineThermal, thermalSpec, updateOverrevDamage, updateSeizure, updateThermalClearances, warmUpEngineThermal };

@@ -1,3 +1,14 @@
+import { REG } from "../registry.ts";
+import { applyDesktopViewTransform, beginMobilePan, beginMobilePinch, canvas, canvasWrap, closeMobileMenu, combustionAudioQueue, desktopPan, desktopView, engineAudio, isMobileDevice, keyboardKick, masterVolumeInput, mobileGesturePointers, mobileMenuBackdrop, mobileMenuBtn, updateMobilePan, updateMobilePinch } from "../core.js";
+import { isSettingsMenuOpen, setSettingsMenuOpen } from "../dom/settings-menu.js";
+import { initEngineAudio } from "../audio/engine-sound.js";
+import { KICK_PEDAL_SWING_RAD, addKickStroke, applyDeviceLayout, applyMasterVolume, getCanvasPos, getKickPressFromPointer, isKickPedalFolded, isKickStarterHandleHit, isThrottleHandleHit, releaseKickStarterHold, updateKickStarterDrag } from "../main.js";
+import { electricStarter } from "../physics/electric-starter.js";
+import { getClutchLeverFromPointer } from "../render/transmission-render.js";
+import { kickStarter, killSwitch, throttleHandle } from "../physics/engine-state.ts";
+import { clamp01 } from "../physics/engine-geometry.ts";
+import { geoEditor } from "../editor/editor-state.js";
+
 mobileMenuBtn.addEventListener("click", () => {
   setSettingsMenuOpen(!isSettingsMenuOpen());
 });
@@ -26,8 +37,8 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const pos = getCanvasPos(event);
-  if (isGeometryEditorActive()) {
-    if (handleGeometryEditorPointerDown(event, pos)) return;
+  if (REG.isGeometryEditorActive()) {
+    if (REG.handleGeometryEditorPointerDown(event, pos)) return;
     if (isMobileDevice) {
       mobileGesturePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (mobileGesturePointers.size >= 2) beginMobilePinch();
@@ -35,47 +46,52 @@ canvas.addEventListener("pointerdown", (event) => {
     }
     return;
   }
-  const localPos = isFullDrivetrainActive() ? engineLocalFromWorld(pos.x, pos.y) : pos;
-  if (isFuelTapHit(localPos.x, localPos.y)) {
-    toggleFuelTap();
+  // В ракурсах (views/engine-views.js) сцены разреза нет — работают только руль и рукоятки.
+  const altView = typeof REG.isAltEngineView === "function" && REG.isAltEngineView();
+  // Разборка: клик по детали в разрезе или по верстаку (engine-assembly.js).
+  if (!altView && typeof REG.handleAssemblyPointerDown === "function" && REG.handleAssemblyPointerDown(event, pos)) return;
+  const localPos = REG.isFullDrivetrainActive() ? REG.engineLocalFromWorld(pos.x, pos.y) : pos;
+  if (!altView && REG.isFuelTapHit(localPos.x, localPos.y)) {
+    REG.toggleFuelTap();
     return;
   }
-  const barHit = getHandlebarHit(pos.x, pos.y);
+  const barHit = REG.getHandlebarHit(pos.x, pos.y);
   if (barHit === "kill") {
-    activePointerId = event.pointerId;
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     killSwitch.pointer = true;
     return;
   }
   if (barHit === "start") {
-    activePointerId = event.pointerId;
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     electricStarter.buttonPointer = true;
     return;
   }
   if (barHit === "clutch") {
-    activePointerId = event.pointerId;
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
-    drivetrain.leverPointer = true;
-    drivetrain.leverPointerMode = "scale";
-    drivetrain.leverPointerTarget = getClutchLeverFromPointer(pos.x, pos.y);
+    REG.drivetrain.leverPointer = true;
+    REG.drivetrain.leverPointerMode = "scale";
+    REG.drivetrain.leverPointerTarget = getClutchLeverFromPointer(pos.x, pos.y);
     return;
   }
   if (barHit === "brake") {
-    activePointerId = event.pointerId;
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
-    drivetrain.brakePointer = true;
-    drivetrain.brakeHold = true;
+    REG.drivetrain.brakePointer = true;
+    REG.drivetrain.brakeHold = true;
     return;
   }
+  if (altView) return;
   if (isThrottleHandleHit(pos.x, pos.y)) {
-    activePointerId = event.pointerId;
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     throttleHandle.isHolding = true;
     return;
   }
-  if (!isElectricStarterEnabled() && isKickStarterHandleHit(pos.x, pos.y)) {
-    activePointerId = event.pointerId;
+  if (!REG.isElectricStarterEnabled() && isKickStarterHandleHit(pos.x, pos.y)) {
+    REG.activePointerId = event.pointerId;
     if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     const now = performance.now();
     const press = getKickPressFromPointer(pos.x, pos.y);
@@ -95,15 +111,16 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 window.addEventListener("pointermove", (event) => {
+  if (typeof REG.handleAssemblyPointerMove === "function") REG.handleAssemblyPointerMove(event);
   if (!isMobileDevice && desktopPan.active && desktopPan.pointerId === event.pointerId) {
     desktopView.tx = desktopPan.startTx + (event.clientX - desktopPan.startX);
     desktopView.ty = desktopPan.startTy + (event.clientY - desktopPan.startY);
     applyDesktopViewTransform();
     return;
   }
-  if (isGeometryEditorActive()) {
+  if (REG.isGeometryEditorActive()) {
     if (event.target === canvas || geoEditor.dragId) {
-      if (handleGeometryEditorPointerMove(event, getCanvasPos(event))) {
+      if (REG.handleGeometryEditorPointerMove(event, getCanvasPos(event))) {
         if (event.pointerType !== "mouse") event.preventDefault();
         return;
       }
@@ -116,13 +133,13 @@ window.addEventListener("pointermove", (event) => {
     else updateMobilePan(event);
     return;
   }
-  if (activePointerId === null || event.pointerId !== activePointerId) return;
+  if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
   if (event.pointerType !== "mouse") event.preventDefault();
   if (throttleHandle.isHolding) return;
-  if (drivetrain.leverPointer) {
-    if (drivetrain.leverPointerMode === "scale") {
+  if (REG.drivetrain.leverPointer) {
+    if (REG.drivetrain.leverPointerMode === "scale") {
       const p = getCanvasPos(event);
-      drivetrain.leverPointerTarget = getClutchLeverFromPointer(p.x, p.y);
+      REG.drivetrain.leverPointerTarget = getClutchLeverFromPointer(p.x, p.y);
     }
     return;
   }
@@ -135,18 +152,18 @@ window.addEventListener("pointermove", (event) => {
 function releasePointerInteraction() {
   if (throttleHandle.isHolding) throttleHandle.isHolding = false;
   if (kickStarter.isHolding) releaseKickStarterHold();
-  drivetrain.leverPointer = false;
+  REG.drivetrain.leverPointer = false;
   killSwitch.pointer = false;
   electricStarter.buttonPointer = false;
-  if (drivetrain.brakePointer) {
-    drivetrain.brakePointer = false;
-    drivetrain.brakeHold = false;
+  if (REG.drivetrain.brakePointer) {
+    REG.drivetrain.brakePointer = false;
+    REG.drivetrain.brakeHold = false;
   }
-  activePointerId = null;
+  REG.activePointerId = null;
 }
 
 window.addEventListener("pointerup", (event) => {
-  if (handleGeometryEditorPointerUp(event)) return;
+  if (REG.handleGeometryEditorPointerUp(event)) return;
   if (!isMobileDevice && desktopPan.active && desktopPan.pointerId === event.pointerId) {
     desktopPan.active = false;
     desktopPan.pointerId = null;
@@ -161,12 +178,12 @@ window.addEventListener("pointerup", (event) => {
     }
     return;
   }
-  if (activePointerId === null || event.pointerId !== activePointerId) return;
+  if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
   releasePointerInteraction();
 });
 
 window.addEventListener("pointercancel", (event) => {
-  if (handleGeometryEditorPointerUp(event)) return;
+  if (REG.handleGeometryEditorPointerUp(event)) return;
   if (!isMobileDevice && desktopPan.active && desktopPan.pointerId === event.pointerId) {
     desktopPan.active = false;
     desktopPan.pointerId = null;
@@ -181,7 +198,7 @@ window.addEventListener("pointercancel", (event) => {
     }
     return;
   }
-  if (activePointerId === null || event.pointerId !== activePointerId) return;
+  if (REG.activePointerId === null || event.pointerId !== REG.activePointerId) return;
   releasePointerInteraction();
 });
 
@@ -205,7 +222,7 @@ window.addEventListener("keydown", (event) => {
 /** Один удар по кику «ногой» (клавиша K, кнопка «Кик» на телефоне): толчок вала, частота ударов — сила. */
 function performQuickKick() {
   // С электростартером кикстартера нет.
-  if (isElectricStarterEnabled()) return;
+  if (REG.isElectricStarterEnabled()) return;
   initEngineAudio();
   if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
   const nowMs = performance.now();
@@ -224,10 +241,10 @@ function performQuickKick() {
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   // Ввод в поля панели и редактор геометрии не должны крутить двигатель.
-  if (isGeometryEditorActive()) return;
+  if (REG.isGeometryEditorActive()) return;
   if (event.code === "KeyK") {
     // K — стартер: с электростартером держать кнопку, иначе удар по кику.
-    if (isElectricStarterEnabled()) {
+    if (REG.isElectricStarterEnabled()) {
       electricStarter.buttonKey = true;
       initEngineAudio();
       if (engineAudio.ctx && engineAudio.ctx.state === "suspended") engineAudio.ctx.resume();
@@ -237,7 +254,7 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.code === "KeyF") {
-    toggleFuelTap();
+    REG.toggleFuelTap();
     return;
   }
   if (event.code === "KeyI") {
@@ -245,19 +262,19 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
-    drivetrain.leverKeyHold = true;
+    REG.drivetrain.leverKeyHold = true;
     return;
   }
   if (event.code === "KeyE") {
-    requestGearShift(1);
+    REG.requestGearShift(1);
     return;
   }
   if (event.code === "KeyQ") {
-    requestGearShift(-1);
+    REG.requestGearShift(-1);
     return;
   }
   if (event.code === "KeyS") {
-    drivetrain.brakeHold = true;
+    REG.drivetrain.brakeHold = true;
     return;
   }
   if (event.code !== "KeyW") return;
@@ -277,11 +294,11 @@ window.addEventListener("keyup", (event) => {
   }
   if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
     // Обе клавиши Shift: отпускаем, только если не зажата вторая.
-    if (!event.shiftKey) drivetrain.leverKeyHold = false;
+    if (!event.shiftKey) REG.drivetrain.leverKeyHold = false;
     return;
   }
   if (event.code === "KeyS") {
-    drivetrain.brakeHold = false;
+    REG.drivetrain.brakeHold = false;
     return;
   }
   if (event.code !== "KeyW") return;
@@ -290,8 +307,8 @@ window.addEventListener("keyup", (event) => {
 
 window.addEventListener("blur", () => {
   throttleHandle.isKeyHolding = false;
-  drivetrain.leverKeyHold = false;
-  drivetrain.brakeHold = false;
+  REG.drivetrain.leverKeyHold = false;
+  REG.drivetrain.brakeHold = false;
   killSwitch.key = false;
   electricStarter.buttonKey = false;
   releasePointerInteraction();
@@ -337,3 +354,5 @@ window.addEventListener("resize", () => {
 });
 // Телефон: поворот экрана меняет раскладку не сразу — пересчитываем после него.
 window.addEventListener("orientationchange", () => setTimeout(applyDeviceLayout, 250));
+
+export { performQuickKick, releasePointerInteraction };

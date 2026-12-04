@@ -1,3 +1,26 @@
+import { REG } from "../registry.ts";
+import { canvas, canvasWrap, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
+import { getClutchEngagement } from "../physics/drivetrain.js";
+import { isStarterButtonPressed } from "../physics/electric-starter.js";
+import { castingColor, drawBoltHead, getCastTemps } from "./engine-body-render.js";
+import { engine, engineGeom, isKillSwitchActive, kickStarter, throttleHandle } from "../physics/engine-state.ts";
+import { clamp01 } from "../physics/engine-geometry.ts";
+import { getThrottle } from "../physics/controls.ts";
+import { EngineModel } from "../../engine-model.js";
+import { SHAFTS as LAYOUT_SHAFTS } from "../../engine-core/layout/yz125-layout.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.getTransmissionLayout = getTransmissionLayout;
+REG.getCylinderTiltRad = getCylinderTiltRad;
+REG.engineLocalFromWorld = engineLocalFromWorld;
+REG.getCasePieces = getCasePieces;
+REG.drawUnifiedCaseSeam = drawUnifiedCaseSeam;
+REG.getHandlebarHit = getHandlebarHit;
+REG.drawHandlebar = drawHandlebar;
+REG.getFullKickGeom = getFullKickGeom;
+REG.getYzKickPoints = getYzKickPoints;
+REG.drawYzKickStarter = drawYzKickStarter;
+
 /**
  * Отрисовка полной модели YZ125: наклон цилиндра, единый литой картер двигателя и коробки
  * передач (тот же металл и нагрев, что у картера коленвала), вскрытая полость коробки с
@@ -18,10 +41,11 @@
 // как лепестки и карбюратор у основания цилиндра YZ, а коробка встала позади коленвала.
 const CYLINDER_TILT_DEG = 25;
 
+// Оси валов — из компоновки мотора (engine-core/layout/yz125-layout.ts), общей для всех ракурсов.
 const TRANSMISSION_LAYOUT_MM = {
-  main: { x: -61.7, y: 55.6 },     // 83 мм от коленвала: позади и на 42° ниже горизонтали
-  counter: { x: -122.9, y: 66.4 }, // 62 мм от первичного, позади
-  drum: { x: 8.3, y: 100.4 },      // под коленвалом, перед корзиной
+  main: LAYOUT_SHAFTS.main,        // 83 мм от коленвала: позади и на 42° ниже горизонтали
+  counter: LAYOUT_SHAFTS.counter,  // 62 мм от первичного, позади
+  drum: LAYOUT_SHAFTS.drum,        // под валами КПП: вилки достают до обоих
   basketPitchR: 64,     // 64 зуба, модуль 2
   crankGearR: 19,       // 19 зубьев
   gearCenterMm: 62,
@@ -38,7 +62,7 @@ const TRANSMISSION_LAYOUT_MM = {
 };
 
 function getTransmissionPxPerMm() {
-  return EngineModel.DEFAULT_STROKE_PX / (engineSpec.strokeM * 1000);
+  return EngineModel.DEFAULT_STROKE_PX / (REG.engineSpec.strokeM * 1000);
 }
 
 function getTransmissionLayout() {
@@ -48,14 +72,14 @@ function getTransmissionLayout() {
   const L = TRANSMISSION_LAYOUT_MM;
   const at = (p) => ({ x: cx + p.x * k, y: cy + p.y * k });
   // Наружный радиус картера коленвала — как у литья в engine-body-render.js.
-  const crankCaseR = engineGeom.crankcaseRx + 6 + CASTING.wall;
+  const crankCaseR = engineGeom.crankcaseRx + 6 + REG.CASTING.wall;
   return { k, crank: { x: cx, y: cy }, main: at(L.main), counter: at(L.counter), drum: at(L.drum), crankCaseR };
 }
 
 // ───────────── наклон цилиндра ─────────────
 
 function getCylinderTiltRad() {
-  if (!isFullDrivetrainActive()) return 0;
+  if (!REG.isFullDrivetrainActive()) return 0;
   return (CYLINDER_TILT_DEG * Math.PI) / 180;
 }
 
@@ -215,7 +239,7 @@ function getUnifiedCaseColor(k = 0.8) {
  * литьё коробки, — шва между «двумя деталями» не остаётся.
  */
 function drawUnifiedCaseSeam() {
-  if (!isFullDrivetrainActive()) return;
+  if (!REG.isFullDrivetrainActive()) return;
   const lay = getTransmissionLayout();
   const pieces = getCasePieces(lay);
   // Углы, где снаружи от стенки картера коленвала продолжается литьё коробки.
@@ -249,7 +273,7 @@ function drawEngineCasesBack() {
   const lay = getTransmissionLayout();
   const { k, crank, main, counter, drum } = lay;
   const L = TRANSMISSION_LAYOUT_MM;
-  const d = drivetrain;
+  const d = REG.drivetrain;
   const pieces = getCasePieces(lay);
   const lugs = getUnifiedCaseLugs(lay);
   const outline = "rgba(14, 19, 28, 0.9)";
@@ -317,7 +341,7 @@ function drawEngineCasesBack() {
   const activeGear = d.shiftTimer > 0 ? 0 : d.gear;
   const mainAngle = d.hubAngle;
   const counterAngle = d.counterAngle;
-  drivetrainSpec.gearTeeth.forEach(([zm, zc], i) => {
+  REG.drivetrainSpec.gearTeeth.forEach(([zm, zc], i) => {
     if (activeGear === i + 1) return;
     const R = zc / zm;
     const rm = C / (1 + R);
@@ -328,7 +352,7 @@ function drawEngineCasesBack() {
     ctx.stroke();
   });
   if (activeGear > 0) {
-    const [zm, zc] = drivetrainSpec.gearTeeth[activeGear - 1];
+    const [zm, zc] = REG.drivetrainSpec.gearTeeth[activeGear - 1];
     const R = zc / zm;
     const rm = C / (1 + R);
     const rc = C - rm;
@@ -350,7 +374,7 @@ function drawEngineCasesBack() {
   ctx.fill();
 
   // Корзина сцепления: ведомая шестерня первички (64 зуба) крутится всегда от коленвала.
-  const basketAngle = -(engine.totalAngle || 0) / drivetrainSpec.primary;
+  const basketAngle = -(engine.totalAngle || 0) / REG.drivetrainSpec.primary;
   const basketR = L.basketPitchR * k;
   ctx.fillStyle = "#6c5a3f";
   ctx.strokeStyle = "#d7c29b";
@@ -442,7 +466,7 @@ function drawEngineCasesBack() {
   ctx.font = "bold 17px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(getGearLabel(d.shiftTimer > 0 ? d.targetGear : d.gear), drum.x, drum.y + 1);
+  ctx.fillText(REG.getGearLabel(d.shiftTimer > 0 ? d.targetGear : d.gear), drum.x, drum.y + 1);
   ctx.restore(); // конец клипа полости
 
   // 4) Болты по наружному обводу коробки (у картера коленвала свои — в engine-body-render).
@@ -598,9 +622,9 @@ function getHandlebarHit(x, y) {
   // На телефоне руль — отдельный слой внизу экрана (mobile-controls.js), на сцене его нет.
   if (isMobileDevice) return null;
   const p = toHandlebarLocal(x, y);
-  const full = isFullDrivetrainActive();
+  const full = REG.isFullDrivetrainActive();
   if (Math.hypot(p.x - HB.killBtn.x, p.y - HB.killBtn.y) <= HB.killBtn.r + 5) return "kill";
-  if (isElectricStarterEnabled() && Math.hypot(p.x - HB.startBtn.x, p.y - HB.startBtn.y) <= HB.startBtn.r + 5) return "start";
+  if (REG.isElectricStarterEnabled() && Math.hypot(p.x - HB.startBtn.x, p.y - HB.startBtn.y) <= HB.startBtn.r + 5) return "start";
   if (p.y < 0 || p.y > HB.gripY + 16) return null;
   if (full && p.x >= -2 && p.x <= 98) return "clutch";
   if (full && p.x >= 200 && p.x <= HB.W + 4 && p.y < HB.gripY - HB.gripH * 0.5 - 1) return "brake";
@@ -685,7 +709,7 @@ function drawHandlebarGrip(x0, x1, phase) {
  * единиц растянуть руль вширь (левая сторона остаётся слева, правая уезжает на dr, хомут — на dr/2).
  */
 function drawHandlebar(target) {
-  const full = isFullDrivetrainActive();
+  const full = REG.isFullDrivetrainActive();
   const lay = target || getHandlebarLayout();
   const { o, u } = lay;
   const dr = Math.max(0, lay.dr || 0);
@@ -696,7 +720,7 @@ function drawHandlebar(target) {
   const now = performance.now();
   const dt = Math.min(0.1, Math.max(0, (now - (handlebarAnim.lastMs || now)) / 1000));
   handlebarAnim.lastMs = now;
-  const brakeOn = full && drivetrain.brakeHold;
+  const brakeOn = full && REG.drivetrain.brakeHold;
   handlebarAnim.brake += ((brakeOn ? 1 : 0) - handlebarAnim.brake) * Math.min(1, dt * 18);
   const throttle = getThrottle();
   const gy = HB.gripY;
@@ -801,7 +825,7 @@ function drawHandlebar(target) {
     ctx.fill();
     ctx.strokeStyle = "#0b0d10";
     ctx.stroke();
-    drawHandlebarLever(HB.clutchPivot, -1, drivetrain.lever, drivetrain.leverKeyHold || drivetrain.leverPointer);
+    drawHandlebarLever(HB.clutchPivot, -1, REG.drivetrain.lever, REG.drivetrain.leverKeyHold || REG.drivetrain.leverPointer);
   }
 
   // Правая сторона: корпус газа, поворотная грипса, тормоз с бачком (сдвинуты на dr).
@@ -831,7 +855,7 @@ function drawHandlebar(target) {
   ctx.strokeStyle = throttleHandle.isHolding || throttleHandle.isKeyHolding ? "#ffd27a" : "#c8d2de";
   ctx.lineWidth = 2;
   ctx.stroke();
-  if (isElectricStarterEnabled()) drawHandlebarStartButton(gy, dm - dr, cable);
+  if (REG.isElectricStarterEnabled()) drawHandlebarStartButton(gy, dm - dr, cable);
   if (full) {
     // Тормозной цилиндр с бачком и окошком уровня.
     ctx.beginPath();
@@ -920,7 +944,7 @@ function drawHandlebarStartButton(gy, dmLocal, cable) {
  * педаль вниз — рычаг проходит через «назад» и уходит назад-вниз (~70°).
  */
 const KICK_LAYOUT_MM = {
-  shaft: { x: -130.3, y: 32.2 },  // верхний задний угол картера, над вторичным валом
+  shaft: LAYOUT_SHAFTS.kick,       // верхний задний угол картера, над вторичным валом
   knuckleLen: 24,                 // кулак на шлицах вала: от оси вала до начала рычага
   knuckleDeg: -95,                // кулак смотрит вверх
   armLen: 100,                    // рычаг (жёсткий, кованый): от кулака до лапки
@@ -1184,3 +1208,5 @@ function norm2(x, y) {
   const l = Math.hypot(x, y) || 1;
   return { x: x / l, y: y / l };
 }
+
+export { CYLINDER_TILT_DEG, DEG, HB, KICK_LAYOUT_MM, TRANSMISSION_LAYOUT_MM, applyEngineTiltTransform, circlePoints, convexHull, drawEngineCasesBack, drawHandlebar, drawHandlebarGrip, drawHandlebarLever, drawHandlebarStartButton, drawUnifiedCaseBolts, drawUnifiedCaseSeam, drawYzKickStarter, engineLocalFromWorld, getCasePieces, getClutchHeatColor, getClutchLeverFromPointer, getCylinderTiltRad, getFullKickGeom, getHandlebarHit, getHandlebarLayout, getTransmissionLayout, getTransmissionPxPerMm, getUnifiedCaseColor, getUnifiedCaseLugs, getYzKickPoints, handlebarAnim, hbDraw, isInsideConvexPoly, norm2, smooth01, toHandlebarLocal, traceGear, traceGearboxCavity, tracePolys, undoEngineTiltTransform };

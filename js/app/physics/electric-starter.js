@@ -1,3 +1,15 @@
+import { REG } from "../registry.ts";
+import { engineSound } from "../../engine-core/sound-sink.ts";
+import { clamp01 } from "./engine-geometry.ts";
+import { coreInput, coreStorage } from "../../engine-core/env.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.isElectricStarterEnabled = isElectricStarterEnabled;
+REG.beginElectricStarterFrame = beginElectricStarterFrame;
+REG.electricStarterSubstep = electricStarterSubstep;
+REG.electricStarterAfterSubstep = electricStarterAfterSubstep;
+REG.endElectricStarterFrame = endElectricStarterFrame;
+
 /**
  * Электростартер (включается в настройках вместо кикстартера).
  *
@@ -81,7 +93,7 @@ const electricStarter = {
 };
 
 function isElectricStarterEnabled() {
-  const el = document.getElementById("electricStarter");
+  const el = coreInput("electricStarter");
   return Boolean(el && el.checked);
 }
 
@@ -107,15 +119,15 @@ function getStarterMotorR() {
 
 /** Блокировка стартера: на передаче — только с выжатым сцеплением. */
 function isStarterInterlocked() {
-  if (typeof isFullDrivetrainActive !== "function" || !isFullDrivetrainActive()) return false;
-  const d = drivetrain;
+  if (typeof REG.isFullDrivetrainActive !== "function" || !REG.isFullDrivetrainActive()) return false;
+  const d = REG.drivetrain;
   const inGear = d.gear !== 0 || d.shiftTimer > 0;
   return inGear && d.lever < 0.75;
 }
 
 function loadElectricStarterState() {
   try {
-    const raw = JSON.parse(localStorage.getItem(ELECTRIC_STARTER_STORAGE_KEY) || "null");
+    const raw = JSON.parse(coreStorage.getItem(ELECTRIC_STARTER_STORAGE_KEY) || "null");
     if (raw && Number.isFinite(raw.soc)) electricStarter.soc = clamp01(raw.soc);
   } catch {
     // хранилище недоступно
@@ -124,7 +136,7 @@ function loadElectricStarterState() {
 
 function saveElectricStarterState() {
   try {
-    localStorage.setItem(ELECTRIC_STARTER_STORAGE_KEY, JSON.stringify({ soc: Math.round(electricStarter.soc * 10000) / 10000 }));
+    coreStorage.setItem(ELECTRIC_STARTER_STORAGE_KEY, JSON.stringify({ soc: Math.round(electricStarter.soc * 10000) / 10000 }));
   } catch {
     // хранилище недоступно
   }
@@ -133,13 +145,13 @@ function saveElectricStarterState() {
 function chargeStarterBattery() {
   electricStarter.soc = 1;
   saveElectricStarterState();
-  updateElectricStarterReadout(true);
+  if (typeof REG.updateElectricStarterReadout === "function") REG.updateElectricStarterReadout(true);
 }
 
 /** Параметры на кадр (DOM — один раз за кадр). Возвращает null, если стартера нет. */
 function beginElectricStarterFrame() {
   const s = electricStarter;
-  if (!isElectricStarterEnabled()) {
+  if (!REG.isElectricStarterEnabled()) {
     s.relay = false;
     s.current = 0;
     s.omegaM = 0;
@@ -151,7 +163,7 @@ function beginElectricStarterFrame() {
   s.frameI = 0;
   s.frameV = 0;
   s.frameT = 0;
-  const editor = typeof isGeometryEditorActive === "function" && isGeometryEditorActive();
+  const editor = typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive();
   return { want: isStarterButtonPressed() && !s.interlock && !editor };
 }
 
@@ -251,7 +263,7 @@ function electricStarterSubstep(dt, F, omegaE, engineTorque, inertia, seized) {
   s.vTerm = ocv - iBatt * Rb - s.vPol;
 
   // Нагрев якоря током.
-  const Tamb = typeof engineThermal !== "undefined" && engineThermal.ambientK ? engineThermal.ambientK : 293.15;
+  const Tamb = typeof REG.engineThermal !== "undefined" && REG.engineThermal.ambientK ? REG.engineThermal.ambientK : 293.15;
   s.tempK += ((I * I * Rm - sp.coolG * (s.tempK - Tamb)) / sp.heatCap) * dt;
 
   s.frameI += I * dt;
@@ -289,57 +301,10 @@ function endElectricStarterFrame(dtReal) {
   }
 }
 
-/** Мотор стартера на сцене стоит на месте вала кикстартера. */
-function getElectricStarterPosition() {
-  const full = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
-  if (full) {
-    const kg = getFullKickGeom();
-    return { x: kg.pivot.x, y: kg.pivot.y, k: getTransmissionLayout().k, cableDir: -1 };
-  }
-  const p = getKickStarterPivotPosition();
-  const k = 1 / Math.max(1e-6, (gasModel.mPerPx || 0.00035) * 1000);
-  return { x: p.x - 6, y: p.y - 2, k, cableDir: 1 };
-}
-
-let starterReadoutLast = 0;
-function updateElectricStarterReadout(force) {
-  const now = performance.now();
-  if (!force && now - starterReadoutLast < 150) return;
-  starterReadoutLast = now;
-  const s = electricStarter;
-  const on = isElectricStarterEnabled();
-  document.body.classList.toggle("estart-on", on);
-  const hud = document.getElementById("hudBattery");
-  const cranking = s.relay || s.uiCurrent > 2;
-  if (hud) {
-    hud.textContent = cranking
-      ? `${s.uiV.toFixed(1)} В · ${Math.round(s.uiCurrent)} А`
-      : `${s.uiV.toFixed(1)} В · ${Math.round(s.soc * 100)}%`;
-    hud.classList.toggle("warn", s.soc < 0.25 || (cranking && s.uiV < 8));
-  }
-  const el = document.getElementById("starterReadout");
-  if (!el || el.offsetParent === null) return;
-  const lines = [
-    `АКБ: ${s.uiV.toFixed(2)} В, заряд ${Math.round(s.soc * 100)}% (${(s.soc * starterSpec.battAh).toFixed(2)} А·ч), ЭДС ${getStarterBatteryOcv(s.soc).toFixed(2)} В, внутр. сопротивление ${(getStarterBatteryR(s.soc) * 1000).toFixed(0)} мОм`,
-    `Реле: ${s.relay ? "замкнуто" : "разомкнуто"}${s.interlock && isStarterButtonPressed() ? " — блокировка: выжмите сцепление или включите нейтраль" : ""}`,
-    `Мотор: ${Math.round(s.uiRpm)} об/мин, ток ${Math.round(s.uiCurrent)} А, якорь ${Math.round(s.tempK - 273.15)} °C${s.tempK > starterSpec.hotK ? " — перегрет, дайте остыть" : ""}`,
-    `Муфта свободного хода: ${s.engaged ? "ведёт коленвал" : s.omegaM > 1 ? "обгон (мотор свободен)" : "—"}`
-  ];
-  el.textContent = lines.join("\n");
-}
 
 loadElectricStarterState();
-window.addEventListener("beforeunload", saveElectricStarterState);
-{
-  const btn = document.getElementById("starterChargeBtn");
-  if (btn) btn.addEventListener("click", chargeStarterBattery);
-  const cb = document.getElementById("electricStarter");
-  if (cb) cb.addEventListener("change", () => {
-    electricStarter.buttonKey = false;
-    electricStarter.buttonPointer = false;
-    updateElectricStarterReadout(true);
-  });
-}
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.electricStarter = electricStarter;
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.electricStarter = electricStarter;
+
+export { ELECTRIC_STARTER_STORAGE_KEY, beginElectricStarterFrame, chargeStarterBattery, electricStarter, electricStarterAfterSubstep, electricStarterSubstep, endElectricStarterFrame, getStarterBatteryOcv, getStarterBatteryR, getStarterMotorR, isElectricStarterEnabled, isStarterButtonPressed, isStarterInterlocked, loadElectricStarterState, saveElectricStarterState, starterSpec, stepStarterRelay };

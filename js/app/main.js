@@ -1,3 +1,17 @@
+import { REG } from "./registry.ts";
+import { AUDIO_RPM_SHIFT, MASTER_VOLUME_BASE_GAIN, PARTICLE_SPECIES, PRESSURE_VISUAL_GAIN, applyDesktopViewTransform, applyMobileViewTransform, canvas, canvasWrap, closeMobileMenu, ctx, desktopView, engineAudio, exhaustBaseGeom, exhaustPort, getCrankcaseGasLeftBoundaryX, getKickStarterPivotPosition, getWorldFromClient, isMobileDevice, kickStarterBaseGeom, masterVolumeInput, mixtureParticles, mobileView, newRoarModeInput, normalizeParticleSpecies, rpmValueLabel, staticWalls, throttleBaseGeom, unifiedGrayHitCtx } from "./core.js";
+import { EXHAUST_PORT_HALF_WIDTH, TRANSFER_BRIDGE_MM, TRANSFER_SIDE_DUCT_DEPTH_MM, angleToDegrees, clamp01, getGeometryMmPerPx, getPassThroughOpenings, getPistonY, getTransferPortLayout, getTransferWindowBounds, initEngineGeometry } from "./physics/engine-geometry.ts";
+import { IDLE_SCREW_PERCENT_PER_TURN, KICK_LEG_GAIN, KICK_LEG_TORQUE_MAX, getIdleScrewTurns, getIdleThrottleBase, getThrottle, getThrottleHandleSpeed, kickDrive, kickStarterTorque, recordChamberRatioSample, updateKickStarter, updateThrottleHandle } from "./physics/controls.ts";
+import { CHAMBER_RATIO_AVG_WINDOW_MS, CHAMBER_TOP_LEFT_CORNER_RADIUS, CHAMBER_TOP_RIGHT_CORNER_RADIUS, engine, engineGeom, kickStarter, throttleHandle } from "./physics/engine-state.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.getKickGeom = getKickGeom;
+REG.getMasterVolumeGain = getMasterVolumeGain;
+REG.getSceneWorldBounds = getSceneWorldBounds;
+REG.fitMobileViewToScene = fitMobileViewToScene;
+
+REG.updateStats = updateStats;
+
 function getCanvasPos(event) {
   return getWorldFromClient(event.clientX, event.clientY);
 }
@@ -7,7 +21,7 @@ function getCanvasPos(event) {
  * кикстартера YZ125 за сцеплением (transmission-render.js), рычаг назад-вверх.
  */
 function getKickGeom() {
-  if (typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive()) return getFullKickGeom();
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return REG.getFullKickGeom();
   return {
     pivot: getKickStarterPivotPosition(),
     length: kickStarter.length,
@@ -18,14 +32,14 @@ function getKickGeom() {
 }
 
 function getKickLeverAngle() {
-  const kg = getKickGeom();
+  const kg = REG.getKickGeom();
   return kg.rest + (kg.down - kg.rest) * kickStarter.press;
 }
 
 function getKickHandlePosition() {
   // Полная модель: педаль там, где она нарисована (рычаг складной).
-  if (typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive()) return getYzKickPoints().pedal;
-  const kg = getKickGeom();
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) return REG.getYzKickPoints().pedal;
+  const kg = REG.getKickGeom();
   const angle = getKickLeverAngle();
   return {
     x: kg.pivot.x + Math.cos(angle) * kg.length,
@@ -35,12 +49,9 @@ function getKickHandlePosition() {
 
 function isKickStarterHandleHit(x, y) {
   const h = getKickHandlePosition();
-  return Math.hypot(x - h.x, y - h.y) <= getKickGeom().hitR;
+  return Math.hypot(x - h.x, y - h.y) <= REG.getKickGeom().hitR;
 }
 
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
-}
 
 function getMasterVolumeGain() {
   const volumePercent = Math.max(0, Math.min(120, Number(masterVolumeInput.value)));
@@ -54,12 +65,11 @@ function applyMasterVolume() {
 }
 
 function applyParticleRadius() {
-  mixtureParticleRadius = 2.0;
-  for (const p of mixtureParticles) p.radius = mixtureParticleRadius;
+  REG.mixtureParticleRadius = 2.0;
+  for (const p of mixtureParticles) p.radius = REG.mixtureParticleRadius;
 }
 
-// Ширина выпускного окна по хорде цилиндра (третье измерение рисунка) — фиксированная.
-const EXHAUST_PORT_HALF_WIDTH = 29; // ширина основного выпускного окна ≈0.71 диаметра (YZ125 ≈38 мм)
+ // ширина основного выпускного окна ≈0.71 диаметра (YZ125 ≈38 мм)
 
 function isNewRoarModeEnabled() {
   return Boolean(newRoarModeInput && newRoarModeInput.checked);
@@ -71,20 +81,15 @@ function getExhaustDuctOuterHalf() {
   return (ex.outY2 - ex.outY1) * 0.5 + 4;
 }
 
-// Стенки выпускного патрубка по выходу нарисованного канала выпуска. Ширина окна по хорде зеркала
-// цилиндра (третье измерение) фиксирована — см. getExhaustPortWidthM в gas-model.js.
+
 function applyExhaustDuctGeometry() {
-  engineGeom.exhaustHalfWidth = EXHAUST_PORT_HALF_WIDTH;
-  const ex = getPassThroughOpenings().exhaust;
+  const y = initEngineGeometry();
   const outerBandHalf = getExhaustDuctOuterHalf();
   const innerStubInset = 8;
-  const y = (ex.outY1 + ex.outY2) * 0.5;
   const topWallY = y - outerBandHalf;
   const bottomWallY = y + outerBandHalf;
   exhaustBaseGeom.topWallY = topWallY;
   exhaustPort.y = y;
-  engineGeom.exhaustPath[0].y = y;
-  engineGeom.exhaustPath[1].y = y;
   staticWalls[0].a.y = topWallY;
   staticWalls[0].b.y = topWallY;
   staticWalls[1].a.y = bottomWallY;
@@ -100,7 +105,7 @@ function applyDeviceLayout() {
   if (isMobileDevice) {
     const portrait = window.innerHeight >= window.innerWidth;
     // Руль и кнопки — отдельный слой внизу экрана (mobile-controls.js).
-    if (typeof layoutMobileControls === "function") layoutMobileControls();
+    if (typeof REG.layoutMobileControls === "function") REG.layoutMobileControls();
     // Large world map on mobile; user navigates it with pan + pinch zoom.
     canvas.width = 2400;
     canvas.height = portrait ? 1850 : 1300;
@@ -115,7 +120,7 @@ function applyDeviceLayout() {
     mobileView.scale = portrait ? 1.15 : 0.95;
     mobileView.tx = window.innerWidth * 0.48 - focusX * mobileView.scale;
     mobileView.ty = window.innerHeight * 0.58 - focusY * mobileView.scale;
-    fitMobileViewToScene();
+    REG.fitMobileViewToScene();
     applyMobileViewTransform();
     return;
   }
@@ -131,7 +136,7 @@ function applyDeviceLayout() {
   desktopView.minScale = minScaleCover;
   desktopView.scale = Math.max(desktopView.minScale, 1.12);
   // Полная модель шире: коробка и кикстартер позади коленвала.
-  const fullModel = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
+  const fullModel = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
   const focusX = engineGeom.crankcaseCx + (fullModel ? -90 : 20);
   const focusY = engineGeom.crankcaseCy - (fullModel ? 60 : 120);
   desktopView.tx = wrapRect.width * 0.5 - focusX * desktopView.scale;
@@ -153,7 +158,7 @@ function applyDeviceLayout() {
  */
 function getSceneWorldBounds() {
   const pts = [];
-  const tilt = typeof getCylinderTiltRad === "function" ? getCylinderTiltRad() : 0;
+  const tilt = typeof REG.getCylinderTiltRad === "function" ? REG.getCylinderTiltRad() : 0;
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
   const c = Math.cos(tilt);
@@ -175,18 +180,18 @@ function getSceneWorldBounds() {
     const a = (i / 16) * Math.PI * 2;
     addLocal(cx + Math.cos(a) * rCase, cy + Math.sin(a) * rCase);
   }
-  if (typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive() && typeof getCasePieces === "function") {
-    const pieces = getCasePieces(getTransmissionLayout());
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive() && typeof REG.getCasePieces === "function") {
+    const pieces = REG.getCasePieces(REG.getTransmissionLayout());
     for (const poly of pieces.gearbox) for (const p of poly) addLocal(p.x, p.y);
   }
-  if (typeof getCarbLayout === "function") {
-    const lay = getCarbLayout();
+  if (typeof REG.getCarbLayout === "function") {
+    const lay = REG.getCarbLayout();
     // Бак с карбюратором рисуются без наклона.
     pts.push({ x: lay.tank.x0 - 10, y: lay.tank.y0 - 10 }, { x: lay.bowl.x1, y: lay.bowl.y1 + 10 });
   }
-  if (typeof buildExhaustPipeRoute === "function") {
-    const R = buildExhaustPipeRoute();
-    const pad = 0.5 * 75 * (typeof getExhaustPxPerMm === "function" ? getExhaustPxPerMm() : 2);
+  if (typeof REG.buildExhaustPipeRoute === "function") {
+    const R = REG.buildExhaustPipeRoute();
+    const pad = 0.5 * 75 * (typeof REG.getExhaustPxPerMm === "function" ? REG.getExhaustPxPerMm() : 2);
     for (let i = 0; i < R.n; i += 4) {
       addLocal(R.x[i] - pad, R.y[i] - pad);
       addLocal(R.x[i] + pad, R.y[i] + pad);
@@ -208,7 +213,7 @@ function getSceneWorldBounds() {
 function fitMobileViewToScene() {
   let b = null;
   try {
-    b = getSceneWorldBounds();
+    b = REG.getSceneWorldBounds();
   } catch {
     b = null;
   }
@@ -218,14 +223,14 @@ function fitMobileViewToScene() {
   const landscape = W > H;
   // Сверху — счётчик оборотов и кнопки; в альбомной они по углам, мотор встаёт между ними.
   const topReserve = landscape ? 6 : 64;
-  const bottomReserve = (typeof getMobileControlsHeight === "function" ? getMobileControlsHeight() : 0) + (landscape ? 2 : 8);
+  const bottomReserve = (typeof REG.getMobileControlsHeight === "function" ? REG.getMobileControlsHeight() : 0) + (landscape ? 2 : 8);
   const margin = landscape ? 120 : 8;
   const availW = Math.max(120, W - 2 * margin);
   const availH = Math.max(120, H - topReserve - bottomReserve);
   // Главное — сам мотор (цилиндр, картер, карбюратор); резонатор — сколько влезет.
   const cx = engineGeom.crankcaseCx;
   const cy = engineGeom.crankcaseCy;
-  const full = typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive();
+  const full = typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive();
   const core = {
     x0: Math.max(b.x0, cx - (full ? 420 : 300)),
     x1: Math.min(b.x1, cx + 330),
@@ -250,7 +255,7 @@ function fitDesktopViewToScene() {
   if (isMobileDevice) return;
   let b = null;
   try {
-    b = getSceneWorldBounds();
+    b = REG.getSceneWorldBounds();
   } catch {
     b = null;
   }
@@ -289,31 +294,12 @@ function getThrottleHandlePosition() {
 }
 
 function isThrottleHandleHit(x, y) {
-  return getHandlebarHit(x, y) === "throttle";
+  return REG.getHandlebarHit(x, y) === "throttle";
 }
 
-function getThrottleHandleSpeed() {
-  const slider = Math.max(0, Math.min(100, Number(throttleSpeedInput.value)));
-  return 0.35 + (slider / 100) * 8.75;
-}
-
-// Винт холостого хода — упор золотника: 1 оборот ≈ 0.5% подъёма (≈0.2 мм у диффузора 38 мм;
-// винт упирается в косой срез золотника, поэтому подъём меньше шага резьбы). Сечение под
-// плоским золотником — сегмент круга (getThrottleArea), на штатных 0.8 оборота ≈1.4 мм² щели
-// плюс подсос мимо золотника.
-const IDLE_SCREW_PERCENT_PER_TURN = 0.5;
-
-function getIdleScrewTurns() {
-  const v = Number(idleScrewInput?.value);
-  return Number.isFinite(v) ? Math.max(0, Math.min(5, v)) : CARB_DEFAULTS.idleScrewTurns;
-}
-
-function getIdleThrottleBase() {
-  return (getIdleScrewTurns() * IDLE_SCREW_PERCENT_PER_TURN) / 100;
-}
 
 function getKickPressFromPointer(x, y) {
-  const kg = getKickGeom();
+  const kg = REG.getKickGeom();
   let angle = Math.atan2(y - kg.pivot.y, x - kg.pivot.x);
   // Угол относительно положения покоя в (−π, π]: рычаг YZ проходит через «назад» (±180°).
   let rel = angle - kg.rest;
@@ -353,12 +339,9 @@ function updateKickStarterDrag(x, y, nowMs) {
  */
 const KICK_PEDAL_SWING_RAD = 1.6;
 const KICK_GEAR_RATIO = 10.6;
-const KICK_LEG_TORQUE_MAX = 21;     // Н·м на коленвале
-const KICK_PEDAL_SPEED_MAX = 9;     // рад/с педали
-const KICK_LEG_GAIN = 2.0;          // Н·м на рад/с недогона: нога «держит» скорость педали
-const KICK_STROKE_MAX_S = 0.7;      // дольше нога педаль не давит
-const kickDrive = { budget: 0, omegaT: 0, tLeft: 0 };
-
+     // Н·м на коленвале
+const KICK_PEDAL_SPEED_MAX = 9;               // Н·м на рад/с недогона: нога «держит» скорость педали
+const KICK_STROKE_MAX_S = 0.7;      
 /** Добавить ход педали pedalRad (рад) при её скорости pedalSpeed (рад/с). */
 function addKickStroke(pedalRad, pedalSpeed) {
   const full = KICK_PEDAL_SWING_RAD * KICK_GEAR_RATIO;
@@ -367,58 +350,18 @@ function addKickStroke(pedalRad, pedalSpeed) {
   kickDrive.tLeft = KICK_STROKE_MAX_S;
 }
 
-/** Момент ноги на коленвале за физический подшаг, Н·м (omega — рад/с вала). */
-function kickStarterTorque(dt, omega) {
-  if (!(kickDrive.budget > 0) || !(kickDrive.tLeft > 0)) {
-    kickDrive.budget = 0;
-    return 0;
-  }
-  kickDrive.tLeft -= dt;
-  const wT = kickDrive.omegaT;
-  const engaged = omega < wT;
-  // Педаль идёт вместе с валом, пока храповик зацеплен, иначе — со скоростью ноги.
-  kickDrive.budget -= (engaged ? Math.max(0, omega) : wT) * dt;
-  if (!engaged) return 0;
-  return Math.min(KICK_LEG_TORQUE_MAX, KICK_LEG_GAIN * (wT - omega));
-}
 
 function releaseKickStarterHold() {
   kickStarter.isHolding = false;
 }
 
-function updateKickStarter(dt) {
-  if (!kickStarter.isHolding) {
-    kickStarter.press = Math.max(0, kickStarter.press - dt * 9.5);
-  }
-  kickStarter.flash = Math.max(0, kickStarter.flash - dt * 2.4);
-  // Складная педаль кикстартера YZ: откидывается, когда за рычаг берутся (мышь / K),
-  // и складывается обратно, когда рычаг вернулся вверх и его отпустили.
-  kickStarter.unfoldHoldT = Math.max(0, (kickStarter.unfoldHoldT || 0) - dt);
-  const want = kickStarter.isHolding || kickStarter.press > 0.03 || kickStarter.unfoldHoldT > 0;
-  const u = kickStarter.unfold || 0;
-  kickStarter.unfold = want ? Math.min(1, u + dt * 4.5) : Math.max(0, u - dt * 2.2);
-}
 
 /** true — в полной модели педаль ещё сложена (кикнуть нельзя). */
 function isKickPedalFolded() {
-  if (typeof isFullDrivetrainActive !== "function" || !isFullDrivetrainActive()) return false;
+  if (typeof REG.isFullDrivetrainActive !== "function" || !REG.isFullDrivetrainActive()) return false;
   return (kickStarter.unfold || 0) < 0.7;
 }
 
-function updateThrottleHandle(dt) {
-  const speed = getThrottleHandleSpeed();
-  const idle = getIdleThrottleBase();
-  let target = idle;
-  if (throttleHandle.isKeyHolding) target = 1;
-  else if (throttleHandle.isHolding) {
-    const p = throttleHandle.pointerTarget;
-    target = Number.isFinite(p) ? Math.max(idle, p) : 1;
-  }
-  const dir = target > throttleHandle.position ? 1 : -1;
-  const delta = speed * dt * dir;
-  if (dir > 0) throttleHandle.position = Math.min(target, throttleHandle.position + delta);
-  else throttleHandle.position = Math.max(target, throttleHandle.position + delta);
-}
 
 function closestPointOnSegment(px, py, ax, ay, bx, by) {
   const abx = bx - ax;
@@ -451,11 +394,18 @@ function getPistonSolidBounds(pistonY, radiusPad = 0) {
   const pistonInset = Math.max(6, Math.min(42, engineGeom.pistonInset ?? 18));
   const left = engineGeom.cylinderX + pistonInset - radiusPad;
   const right = engineGeom.cylinderX + engineGeom.cylinderW - pistonInset + radiusPad;
-  const top = pistonY - radiusPad;
+  // Днище выпуклое: над кромкой (pistonY) поднимается купол (cylinder-section.js).
+  const dome = REG.getCylinderSectionGeom().crownHeightPx;
+  const top = pistonY - dome - radiusPad;
   const bottom = pistonY + engineGeom.pistonHeight + radiusPad;
   const width = Math.max(6, right - left);
   const concavity = Math.max(0, Math.min(engineGeom.pistonHeight * 0.42, width * 0.28, 22));
-  return { left, right, top, bottom, concavity };
+  return { left, right, top, bottom, concavity, crownY: pistonY, pad: radiusPad };
+}
+
+/** Верх днища над точкой x для границ поршня (купол), с запасом pad. */
+function getPistonSolidTopYAtX(x, pistonSolid) {
+  return REG.getPistonCrownTopY(x, pistonSolid.crownY) - pistonSolid.pad;
 }
 
 function getPistonBottomYAtX(x, pistonSolid) {
@@ -467,53 +417,17 @@ function getPistonBottomYAtX(x, pistonSolid) {
 function isInsidePistonSolid(x, y, pistonSolid) {
   const { left, right, top, bottom } = pistonSolid;
   if (x < left || x > right || y < top || y > bottom) return false;
+  if (y < getPistonSolidTopYAtX(x, pistonSolid)) return false;
   return y <= getPistonBottomYAtX(x, pistonSolid);
 }
 
 function isInsideUnifiedGrayPath(x, y) {
-  if (!unifiedGrayPath) {
-    unifiedGrayPath = buildUnifiedGrayPath();
+  if (!REG.unifiedGrayPath) {
+    REG.unifiedGrayPath = buildUnifiedGrayPath();
   }
-  return Boolean(unifiedGrayHitCtx && unifiedGrayHitCtx.isPointInPath(unifiedGrayPath, x, y));
+  return Boolean(unifiedGrayHitCtx && unifiedGrayHitCtx.isPointInPath(REG.unifiedGrayPath, x, y));
 }
 
-function getPassThroughOpenings() {
-  const boreY = engineGeom.cylinderY + 18;
-  const boreH = engineGeom.cylinderH - 56;
-  const rightWallX = engineGeom.cylinderX + 16 + (engineGeom.cylinderW - 32);
-  const rightSpurW = Math.max(0, engineGeom.rightSpurW ?? 80);
-  const rightSpurH = Math.max(6, Math.min(boreH - 8, engineGeom.rightSpurH ?? 32));
-  const rightSpurHalfH = rightSpurH * 0.5;
-  const minRightSpurOffsetY = rightSpurHalfH + 2;
-  const maxRightSpurOffsetY = Math.max(minRightSpurOffsetY, boreH - rightSpurHalfH - 2);
-  const rightSpurOffsetY = Math.min(
-    maxRightSpurOffsetY,
-    Math.max(minRightSpurOffsetY, engineGeom.rightSpurOffsetY ?? 72)
-  );
-  const rightSpurCenterY = boreY + rightSpurOffsetY;
-  // Округление как в drawEngine(): окно в физике совпадает с нарисованным пикселем в пиксель.
-  const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
-  const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
-  const exhaustGapX = rightWallX + rightSpurW;
-  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
-
-  const intakeGapX = engineGeom.intakeRight + 1.5;
-  const intakeGapTopY = engineGeom.intakeTop;
-  const intakeGapBottomY = engineGeom.intakeBottom;
-
-  return {
-    // y1/y2 — кромки окна в зеркале цилиндра; outY1/outY2 — выход канала к трубе (канал
-    // расширяется вверх и вниз, см. EXHAUST_DUCT).
-    exhaust: {
-      x: exhaustGapX,
-      y1: rightSpurTopY,
-      y2: rightSpurBottomY,
-      outY1: rightSpurTopY - exFlare.up,
-      outY2: rightSpurBottomY + exFlare.down
-    },
-    intake: { x: intakeGapX, y1: intakeGapTopY, y2: intakeGapBottomY }
-  };
-}
 
 /**
  * Лепестковый клапан (V-образный пакет) в патрубке между карбюратором и картером.
@@ -549,7 +463,7 @@ function reedPetalShape(xi) {
 
 function drawReedValve() {
   const g = getReedCageGeometry();
-  const lift = Math.max(0, Math.min(1, gasModel.reed.x)) * g.maxLiftPx;
+  const lift = Math.max(0, Math.min(1, REG.gasModel.reed.x)) * g.maxLiftPx;
   const seatLen = Math.hypot(g.length, g.halfH);
   // Лепесток короче седла: конец не доходит до носа, чтобы было куда открываться.
   const petalLen = seatLen * 0.9;
@@ -591,7 +505,7 @@ function drawReedValve() {
 
     // Лепесток (стеклотекстолит): прижат у основания, конец поднимается на lift.
     // Сколотый/отломанный лепесток короче (wear.js).
-    const petalFrac = typeof getWearReedPetalFraction === "function" ? getWearReedPetalFraction(side) : 1;
+    const petalFrac = typeof REG.getWearReedPetalFraction === "function" ? REG.getWearReedPetalFraction(side) : 1;
     ctx.beginPath();
     for (let i = 0; i <= N; i += 1) {
       const xi = (i / N) * petalFrac;
@@ -644,144 +558,259 @@ function getTubeOutline(path, hw) {
   return { left, right };
 }
 
-function buildUnifiedGrayPath() {
-  const path = new Path2D();
+/**
+ * Раскладка газовых полостей разреза (цилиндр, канал выпуска, картер, впуск, перепуск):
+ * все точки, по которым строится единый контур. Потолок камеры — профиль головки
+ * (вытеснитель + чаша, cylinder-section.js), окно и канал выпуска — оттуда же.
+ */
+function getGrayBodyLayout() {
+  const sec = REG.getCylinderSectionGeom();
+  const ex = sec.exhaust;
   const cyl = engineGeom.cylinderX;
-  const cyt = engineGeom.cylinderY;
   const cylW = engineGeom.cylinderW;
-  const cylH = engineGeom.cylinderH;
   const ccx = engineGeom.crankcaseCx;
   const ccy = engineGeom.crankcaseCy;
   const gasR = engineGeom.crankcaseRx + 6;
-  const boreX = cyl + 16;
-  const boreY = cyt + 18;
-  const boreW = cylW - 32;
-  const boreH = cylH - 56;
-  const chamberLeftR = CHAMBER_TOP_LEFT_CORNER_RADIUS;
-  const chamberRightR = CHAMBER_TOP_RIGHT_CORNER_RADIUS;
-  const chamberLeftY = boreY + chamberLeftR;
-  const rightWallX = boreX + boreW;
-  const cylinderSkirtBottomY = cyt + cylH - 22;
-  const cylinderBottomLeftY = boreY + boreH;
-  const leftSpurUpperX = boreX;
-  const leftSpurLowerX = boreX;
-
-  const minSpurGap = 6;
-  const maxSpurGap = Math.max(minSpurGap, Math.round(cylinderBottomLeftY - chamberLeftY - 4));
-  const spurGapY = Math.min(maxSpurGap, Math.max(minSpurGap, engineGeom.spurGapY ?? 34));
-  const baseSpurCenterY = (chamberLeftY + cylinderBottomLeftY) * 0.5;
-  const minSpurCenterY = chamberLeftY + spurGapY * 0.5 + 2;
-  const maxSpurCenterY = cylinderBottomLeftY - spurGapY * 0.5 - 2;
-  const spurCenterY = Math.min(maxSpurCenterY, Math.max(minSpurCenterY, baseSpurCenterY + (engineGeom.spurOffsetY ?? 2)));
-  const leftSpurUpperY = Math.round(spurCenterY - spurGapY * 0.5);
-  const leftSpurLowerY = Math.round(spurCenterY + spurGapY * 0.5);
-
-  const rightSpurW = Math.max(0, engineGeom.rightSpurW ?? 80);
-  const rightSpurH = Math.max(6, Math.min(boreH - 8, engineGeom.rightSpurH ?? 32));
-  const rightSpurHalfH = rightSpurH * 0.5;
-  const minRightSpurOffsetY = rightSpurHalfH + 2;
-  const maxRightSpurOffsetY = Math.max(minRightSpurOffsetY, boreH - rightSpurHalfH - 2);
-  const rightSpurOffsetY = Math.min(maxRightSpurOffsetY, Math.max(minRightSpurOffsetY, engineGeom.rightSpurOffsetY ?? 72));
-  const rightSpurCenterY = boreY + rightSpurOffsetY;
-  const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
-  const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
-  const rightSpurOuterX = rightWallX + rightSpurW;
-  // Канал расширяется от окна к фланцу вверх и вниз (EXHAUST_DUCT в geometry-shared-config.js).
-  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
-  const rightSpurOutTopY = rightSpurTopY - exFlare.up;
-  const rightSpurOutBottomY = rightSpurBottomY + exFlare.down;
-  const rightSpurKneeX = rightWallX + rightSpurW * GeometrySharedConfig.EXHAUST_DUCT.kneeFrac;
-
+  const { boreX, boreY, boreW, boreH, rightWallX } = sec;
+  const cylinderSkirtBottomY = sec.baseY;
+  const chamberTop = sec.headProfile[0];
+  const tr = getTransferWindowBounds();
   const gasJoinAngle = 0.88;
-  const gasRightX = ccx + Math.cos(-gasJoinAngle) * gasR;
-  const gasRightY = ccy + Math.sin(-gasJoinAngle) * gasR;
   const intakeTopY = engineGeom.intakeTop;
   const intakeBottomY = engineGeom.intakeBottom;
   const intakeRightX = engineGeom.intakeRight + 1.5;
   const intakeTopLeftX = getCrankcaseGasLeftBoundaryX(intakeTopY - 2, 0);
-  const dyNorm = Math.max(-1, Math.min(1, ((intakeBottomY + 18) - ccy) / gasR));
-  const crankcaseArcEndAngle = Math.min(Math.PI + gasJoinAngle, Math.PI - Math.asin(dyNorm));
-
+  const intakeBottomLeftX = getCrankcaseGasLeftBoundaryX(intakeBottomY + 18, 0);
+  const hasIntake = Number.isFinite(intakeTopLeftX)
+    && Number.isFinite(intakeBottomLeftX)
+    && (intakeTopLeftX > intakeRightX + 1 || intakeBottomLeftX > intakeRightX + 1);
+  const dyNorm = Math.max(-1, Math.min(1, (intakeBottomY + 18 - ccy) / gasR));
   const purgePath = engineGeom.purgePath || engineGeom.transferPath || [];
   const purgeHalf = Math.max(4, (engineGeom.purgeHalfWidth ?? engineGeom.transferHalfWidth ?? 15));
-  const tube = getTubeOutline(purgePath, purgeHalf);
+  return {
+    sec, ex, cyl, cylW, ccx, ccy, gasR, boreX, boreY, boreW, boreH, rightWallX, cylinderSkirtBottomY,
+    chamberTop, leftSpurUpperY: tr.top, leftSpurLowerY: tr.bottom,
+    gasJoinAngle,
+    gasRightX: ccx + Math.cos(-gasJoinAngle) * gasR,
+    gasRightY: ccy + Math.sin(-gasJoinAngle) * gasR,
+    crankcaseArcEndAngle: Math.min(Math.PI + gasJoinAngle, Math.PI - Math.asin(dyNorm)),
+    intakeTopY, intakeBottomY, intakeRightX, intakeTopLeftX, hasIntake,
+    tube: getTubeOutline(purgePath, purgeHalf)
+  };
+}
 
-  path.moveTo(boreX, chamberLeftY);
-  path.quadraticCurveTo(boreX, boreY, boreX + chamberLeftR, boreY);
-  path.lineTo(boreX + boreW - chamberRightR, boreY);
-  path.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightR);
-  path.lineTo(rightWallX, rightSpurTopY);
-  path.lineTo(rightSpurKneeX, rightSpurOutTopY);
-  path.lineTo(rightSpurOuterX, rightSpurOutTopY);
-  path.lineTo(rightSpurOuterX, rightSpurOutBottomY);
-  path.lineTo(rightSpurKneeX, rightSpurOutBottomY);
-  path.lineTo(rightWallX, rightSpurBottomY);
-  path.lineTo(rightWallX, boreY + boreH);
-  path.lineTo(cyl + cylW - 22, cylinderSkirtBottomY);
-  path.lineTo(gasRightX, gasRightY);
-  path.arc(ccx, ccy, gasR, -gasJoinAngle, crankcaseArcEndAngle, false);
-  if (Number.isFinite(intakeTopLeftX)) {
-    path.lineTo(intakeRightX, intakeBottomY);
-    path.lineTo(intakeRightX, intakeTopY);
-    path.lineTo(intakeTopLeftX, intakeTopY - 2);
+/**
+ * Единый контур газовых полостей в target (ctx или Path2D). stroke = true — для обводки стенок:
+ * срезы канала выпуска и впуска не замыкаются (там газ уходит в трубу и карбюратор).
+ */
+function traceEngineGrayBody(target, stroke, L = getGrayBodyLayout()) {
+  const t = target;
+  const { ex, boreX, boreY, boreH, rightWallX, cyl, cylW, cylinderSkirtBottomY, chamberTop } = L;
+  const sleeve = 22;
+  t.moveTo(chamberTop.x, chamberTop.y);
+  const prof = L.sec.headProfile;
+  for (let i = 1; i < prof.length; i += 1) t.lineTo(prof[i].x, prof[i].y);
+  t.lineTo(rightWallX, ex.top);
+  t.lineTo(ex.kneeX, ex.outTop);
+  t.lineTo(ex.outerX, ex.outTop);
+  if (stroke) t.moveTo(ex.outerX, ex.outBottom); else t.lineTo(ex.outerX, ex.outBottom);
+  t.lineTo(ex.kneeX, ex.outBottom);
+  t.lineTo(rightWallX, ex.bottom);
+  t.lineTo(rightWallX, boreY + boreH);
+  t.lineTo(cyl + cylW - sleeve, cylinderSkirtBottomY);
+  t.lineTo(L.gasRightX, L.gasRightY);
+  t.arc(L.ccx, L.ccy, L.gasR, -L.gasJoinAngle, L.crankcaseArcEndAngle, false);
+  if (L.hasIntake) {
+    t.lineTo(L.intakeRightX, L.intakeBottomY);
+    if (stroke) t.moveTo(L.intakeRightX, L.intakeTopY); else t.lineTo(L.intakeRightX, L.intakeTopY);
+    t.lineTo(L.intakeTopLeftX, L.intakeTopY - 2);
   }
-  if (tube) {
+  const tube = L.tube;
+  if (tube && tube.right.length >= 2 && tube.left.length >= 2) {
     const { left, right } = tube;
-    path.lineTo(right[0], right[1]);
-    for (let i = 2; i < right.length; i += 2) path.lineTo(right[i], right[i + 1]);
-    if (right.length >= 2 && left.length >= 2) {
-      const leftExitX = left[left.length - 2];
-      const leftExitY = left[left.length - 1];
-      const leftPreExitX = left.length >= 4 ? left[left.length - 4] : leftExitX;
-      const leftPreExitY = left.length >= 4 ? left[left.length - 3] : leftExitY;
-      path.lineTo(leftSpurUpperX, leftSpurUpperY);
-      path.lineTo(boreX, chamberLeftY);
-      path.lineTo(leftPreExitX, leftPreExitY);
-      for (let i = left.length - 6; i >= 0; i -= 2) path.lineTo(left[i], left[i + 1]);
-      path.lineTo(cyl + 22, cylinderSkirtBottomY);
-      path.lineTo(boreX, boreY + boreH);
-      path.lineTo(leftSpurLowerX, leftSpurLowerY);
-      path.lineTo(leftExitX, leftExitY);
-      path.lineTo(leftPreExitX, leftPreExitY);
-    }
+    t.lineTo(right[0], right[1]);
+    for (let i = 2; i < right.length; i += 2) t.lineTo(right[i], right[i + 1]);
+    const leftExitX = left[left.length - 2];
+    const leftExitY = left[left.length - 1];
+    const leftPreExitX = left.length >= 4 ? left[left.length - 4] : leftExitX;
+    const leftPreExitY = left.length >= 4 ? left[left.length - 3] : leftExitY;
+    t.lineTo(boreX, L.leftSpurUpperY);
+    t.lineTo(boreX, chamberTop.y);
+    if (stroke) t.moveTo(leftPreExitX, leftPreExitY); else t.lineTo(leftPreExitX, leftPreExitY);
+    for (let i = left.length - 6; i >= 0; i -= 2) t.lineTo(left[i], left[i + 1]);
+    t.lineTo(cyl + sleeve, cylinderSkirtBottomY);
+    t.lineTo(boreX, boreY + boreH);
+    t.lineTo(boreX, L.leftSpurLowerY);
+    t.lineTo(leftExitX, leftExitY);
+    t.lineTo(leftPreExitX, leftPreExitY);
   } else {
-    path.lineTo(cyl + 22, cylinderSkirtBottomY);
-    path.lineTo(boreX, boreY + boreH);
-    path.lineTo(leftSpurLowerX, leftSpurLowerY);
-    path.lineTo(leftSpurUpperX, leftSpurUpperY);
+    t.lineTo(cyl + sleeve, cylinderSkirtBottomY);
+    t.lineTo(boreX, boreY + boreH);
+    t.lineTo(boreX, L.leftSpurLowerY);
+    t.lineTo(boreX, L.leftSpurUpperY);
+    t.lineTo(chamberTop.x, chamberTop.y);
   }
-  path.lineTo(boreX, chamberLeftY);
-  path.closePath();
+  if (!stroke) {
+    t.lineTo(chamberTop.x, chamberTop.y);
+    t.closePath();
+  }
+}
+
+function buildUnifiedGrayPath() {
+  const path = new Path2D();
+  traceEngineGrayBody(path, false);
   return path;
 }
 
 function isInsideSolidMechanicsAt(x, y, pistonY) {
-  if (isInsidePistonSolid(x, y, getPistonSolidBounds(pistonY, 0))) return true;
+  // Разборка (assembly-physics.js): снятого поршня / коленвала в полостях нет.
+  const mask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  if ((!mask || mask.pistonGuided) && isInsidePistonSolid(x, y, getPistonSolidBounds(pistonY, 0))) return true;
+  if (mask && mask.noCrank) return false;
   const dx = x - engineGeom.crankcaseCx;
   const dy = y - engineGeom.crankcaseCy;
   const crankBarrierR = Math.max(8, engineGeom.crankRadius - 6);
   return (dx * dx + dy * dy) <= (crankBarrierR * crankBarrierR);
 }
 
+/**
+ * Карта давления: каждая область газа (впуск, картер, цилиндр, выпуск) залита сплошным цветом
+ * по своему давлению из 0D-модели — по настоящим контурам полостей, без клеток сетки.
+ * Границы областей те же, что у поля течения (classifyFlowRegionAt): зеркало цилиндра, кромка поршня,
+ * лепестковый пакет; поршень и щёки коленвала вырезаются. Рисуется в отдельный слой, чтобы
+ * области не накладывались друг на друга полупрозрачностью.
+ */
+let pressureLayer = null;
 function drawPressureField() {
-  const { cols, rows, cell, values, mask } = pressureField;
-  if (!values || !mask) return;
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < cols; x += 1) {
-      const idx = y * cols + x;
-      if (!mask[idx]) continue;
-      const p = values[idx];
-      if (Math.abs(p) < 0.006) continue;
-      const alpha = Math.min(0.88, 0.08 + Math.abs(p) * 0.46 * PRESSURE_VISUAL_GAIN);
-      ctx.fillStyle = p > 0 ? `rgba(255, 72, 58, ${alpha})` : `rgba(58, 132, 255, ${alpha})`;
-      ctx.fillRect(x * cell + 1, y * cell + 1, Math.max(1, cell - 2), Math.max(1, cell - 2));
-    }
+  if (!REG.gasModel.initialized || !REG.gasModel.vol) return;
+  if (!REG.unifiedGrayPath) REG.unifiedGrayPath = buildUnifiedGrayPath();
+  const vol = REG.gasModel.vol;
+  const colorOf = (p) => {
+    const g = p / REG.P_AMB - 1;
+    if (Math.abs(g) < 0.006) return null;
+    const alpha = Math.min(0.88, 0.08 + Math.abs(g) * 0.46 * PRESSURE_VISUAL_GAIN);
+    return g > 0 ? `rgba(255, 72, 58, ${alpha})` : `rgba(58, 132, 255, ${alpha})`;
+  };
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (!pressureLayer || pressureLayer.width !== W || pressureLayer.height !== H) {
+    pressureLayer = document.createElement("canvas");
+    pressureLayer.width = W;
+    pressureLayer.height = H;
   }
+  const g = pressureLayer.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.clearRect(0, 0, W, H);
+  g.setTransform(ctx.getTransform());
+  const BIG = 1e5;
+  // Область = пересечение клипов; закрашенное раньше под ней стирается (последняя область главнее).
+  const paint = (clips, color) => {
+    g.save();
+    for (const clip of clips) {
+      g.beginPath();
+      clip();
+      g.clip();
+    }
+    g.clearRect(-BIG, -BIG, 2 * BIG, 2 * BIG);
+    if (color) {
+      g.fillStyle = color;
+      g.fillRect(-BIG, -BIG, 2 * BIG, 2 * BIG);
+    }
+    g.restore();
+  };
+  const rect = (x0, y0, x1, y1) => () => g.rect(x0, y0, x1 - x0, y1 - y0);
+  const clipGray = (extra) => {
+    g.save();
+    g.clip(REG.unifiedGrayPath);
+    if (extra) {
+      g.beginPath();
+      extra();
+      g.clip();
+    }
+    g.clearRect(-BIG, -BIG, 2 * BIG, 2 * BIG);
+  };
+  const fillHere = (color) => {
+    if (color) {
+      g.fillStyle = color;
+      g.fillRect(-BIG, -BIG, 2 * BIG, 2 * BIG);
+    }
+    g.restore();
+  };
+  const cIntake = colorOf(vol.intake.p);
+  const cCrank = colorOf(vol.crank.p);
+  const cCyl = colorOf(vol.cyl.p);
+  const cExhaust = colorOf(vol.exhaust.p);
+  const runner = REG.getIntakeRunnerBounds();
+  const pipe = REG.getExhaustPipeBounds();
+  const pistonY = getPistonY();
+  const boreLeft = engineGeom.cylinderX + 16;
+  const boreRight = engineGeom.cylinderX + engineGeom.cylinderW - 16;
+  const boreBottom = engineGeom.cylinderY + 18 + engineGeom.cylinderH - 56;
+
+  // Патрубок впуска за золотником и выпускной канал до трубы (вне серого контура).
+  paint([rect(runner.left, runner.top, runner.right, runner.bottom)], cIntake);
+  paint([rect(pipe.startX, pipe.top, pipe.exitX, pipe.bottom)], cExhaust);
+  // Внутри серого контура: картер → цилиндр над поршнем → выпускной патрубок → лепестковый пакет.
+  clipGray(null);
+  fillHere(cCrank);
+  clipGray(rect(boreLeft, -BIG, BIG, pistonY));
+  fillHere(cCyl);
+  clipGray(rect(boreRight, -BIG, BIG, boreBottom));
+  fillHere(cExhaust);
+  // Окно выпуска занимает дугу зеркала: в проекции оно начинается внутри цилиндра (x = ось + R·cos α).
+  {
+    const exw = REG.getCylinderSectionGeom().exhaust;
+    clipGray(rect(exw.winX0, exw.top, boreRight, exw.bottom));
+    fillHere(cExhaust);
+  }
+  {
+    const rg = getReedCageGeometry();
+    clipGray(() => {
+      g.moveTo(rg.baseX, rg.midY - rg.halfH);
+      g.lineTo(rg.noseX, rg.midY);
+      g.lineTo(rg.baseX, rg.midY + rg.halfH);
+      g.closePath();
+    });
+    fillHere(cIntake);
+  }
+  // Твёрдые детали: поршень (с вогнутой юбкой) и щёки коленвала.
+  g.save();
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "#000";
+  const ps = getPistonSolidBounds(pistonY, 0);
+  g.beginPath();
+  g.moveTo(ps.left, pistonY);
+  for (let i = 1; i <= 12; i += 1) {
+    const x = ps.left + ((ps.right - ps.left) * i) / 12;
+    g.lineTo(x, REG.getPistonCrownTopY(x, pistonY));
+  }
+  g.lineTo(ps.right, ps.bottom);
+  g.quadraticCurveTo((ps.left + ps.right) * 0.5, ps.bottom - 2 * ps.concavity, ps.left, ps.bottom);
+  g.closePath();
+  const asmMask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  if (!asmMask || asmMask.pistonGuided) g.fill();
+  if (!asmMask || !asmMask.noCrank) {
+    g.beginPath();
+    g.arc(engineGeom.crankcaseCx, engineGeom.crankcaseCy, Math.max(8, engineGeom.crankRadius - 6), 0, Math.PI * 2);
+    g.fill();
+  }
+  // Снятые головка / цилиндр: там, где они были, газа больше нет — атмосфера.
+  if (asmMask && (asmMask.noHead || asmMask.noCylinder)) {
+    const r = REG.getIntakeRunnerBounds();
+    g.beginPath();
+    g.rect(-BIG, -BIG, 2 * BIG, BIG + (asmMask.noCylinder ? asmMask.deckY : asmMask.jointY));
+    if (asmMask.noCylinder) g.rect(r.left - 40, r.top - 4, r.right - r.left + 80, r.bottom - r.top + 8);
+    g.fill("evenodd");
+  }
+  g.restore();
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(pressureLayer, 0, 0);
+  ctx.restore();
 }
 
-function angleToDegrees(angle) {
-  return (angle * 180 / Math.PI + 360) % 360;
-}
 
 function isAngleBetween(deg, start, end) {
   if (start <= end) return deg >= start && deg <= end;
@@ -794,26 +823,6 @@ function isExhaustOpen(angleDeg) {
   return getPortOpenFractions(getPistonY()).exFrac > 0.02;
 }
 
-// Real transfer window in the bore wall — same formulas as the left spur in buildUnifiedGrayPath().
-// (Previously the purge-path head Y was used, which lies below the piston crown at BDC,
-// so the transfer port never opened.)
-function getTransferWindowBounds() {
-  const boreY = engineGeom.cylinderY + 18;
-  const boreH = engineGeom.cylinderH - 56;
-  const chamberLeftY = boreY + CHAMBER_TOP_LEFT_CORNER_RADIUS;
-  const cylinderBottomLeftY = boreY + boreH;
-  const minSpurGap = 6;
-  const maxSpurGap = Math.max(minSpurGap, Math.round(cylinderBottomLeftY - chamberLeftY - 4));
-  const spurGapY = Math.min(maxSpurGap, Math.max(minSpurGap, engineGeom.spurGapY ?? 34));
-  const baseSpurCenterY = (chamberLeftY + cylinderBottomLeftY) * 0.5;
-  const minSpurCenterY = chamberLeftY + spurGapY * 0.5 + 2;
-  const maxSpurCenterY = cylinderBottomLeftY - spurGapY * 0.5 - 2;
-  const spurCenterY = Math.min(maxSpurCenterY, Math.max(minSpurCenterY, baseSpurCenterY + (engineGeom.spurOffsetY ?? 2)));
-  return {
-    top: Math.round(spurCenterY - spurGapY * 0.5),
-    bottom: Math.round(spurCenterY + spurGapY * 0.5)
-  };
-}
 
 function isTransferOpen(angleDeg) {
   void angleDeg;
@@ -821,17 +830,6 @@ function isTransferOpen(angleDeg) {
   return getPortOpenFractions(getPistonY()).trFrac > 0.02;
 }
 
-function getPistonY() {
-  const crankOffsetRad = ((engineGeom.crankPinAngleOffsetDeg ?? 0) * Math.PI) / 180;
-  const crankAngle = engine.crankAngle + crankOffsetRad;
-  const rodX = engineGeom.cylinderX + engineGeom.cylinderW * 0.5 + (engineGeom.rodXOffset ?? 0);
-  const pinX = engineGeom.crankcaseCx + Math.sin(crankAngle) * engineGeom.crankRadius;
-  const pinY = engineGeom.crankcaseCy - Math.cos(crankAngle) * engineGeom.crankRadius;
-  const dx = rodX - pinX;
-  const reach = Math.sqrt(Math.max(1, engineGeom.rodLength * engineGeom.rodLength - dx * dx));
-  const wristY = pinY - reach;
-  return wristY - (engineGeom.pistonPinH ?? engineGeom.pistonHeight);
-}
 
 function isInsideTopRoundedChamber(x, y, left, right, top, leftCornerR, rightCornerR) {
   if (x < left || x > right || y < top) return false;
@@ -911,28 +909,17 @@ function currentPhaseName(angleDeg) {
   const trOpen = isTransferOpen(angleDeg);
   if (exOpen && trOpen) return "Продувка";
   if (exOpen) return angleDeg < 180 ? "Выпуск (свободный выхлоп)" : "Дозарядка / выброс";
-  if (gasModel.burn.active) return "Горение";
+  if (REG.gasModel.burn.active) return "Горение";
   if (angleDeg < 180) return "Рабочий ход";
   return "Сжатие";
 }
 
-function getThrottle() {
-  return throttleHandle.position;
-}
 
 function getAirFuelRatioFromCounts(airCount, fuelCount) {
   if (fuelCount <= 0) return Infinity;
   return airCount / fuelCount;
 }
 
-function recordChamberRatioSample(airFuelRatio, sampleTimeMs) {
-  if (!Number.isFinite(airFuelRatio) || airFuelRatio <= 0) return;
-  engine.chamberRatioSamples.push({ timeMs: sampleTimeMs, ratio: airFuelRatio });
-  const minTimeMs = sampleTimeMs - CHAMBER_RATIO_AVG_WINDOW_MS;
-  while (engine.chamberRatioSamples.length > 0 && engine.chamberRatioSamples[0].timeMs < minTimeMs) {
-    engine.chamberRatioSamples.shift();
-  }
-}
 
 function getAverageChamberAirFuelRatio(currentTimeMs) {
   const minTimeMs = currentTimeMs - CHAMBER_RATIO_AVG_WINDOW_MS;
@@ -946,7 +933,9 @@ function getAverageChamberAirFuelRatio(currentTimeMs) {
 
 function getPortOpenFractions(pistonY) {
   const ex = getPassThroughOpenings().exhaust;
-  const { top: trTop, bottom: trBottom } = getTransferWindowBounds();
+  const { bottom: trBottom } = getTransferWindowBounds();
+  // Перепуск открыт, как только открылось первое из окон (A, B или бустер).
+  const trTop = getTransferPortLayout().topMin;
   const exFrac = clamp01((pistonY - ex.y1) / Math.max(1, ex.y2 - ex.y1));
   const trFrac = clamp01((pistonY - trTop) / Math.max(1, trBottom - trTop));
   return { exFrac, trFrac };
@@ -997,331 +986,183 @@ function drawBackground() {
   ctx.drawImage(backgroundCache.canvas, 0, 0);
 }
 
-function drawEngine(angleDeg) {
-  const { cylinderX, cylinderY, cylinderW, cylinderH } = engineGeom;
+/**
+ * Боковые перепускные окна (A — главные, B — вспомогательные) на задней половине зеркала,
+ * видимой в разрезе. Канал за стенкой — пунктиром (скрытые линии). Пока окно открыто и газ идёт
+ * в цилиндр, из окна видна стрелка струи в проекции на плоскость рисунка.
+ */
+function drawSideTransferPorts(skirtBottomY) {
+  const layout = getTransferPortLayout();
+  const boreLeft = engineGeom.cylinderX + 16;
+  const boreRight = boreLeft + engineGeom.cylinderW - 32;
+  const ducts = REG.gasModel.initialized ? REG.gasModel.trDucts : [];
   const pistonY = getPistonY();
-  const exOpen = isExhaustOpen(angleDeg);
-  const trOpen = isTransferOpen(angleDeg);
-  const cylHeadShoulderY = cylinderY + 40;
-  const cylHeadTopY = cylinderY + 12;
-
-  // Unified engine body: one shape visually (cylinder + neck + crankcase)
-  const neckTop = cylinderY + cylinderH - 22;
-  const neckBottom = engineGeom.crankcaseCy - engineGeom.crankcaseRy - 10;
-  const neckLeft = engineGeom.crankcaseCx - 82;
-  const neckRight = engineGeom.crankcaseCx + 82;
-  const outerR = engineGeom.crankcaseRx + 10;
-  const boreX = cylinderX + 16;
-  const boreY = cylinderY + 18;
-  const boreW = cylinderW - 32;
-  const boreH = cylinderH - 56;
-  const chamberLeftCornerR = CHAMBER_TOP_LEFT_CORNER_RADIUS;
-  const chamberRightCornerR = CHAMBER_TOP_RIGHT_CORNER_RADIUS;
-
-  // Только серая зона (газовый объем), контур синхронизирован с geometry-editor.
-  const chamberLeftY = boreY + chamberLeftCornerR;
-  const cylinderBottomLeftY = boreY + boreH;
-  const leftSpurUpperX = boreX;
-  const leftSpurLowerX = boreX;
-  const minSpurGap = 6;
-  const maxSpurGap = Math.max(minSpurGap, Math.round(cylinderBottomLeftY - chamberLeftY - 4));
-  const requestedSpurGap = engineGeom.spurGapY ?? 34;
-  const spurGapY = Math.min(maxSpurGap, Math.max(minSpurGap, requestedSpurGap));
-  const baseSpurCenterY = (chamberLeftY + cylinderBottomLeftY) * 0.5;
-  const requestedSpurOffsetY = engineGeom.spurOffsetY ?? 2;
-  const minSpurCenterY = chamberLeftY + spurGapY * 0.5 + 2;
-  const maxSpurCenterY = cylinderBottomLeftY - spurGapY * 0.5 - 2;
-  const spurCenterY = Math.min(maxSpurCenterY, Math.max(minSpurCenterY, baseSpurCenterY + requestedSpurOffsetY));
-  const leftSpurUpperY = Math.round(spurCenterY - spurGapY * 0.5);
-  const leftSpurLowerY = Math.round(spurCenterY + spurGapY * 0.5);
-
-  const gasJoinAngle = 0.88;
-  const gasR = engineGeom.crankcaseRx + 6;
-  const gasRightJoinX = engineGeom.crankcaseCx + Math.cos(-gasJoinAngle) * gasR;
-  const gasRightJoinY = engineGeom.crankcaseCy + Math.sin(-gasJoinAngle) * gasR;
-  const rightWallX = boreX + boreW;
-  const rightSpurW = Math.max(0, engineGeom.rightSpurW ?? 80);
-  const rightSpurH = Math.max(6, Math.min(boreH - 8, engineGeom.rightSpurH ?? 32));
-  const rightSpurHalfH = rightSpurH * 0.5;
-  const minRightSpurOffsetY = rightSpurHalfH + 2;
-  const maxRightSpurOffsetY = Math.max(minRightSpurOffsetY, boreH - rightSpurHalfH - 2);
-  const rightSpurOffsetY = Math.min(
-    maxRightSpurOffsetY,
-    Math.max(minRightSpurOffsetY, engineGeom.rightSpurOffsetY ?? 72)
-  );
-  const rightSpurCenterY = boreY + rightSpurOffsetY;
-  const rightSpurTopY = Math.round(rightSpurCenterY - rightSpurHalfH);
-  const rightSpurBottomY = Math.round(rightSpurCenterY + rightSpurHalfH);
-  const rightSpurOuterX = rightWallX + rightSpurW;
-  // Канал расширяется от окна к фланцу вверх и вниз (EXHAUST_DUCT в geometry-shared-config.js).
-  const exFlare = GeometrySharedConfig.getExhaustDuctFlareSplitPx(rightSpurBottomY - rightSpurTopY, engineGeom.exhaustFlare);
-  const rightSpurOutTopY = rightSpurTopY - exFlare.up;
-  const rightSpurOutBottomY = rightSpurBottomY + exFlare.down;
-  const rightSpurKneeX = rightWallX + rightSpurW * GeometrySharedConfig.EXHAUST_DUCT.kneeFrac;
-  const cylinderSkirtBottomY = cylinderY + cylinderH - 22;
-  const intakeRightX = engineGeom.intakeRight + 1.5;
-  const intakeTopY = engineGeom.intakeTop;
-  const intakeBottomY = engineGeom.intakeBottom;
-  const intakeTopLeftX = getCrankcaseGasLeftBoundaryX(intakeTopY - 2, 0);
-  const intakeBottomLeftX = getCrankcaseGasLeftBoundaryX(intakeBottomY + 18, 0);
-  const hasIntake = Number.isFinite(intakeTopLeftX)
-    && Number.isFinite(intakeBottomLeftX)
-    && (intakeTopLeftX > intakeRightX + 1 || intakeBottomLeftX > intakeRightX + 1);
-
-  const sleeveL = 22;
-  const sleeveR = 22;
-
-  const getTransferTubeOutline = () => {
-    const path = engineGeom.purgePath || engineGeom.transferPath;
-    const hw = engineGeom.purgeHalfWidth ?? engineGeom.transferHalfWidth ?? 15;
-    if (!path || path.length < 2 || hw <= 0) return null;
-    const left = [], right = [];
-    for (let i = 0; i < path.length - 1; i++) {
-      const a = path[i], b = path[i + 1];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 0.0001;
-      const nx = -dy / len * hw, ny = dx / len * hw;
-      if (i === 0) {
-        left.push(a.x + nx, a.y + ny);
-        right.push(a.x - nx, a.y - ny);
-      }
-      left.push(b.x + nx, b.y + ny);
-      right.push(b.x - nx, b.y - ny);
+  ctx.save();
+  for (let i = 0; i < layout.ports.length; i += 1) {
+    const p = layout.ports[i];
+    if (p.inPlane || p.halfWPx < 1) continue;
+    const x0 = Math.max(boreLeft + 1, p.x - p.halfWPx);
+    const x1 = Math.min(boreRight - 1, p.x + p.halfWPx);
+    if (x1 - x0 < 1) continue;
+    const h = p.bottom - p.top;
+    // Канал за стенкой: от окна вниз к картеру.
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(170, 196, 226, 0.28)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, p.top);
+    ctx.lineTo(x0 - 3, skirtBottomY + 14);
+    ctx.moveTo(x1, p.top);
+    ctx.lineTo(x1 + 3, skirtBottomY + 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Окно — углубление в стенке: тёмное, со светлой нижней кромкой (свет сверху).
+    const grad = ctx.createLinearGradient(0, p.top, 0, p.bottom);
+    grad.addColorStop(0, "#262c35");
+    grad.addColorStop(1, "#353d48");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    REG.roundRectPath(x0, p.top, x1 - x0, h, Math.min(3, 0.25 * (x1 - x0)));
+    ctx.fill();
+    ctx.strokeStyle = "rgba(150, 170, 196, 0.55)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    // Подпись окна мелко, у верхней кромки.
+    ctx.fillStyle = "rgba(200, 214, 232, 0.55)";
+    ctx.font = "8px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(p.key, 0.5 * (x0 + x1), p.top - 1);
+    // Струя: только пока окно открыто поршнем и газ идёт в цилиндр.
+    const d = ducts[i];
+    const open = pistonY > p.top + 0.5;
+    const flow = d && open ? d.mdot : 0;
+    if (flow > 1e-4) {
+      const k = Math.min(1, flow / 0.06);
+      const theta = ((p.azDeg + 180 - p.aimDeg) * Math.PI) / 180;
+      const up = (p.upDeg * Math.PI) / 180;
+      const jx = Math.cos(theta) * Math.cos(up);
+      const jy = -Math.sin(up);
+      const n = Math.hypot(jx, jy) || 1;
+      const len = 10 + 26 * k;
+      const ax = 0.5 * (x0 + x1);
+      const ay = Math.min(pistonY - 3, 0.5 * (p.top + Math.min(p.bottom, pistonY)));
+      const bx = ax + (jx / n) * len;
+      const by = ay + (jy / n) * len;
+      ctx.strokeStyle = `rgba(120, 236, 170, ${0.25 + 0.55 * k})`;
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      const ang = Math.atan2(by - ay, bx - ax);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - 5 * Math.cos(ang - 0.45), by - 5 * Math.sin(ang - 0.45));
+      ctx.lineTo(bx - 5 * Math.cos(ang + 0.45), by - 5 * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fill();
     }
-    return { left, right };
-  };
-
-  const drawGrayFillPath = () => {
-    ctx.moveTo(boreX, boreY + chamberLeftCornerR);
-    ctx.quadraticCurveTo(boreX, boreY, boreX + chamberLeftCornerR, boreY);
-    ctx.lineTo(boreX + boreW - chamberRightCornerR, boreY);
-    ctx.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightCornerR);
-    ctx.lineTo(rightWallX, rightSpurTopY);
-    ctx.lineTo(rightSpurKneeX, rightSpurOutTopY);
-    ctx.lineTo(rightSpurOuterX, rightSpurOutTopY);
-    ctx.lineTo(rightSpurOuterX, rightSpurOutBottomY);
-    ctx.lineTo(rightSpurKneeX, rightSpurOutBottomY);
-    ctx.lineTo(rightWallX, rightSpurBottomY);
-    ctx.lineTo(rightWallX, boreY + boreH);
-    ctx.lineTo(cylinderX + cylinderW - sleeveR, cylinderSkirtBottomY);
-    ctx.lineTo(gasRightJoinX, gasRightJoinY);
-    const dyNorm = Math.max(-1, Math.min(1, (intakeBottomY + 18 - engineGeom.crankcaseCy) / gasR));
-    const crankcaseArcEndAngle = Math.min(Math.PI + gasJoinAngle, Math.PI - Math.asin(dyNorm));
-    ctx.arc(engineGeom.crankcaseCx, engineGeom.crankcaseCy, gasR, -gasJoinAngle, crankcaseArcEndAngle, false);
-    if (hasIntake) {
-      ctx.lineTo(intakeRightX, intakeBottomY);
-      ctx.lineTo(intakeRightX, intakeTopY);
-      ctx.lineTo(intakeTopLeftX, intakeTopY - 2);
-    }
-    const tube = getTransferTubeOutline();
-    if (tube) {
-      const { left, right } = tube;
-      ctx.lineTo(right[0], right[1]);
-      for (let i = 2; i < right.length; i += 2) ctx.lineTo(right[i], right[i + 1]);
-      if (right.length >= 2 && left.length >= 2) {
-        const leftExitX = left[left.length - 2];
-        const leftExitY = left[left.length - 1];
-        const leftPreExitX = left.length >= 4 ? left[left.length - 4] : leftExitX;
-        const leftPreExitY = left.length >= 4 ? left[left.length - 3] : leftExitY;
-
-        ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-        ctx.lineTo(boreX, chamberLeftY);
-        ctx.lineTo(leftPreExitX, leftPreExitY);
-        for (let i = left.length - 6; i >= 0; i -= 2) ctx.lineTo(left[i], left[i + 1]);
-        ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-        ctx.lineTo(boreX, boreY + boreH);
-        ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-        ctx.lineTo(leftExitX, leftExitY);
-        ctx.lineTo(leftPreExitX, leftPreExitY);
-      } else {
-        ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-        ctx.lineTo(boreX, boreY + boreH);
-        ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-        ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-      }
-    } else {
-      ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-      ctx.lineTo(boreX, boreY + boreH);
-      ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-      ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-    }
-    ctx.lineTo(boreX, chamberLeftY);
-    ctx.closePath();
-  };
-
-  const drawGrayStrokePath = () => {
-    ctx.moveTo(boreX, chamberLeftY);
-    ctx.quadraticCurveTo(boreX, boreY, boreX + chamberLeftCornerR, boreY);
-    ctx.lineTo(boreX + boreW - chamberRightCornerR, boreY);
-    ctx.quadraticCurveTo(rightWallX, boreY, rightWallX, boreY + chamberRightCornerR);
-    ctx.lineTo(rightWallX, rightSpurTopY);
-    ctx.lineTo(rightSpurKneeX, rightSpurOutTopY);
-    ctx.lineTo(rightSpurOuterX, rightSpurOutTopY);
-    // Сквозной внешний край Выпуска: без замыкающей вертикали.
-    ctx.moveTo(rightSpurOuterX, rightSpurOutBottomY);
-    ctx.lineTo(rightSpurKneeX, rightSpurOutBottomY);
-    ctx.lineTo(rightWallX, rightSpurBottomY);
-    ctx.lineTo(rightWallX, boreY + boreH);
-    ctx.lineTo(cylinderX + cylinderW - sleeveR, cylinderSkirtBottomY);
-    ctx.lineTo(gasRightJoinX, gasRightJoinY);
-    const dyNorm = Math.max(-1, Math.min(1, (intakeBottomY + 18 - engineGeom.crankcaseCy) / gasR));
-    const crankcaseArcEndAngle = Math.min(Math.PI + gasJoinAngle, Math.PI - Math.asin(dyNorm));
-    ctx.arc(engineGeom.crankcaseCx, engineGeom.crankcaseCy, gasR, -gasJoinAngle, crankcaseArcEndAngle, false);
-    if (hasIntake) {
-      ctx.lineTo(intakeRightX, intakeBottomY);
-      // Сквозной правый край Впуска: без замыкающей вертикали.
-      ctx.moveTo(intakeRightX, intakeTopY);
-      ctx.lineTo(intakeTopLeftX, intakeTopY - 2);
-    }
-    const tube = getTransferTubeOutline();
-    if (tube) {
-      const { left, right } = tube;
-      ctx.lineTo(right[0], right[1]);
-      for (let i = 2; i < right.length; i += 2) ctx.lineTo(right[i], right[i + 1]);
-      if (right.length >= 2 && left.length >= 2) {
-        const leftExitX = left[left.length - 2];
-        const leftExitY = left[left.length - 1];
-        const leftPreExitX = left.length >= 4 ? left[left.length - 4] : leftExitX;
-        const leftPreExitY = left.length >= 4 ? left[left.length - 3] : leftExitY;
-        ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-        ctx.lineTo(boreX, chamberLeftY);
-        ctx.moveTo(leftPreExitX, leftPreExitY);
-        for (let i = left.length - 6; i >= 0; i -= 2) ctx.lineTo(left[i], left[i + 1]);
-        ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-        ctx.lineTo(boreX, boreY + boreH);
-        ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-        ctx.lineTo(leftExitX, leftExitY);
-        ctx.lineTo(leftPreExitX, leftPreExitY);
-      } else {
-        ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-        ctx.lineTo(boreX, boreY + boreH);
-        ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-        ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-      }
-    } else {
-      ctx.lineTo(cylinderX + sleeveL, cylinderSkirtBottomY);
-      ctx.lineTo(boreX, boreY + boreH);
-      ctx.lineTo(leftSpurLowerX, leftSpurLowerY);
-      ctx.lineTo(leftSpurUpperX, leftSpurUpperY);
-      ctx.lineTo(boreX, chamberLeftY);
-    }
-  };
-
-  // Рёбра охлаждения и свечение накала — под газовыми полостями (thermal-render.js).
-  const thermalGeom = {
-    boreX, boreY, boreW, boreH, rightWallX, rightSpurTopY, rightSpurBottomY, rightSpurOuterX,
-    rightSpurOutTopY, rightSpurOutBottomY, rightSpurKneeX,
-    cylinderSkirtBottomY, sparkX: cylinderX + cylinderW * 0.5,
-    tube: getTransferTubeOutline(),
-    strokePath: drawGrayStrokePath
-  };
-  drawThermalBody(thermalGeom);
-
-  ctx.fillStyle = "#5a636f";
-  ctx.beginPath();
-  drawGrayFillPath();
-  ctx.fill();
-
-  const bodyStroke = engineGeom.bodyStroke ?? 2;
-  if (bodyStroke > 0) {
-    // Стенки: цвет по температуре зоны (холодные — прежний серо-голубой #7a8a9a).
-    drawThermalWalls(thermalGeom, bodyStroke);
   }
+  ctx.restore();
+}
 
-  const sparkX = cylinderX + cylinderW * 0.5;
-  const sparkGapHalf = 9;
-  ctx.strokeStyle = "#23344d";
-  ctx.lineWidth = 6;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(sparkX - sparkGapHalf, cylHeadTopY);
-  ctx.lineTo(sparkX + sparkGapHalf, cylHeadTopY);
-  ctx.stroke();
+/**
+ * Геометрия корпуса для отрисовки (литьё, стенки, тепловые зоны): точки разреза и трассировщики
+ * единого контура полостей.
+ */
+function getEngineBodyGeom() {
+  const L = getGrayBodyLayout();
+  const { sec, ex } = L;
+  return {
+    boreX: sec.boreX, boreY: sec.boreY, boreW: sec.boreW, boreH: sec.boreH, rightWallX: sec.rightWallX,
+    rightSpurTopY: ex.top, rightSpurBottomY: ex.bottom, rightSpurOuterX: ex.outerX,
+    rightSpurOutTopY: ex.outTop, rightSpurOutBottomY: ex.outBottom, rightSpurKneeX: ex.kneeX,
+    cylinderSkirtBottomY: sec.baseY,
+    sparkX: sec.axisX,
+    apexY: sec.apexY,
+    jointY: sec.jointY,
+    sec,
+    tube: L.tube,
+    strokePath: () => traceEngineGrayBody(ctx, true, L),
+    fillPath: () => traceEngineGrayBody(ctx, false, L)
+  };
+}
 
-  // Spark plug: terminal + shell/thread + insulator + electrodes.
-  const sparkTipY = cylinderY + 18;
-  const sparkBodyTopY = cylHeadTopY - 34;
-  const threadTopY = sparkBodyTopY + 20;
-  const threadBottomY = sparkTipY - 8;
-  const insulatorTopY = sparkTipY - 8;
-  ctx.fillStyle = "#cfd6e3";
-  ctx.fillRect(sparkX - 7, sparkBodyTopY - 12, 14, 12);
-  ctx.fillRect(sparkX - 10, sparkBodyTopY, 20, 16);
-  ctx.fillStyle = "#8f9fb8";
-  ctx.fillRect(sparkX - 14, sparkBodyTopY + 12, 28, 9);
-  ctx.fillRect(sparkX - 8, threadTopY, 16, threadBottomY - threadTopY);
-  ctx.fillStyle = "#b3c0d4";
-  for (let y = threadTopY + 1; y < threadBottomY; y += 3) {
-    ctx.fillRect(sparkX - 9, y, 18, 1);
-  }
-  ctx.fillStyle = "#f2f5fa";
-  ctx.fillRect(sparkX - 2, insulatorTopY, 4, sparkTipY - insulatorTopY - 2);
-  ctx.fillStyle = "#ffd88a";
-  ctx.fillRect(sparkX - 1, sparkTipY - 4, 2, 4);
-  ctx.strokeStyle = "#ffd88a";
-  ctx.lineWidth = 2;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(sparkX + 4, sparkTipY - 3);
-  ctx.lineTo(sparkX + 1, sparkTipY);
-  ctx.stroke();
-  // Износ цилиндра, прокладки, свечи, сальников (wear-effects.js).
-  drawWearEngineOverlay(sparkX, sparkTipY);
+/**
+ * Двигатель в разрезе. Корпус — три отливки (картер, цилиндр, головка), поверх — свеча, поршень,
+ * коленвал и шатун. Собранный мотор рисуется одним проходом; при разборке (engine-assembly.js)
+ * каждая отливка рисуется отдельно по своему стыку, снятые детали — на верстаке.
+ */
+function drawEngine(angleDeg) {
+  void angleDeg;
+  const pistonY = getPistonY();
+  const g = getEngineBodyGeom();
+  const asm = typeof REG.isAssemblyPartInPlace === "function";
+  const placed = (id) => !asm || REG.isAssemblyPartInPlace(id);
+  const intact = !asm || REG.isEngineAssemblyIntact();
+  // Снимаемая деталь, пока она у мотора, рисуется в своём слое (engine-assembly.js).
+  const moving = (id) => asm && REG.drawAsmPartInEngine(id);
 
-  const pistonInset = Math.max(6, Math.min(42, engineGeom.pistonInset ?? 18));
-  const pistonLeft = cylinderX + pistonInset;
-  const pistonRight = cylinderX + cylinderW - pistonInset;
-  const pistonBottom = pistonY + engineGeom.pistonHeight;
-  const pistonW = Math.max(6, pistonRight - pistonLeft);
-  const crownR = Math.max(0, Math.min(engineGeom.pistonCrownR ?? 0, Math.min(20, pistonW * 0.45)));
-  const skirtConcavity = Math.max(0, Math.min(engineGeom.pistonHeight * 0.42, pistonW * 0.28, 22));
-  const pistonCenterX = (pistonLeft + pistonRight) * 0.5;
-  ctx.fillStyle = getPistonFillStyle(pistonY, pistonBottom);
-  ctx.strokeStyle = "#9aa9c0";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  if (crownR > 0.1) {
-    ctx.moveTo(pistonLeft, pistonBottom);
-    ctx.lineTo(pistonLeft, pistonY + crownR);
-    ctx.quadraticCurveTo(pistonLeft, pistonY, pistonLeft + crownR, pistonY);
-    ctx.lineTo(pistonRight - crownR, pistonY);
-    ctx.quadraticCurveTo(pistonRight, pistonY, pistonRight, pistonY + crownR);
-    ctx.lineTo(pistonRight, pistonBottom);
-    ctx.quadraticCurveTo(pistonCenterX, pistonBottom - skirtConcavity, pistonLeft, pistonBottom);
+  if (intact) {
+    REG.drawEngineBodyStack(g);
   } else {
-    ctx.moveTo(pistonLeft, pistonBottom);
-    ctx.lineTo(pistonLeft, pistonY);
-    ctx.lineTo(pistonRight, pistonY);
-    ctx.lineTo(pistonRight, pistonBottom);
-    ctx.quadraticCurveTo(pistonCenterX, pistonBottom - skirtConcavity, pistonLeft, pistonBottom);
+    // Левая половина картера — основа: в ней лежит вал. Отливка картера в разрезе — она;
+    // без правой половины видно её изнутри (прокладка, подшипник, сальник).
+    if (placed("caseLeft")) {
+      REG.drawEngineBodyLayer("caseHalf", g, true);
+      REG.drawOpenCaseOverlay(g);
+    } else moving("caseLeft");
+    for (const id of ["cylinder", "head"]) {
+      if (placed(id)) REG.drawEngineBodyLayer(id, g, true);
+      else moving(id);
+    }
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Свеча стоит в головке.
+  if (placed("head") && placed("plug")) REG.drawSparkPlugPart(g);
+  else if (placed("head")) {
+    REG.drawSparkPlugHole(g);
+    moving("plug");
+  }
+  // Износ цилиндра, прокладки, свечи, сальников (wear-effects.js).
+  if (placed("head") && placed("cylinder")) REG.drawWearEngineOverlay(g.sparkX, g.apexY);
+  if (asm) {
+    // Гайки, болты, пружины, стопор поршня — в движении; забоины от шатуна на кромке картера.
+    REG.drawAssemblyFasteners();
+    if (!placed("cylinder")) REG.drawFreeRodNicks();
+  }
 
-  drawPistonRing(pistonLeft, pistonRight, pistonY);
-  // Износ и поломки поршня и кольца (wear-effects.js).
-  drawWearPistonOverlay(pistonLeft, pistonRight, pistonY, pistonBottom);
-  drawScuffAndSeizure(thermalGeom);
-
+  // Шатун без поршня/цилиндра болтается на шейке (assembly-physics.js).
+  const aVis = engine.crankAngle + REG.getCrankAngleOffsetRad();
+  const rodFree = asm && placed("crank") && placed("rod");
+  if (rodFree) REG.updateFreeRod(aVis);
+  const guided = !rodFree || REG.freeRod.mode === "guided";
+  if (placed("piston")) {
+    if (guided) REG.drawPistonPart(pistonY);
+    else REG.drawPistonOnFreeRod(aVis);
+    if (placed("cylinder")) REG.drawScuffAndSeizure(g);
+  } else moving("piston");
   // Коленвал, шатун, пальцы; при обрыве — обломки и осколки (crank-render.js).
-  drawCrankAndRod(pistonY);
+  if (placed("crank")) REG.drawCrankAndRod(pistonY, { rod: placed("rod"), piston: placed("piston"), rodChi: guided ? undefined : REG.freeRod.chi });
+  else moving("crank");
+  if (asm) REG.drawFreeRodFx();
 
-  // Spark flash is rendered in front of bore/piston.
-  if (engine.sparkFlash > 0.01) {
+  // Вспышка искры — перед зеркалом и поршнем.
+  if (engine.sparkFlash > 0.01 && placed("head") && placed("plug")) {
     const flash = Math.max(0, Math.min(2.0, engine.sparkFlash));
     const radius = 4 + flash * 10;
     const alpha = Math.min(0.95, 0.16 + flash * 0.5);
+    const fy = g.apexY + 4;
     ctx.beginPath();
-    ctx.arc(sparkX, sparkTipY + 2, radius, 0, Math.PI * 2);
+    ctx.arc(g.sparkX, fy, radius, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(255, 190, 95, ${alpha})`;
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(sparkX, sparkTipY + 2, radius * 0.5, 0, Math.PI * 2);
+    ctx.arc(g.sparkX, fy, radius * 0.5, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(255, 242, 186, ${Math.min(0.9, alpha + 0.2)})`;
     ctx.fill();
   }
-
 }
 
 function drawStaticExhaust() {
@@ -1344,12 +1185,12 @@ function drawStaticExhaust() {
 // Пределы воспламенения те же, что в gas-model: 0.55 < φ < 1.9.
 function getRegionMixturePhi() {
   const phis = [1, 1, 1, 1, 1];
-  const keys = flowField && flowField.regionVolumeKey;
-  if (!keys || !gasModel || !gasModel.vol) return phis;
+  const keys = REG.flowField && REG.flowField.regionVolumeKey;
+  if (!keys || !REG.gasModel || !REG.gasModel.vol) return phis;
   for (let r = 1; r <= 4; r += 1) {
-    const v = gasModel.vol[keys[r]];
+    const v = REG.gasModel.vol[keys[r]];
     if (!v || v.a <= 1e-12) continue;
-    phis[r] = Math.max(0, (AFR_STOICH * v.f) / v.a);
+    phis[r] = Math.max(0, (REG.AFR_STOICH * v.f) / v.a);
   }
   return phis;
 }
@@ -1407,7 +1248,12 @@ function getExhaustColor(T) {
 function drawMixtureParticles() {
   const pistonY = getPistonY();
   const mixturePhi = getRegionMixturePhi();
+  // Вид «целиком»: внутренности закрыты, видно только выхлоп в атмосфере.
+  const exterior = typeof REG.isExteriorView === "function" && REG.isExteriorView();
   for (const p of mixtureParticles) {
+    // Снаружи свежий заряд (воздух, пары бензина) не виден — только дым выхлопа в атмосфере.
+    // Исключение — смесь, бьющая из отверстия свечи / раскрытого мотора (разборка).
+    if (exterior && (!p.free || (p.species !== PARTICLE_SPECIES.EXHAUST && !p.vent))) continue;
     normalizeParticleSpecies(p);
     const alpha = Math.max(0.16, 1 - p.life / p.ttl);
     const hasBurnFlash = p.burnFlashTtl > 0 && p.burnFlashLife < p.burnFlashTtl;
@@ -1461,6 +1307,9 @@ function drawMixtureParticles() {
     ctx.fill();
   }
 
+  if (exterior) return;
+  const asmMask = typeof REG.flowField !== "undefined" ? REG.flowField.asmMask : null;
+  if (asmMask && (asmMask.noCylinder || asmMask.noHead || !asmMask.pistonGuided)) return;
   // Light highlight shows what portion is trapped above piston before spark.
   ctx.fillStyle = "rgba(140, 255, 190, 0.06)";
   const boreTop = engineGeom.cylinderY + 50;
@@ -1475,12 +1324,12 @@ function drawMixtureParticles() {
 
 function drawKickStarter() {
   // Электростартер включён — кикстартера нет, на его месте мотор стартера.
-  if (typeof isElectricStarterEnabled === "function" && isElectricStarterEnabled()) {
-    drawElectricStarterMotor();
+  if (typeof REG.isElectricStarterEnabled === "function" && REG.isElectricStarterEnabled()) {
+    REG.drawElectricStarterMotor();
     return;
   }
-  if (typeof isFullDrivetrainActive === "function" && isFullDrivetrainActive()) {
-    drawYzKickStarter();
+  if (typeof REG.isFullDrivetrainActive === "function" && REG.isFullDrivetrainActive()) {
+    REG.drawYzKickStarter();
     return;
   }
   const pivot = getKickStarterPivotPosition();
@@ -1520,10 +1369,10 @@ function drawKickStarter() {
 /** Руль с ручкой газа (и в полной модели — рычагами сцепления и тормоза): transmission-render.js. */
 function drawThrottleHandle() {
   if (isMobileDevice) {
-    if (typeof drawMobileHandlebar === "function") drawMobileHandlebar();
+    if (typeof REG.drawMobileHandlebar === "function") REG.drawMobileHandlebar();
     return;
   }
-  drawHandlebar();
+  REG.drawHandlebar();
 }
 
 function setStatText(id, text) {
@@ -1533,7 +1382,7 @@ function setStatText(id, text) {
 
 /** Словесная оценка состава заряда по коэффициенту избытка воздуха λ = AFR / 14.7. */
 function describeMixture(afr) {
-  const lambda = afr / AFR_STOICH;
+  const lambda = afr / REG.AFR_STOICH;
   if (lambda < 0.72) return "очень богатая";
   if (lambda < 0.9) return "богатая";
   if (lambda <= 1.1) return "норма";
@@ -1549,51 +1398,54 @@ function updateStats(angleDeg) {
     const frac = clamp01(engine.rpm / 15000);
     rpmBar.style.width = `${(frac * 100).toFixed(1)}%`;
     // Красная зона — выше предела выносливости шатуна (зависит от хода поршня).
-    rpmBar.classList.toggle("hot", typeof engineThermal !== "undefined" && engineThermal.rodLoad > 0.9);
+    rpmBar.classList.toggle("hot", typeof REG.engineThermal !== "undefined" && REG.engineThermal.rodLoad > 0.9);
   }
-  const powerKw = Math.max(0, gasModel.avgPower) / 1000;
+  const powerKw = Math.max(0, REG.gasModel.avgPower) / 1000;
   setStatText("enginePower", `${powerKw.toFixed(1)} кВт (${(powerKw * 1.36).toFixed(1)} л.с.)`);
-  const dims = getEngineDimensions();
+  const dims = REG.getEngineDimensions();
   setStatText("displacementValue", `${(dims.displacement * 1e6).toFixed(1)} см³ (Ø${(dims.boreM * 1000).toFixed(1)} × ${(dims.strokeM * 1000).toFixed(1)} мм)`);
   setStatText("compressionRatioValue", `${dims.geometricCompressionRatio.toFixed(1)} геом. / ${dims.trappedCompressionRatio.toFixed(1)} эфф.`);
-  if (gasModel.initialized && typeof exhaustPipe !== "undefined" && exhaustPipe.initialized) {
-    const w = gasModel.portWave;
+  if (REG.gasModel.initialized && typeof REG.exhaustPipe !== "undefined" && REG.exhaustPipe.initialized) {
+    const w = REG.gasModel.portWave;
     const kind = "резонатор";
     setStatText("exhaustPipeValue", engine.rpm > 300
       ? `${kind}; у окна ${(w.min / 1e5).toFixed(2)}…${(w.max / 1e5).toFixed(2)} бар, возврат выброшенного топлива ${Math.round(engine.uiReturnedFuel * 100)}%, потери ${Math.round(engine.uiLostFuel * 100)}%`
-      : `${kind}, ${(exhaustPipe.length * 1000).toFixed(0)} мм от фланца`);
+      : `${kind}, ${(REG.exhaustPipe.length * 1000).toFixed(0)} мм от фланца`);
   }
-  if (gasModel.initialized) {
-    setStatText("crankcaseRatioValue", `${gasModel.primaryCompressionRatio.toFixed(2)} (картер в НМТ ${(gasModel.crankcaseMinVolume * 1e6).toFixed(0)} см³)`);
+  if (REG.gasModel.initialized) {
+    setStatText("crankcaseRatioValue", `${REG.gasModel.primaryCompressionRatio.toFixed(2)} (картер в НМТ ${(REG.gasModel.crankcaseMinVolume * 1e6).toFixed(0)} см³)`);
   }
   // Состав реально запертого в цилиндре заряда на момент искры (из термодинамической модели).
   const avgAfr = getAverageChamberAirFuelRatio(performance.now());
   let quality = "-";
   // Единичный пропуск — не повод: на холостом 2Т вспыхивает через цикл («четырёхтактит»).
   // Пропуски показываем только при устойчиво высокой их доле, с теми же порогами, что и «Состояние».
-  const cs = gasModel.combustionStats;
+  const cs = REG.gasModel.combustionStats;
   const misLimit = getThrottle() > 0.08 ? 0.12 : 0.88;
   const misfiring = engine.rpm > 300 && cs && cs.misRate > misLimit;
   if (Number.isFinite(avgAfr)) quality = `${avgAfr.toFixed(1)}:1 — ${describeMixture(avgAfr)}${misfiring ? ", пропуски" : ""}`;
   else if (misfiring) quality = "пропуски зажигания";
   setStatText("mixtureQuality", quality);
-  const dtNotes = isFullDrivetrainActive() ? describeDrivetrain() : "";
-  const cond = describeEngineCondition();
-  setStatText("thermalCondition", describeThermalCondition());
+  const dtNotes = REG.isFullDrivetrainActive() ? REG.describeDrivetrain() : "";
+  const cond = REG.describeEngineCondition();
+  setStatText("thermalCondition", REG.describeThermalCondition());
   setStatText("engineCondition", dtNotes ? (cond === "исправен" ? dtNotes : `${cond}; ${dtNotes}`) : cond);
-  if (isFullDrivetrainActive()) {
-    const d = drivetrain;
-    setStatText("hudGear", d.shiftTimer > 0 ? `${getGearLabel(d.targetGear)}…` : getGearLabel(d.gear));
+  if (REG.isFullDrivetrainActive()) {
+    const d = REG.drivetrain;
+    setStatText("hudGear", d.shiftTimer > 0 ? `${REG.getGearLabel(d.targetGear)}…` : REG.getGearLabel(d.gear));
     setStatText("hudSpeed", `${(d.v * 3.6).toFixed(0)} км/ч`);
-    const ratio = getTotalDriveRatio();
+    const ratio = REG.getTotalDriveRatio();
     const wheelRpm = (d.omegaW * 60) / (2 * Math.PI);
     setStatText("transmissionReadout", [
-      `Передача: ${getGearLabel(d.gear)}${ratio > 0 ? ` (общее ${ratio.toFixed(2)})` : ""}, рычаг ${Math.round(d.lever * 100)}%`,
-      `Сцепление: ${d.locked ? "сцеплено" : "проскальзывает"}, запас ${(d.clutchCap * drivetrainSpec.primary).toFixed(0)} Н·м на валу КПП, диски ${Math.round(d.clutchT - 273.15)} °C, пробуксовка ${(d.slipPower / 1000).toFixed(2)} кВт`,
+      `Передача: ${REG.getGearLabel(d.gear)}${ratio > 0 ? ` (общее ${ratio.toFixed(2)})` : ""}, рычаг ${Math.round(d.lever * 100)}%`,
+      `Сцепление: ${d.locked ? "сцеплено" : "проскальзывает"}, запас ${(d.clutchCap * REG.drivetrainSpec.primary).toFixed(0)} Н·м на валу КПП, диски ${Math.round(d.clutchT - 273.15)} °C, пробуксовка ${(d.slipPower / 1000).toFixed(2)} кВт`,
       `Колесо: ${wheelRpm.toFixed(0)} об/мин, момент ${d.wheelTorque.toFixed(0)} Н·м, тяга ${d.tireForce.toFixed(0)} Н`,
       `Скорость ${(d.v * 3.6).toFixed(1)} км/ч, пройдено ${(d.distanceM / 1000).toFixed(2)} км`
     ].join("\n"));
   }
-  updateThermalReadout();
-  if (typeof updateElectricStarterReadout === "function") updateElectricStarterReadout();
+  REG.updateThermalReadout();
+  if (typeof REG.updateCarbReadout === "function") REG.updateCarbReadout();
+  if (typeof REG.updateElectricStarterReadout === "function") REG.updateElectricStarterReadout();
 }
+
+export { EXHAUST_COLOR_STOPS, EXHAUST_GLOW_T, EXHAUST_PORT_HALF_WIDTH, IDLE_SCREW_PERCENT_PER_TURN, KICK_GEAR_RATIO, KICK_LEG_GAIN, KICK_LEG_TORQUE_MAX, KICK_PEDAL_SPEED_MAX, KICK_PEDAL_SWING_RAD, KICK_STROKE_MAX_S, MIXTURE_COLOR_STOPS, TRANSFER_BRIDGE_MM, TRANSFER_SIDE_DUCT_DEPTH_MM, addKickStroke, angleToDegrees, applyDeviceLayout, applyExhaustDuctGeometry, applyMasterVolume, applyParticleRadius, backgroundCache, buildUnifiedGrayPath, clamp01, closestPointOnPolyline, closestPointOnSegment, confineToTopRoundedChamberCorners, currentPhaseName, describeMixture, drawBackground, drawEngine, drawKickStarter, drawMixtureParticles, drawPressureField, drawReedValve, drawSideTransferPorts, drawStaticExhaust, drawThrottleHandle, fitDesktopViewToScene, fitMobileViewToScene, getAirFuelRatioFromCounts, getAverageChamberAirFuelRatio, getCanvasPos, getEngineBodyGeom, getExhaustColor, getExhaustDuctOuterHalf, getGeometryMmPerPx, getGrayBodyLayout, getIdleScrewTurns, getIdleThrottleBase, getKickGeom, getKickHandlePosition, getKickLeverAngle, getKickPressFromPointer, getMasterVolumeGain, getMixtureColor, getPassThroughOpenings, getPistonBottomYAtX, getPistonSolidBounds, getPistonSolidTopYAtX, getPistonY, getPortOpenFractions, getReedCageGeometry, getRegionMixturePhi, getSceneWorldBounds, getShiftedAudioRpm, getThrottle, getThrottleHandlePosition, getThrottleHandleSpeed, getTransferPortLayout, getTransferWindowBounds, getTubeOutline, isAngleBetween, isExhaustOpen, isInsideCombustionChamber, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideTopRoundedChamber, isInsideUnifiedGrayPath, isKickPedalFolded, isKickStarterHandleHit, isNewRoarModeEnabled, isThrottleHandleHit, isTransferOpen, kickDrive, kickStarterTorque, pressureLayer, recordChamberRatioSample, reedPetalShape, releaseKickStarterHold, renderBackgroundCache, setStatText, traceEngineGrayBody, updateKickStarter, updateKickStarterDrag, updateStats, updateThrottleHandle };

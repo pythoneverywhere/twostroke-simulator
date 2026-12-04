@@ -1,6 +1,8 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { PARTICLE_SPECIES, SPECIES_MASS, createGasParticle, getLegacyKindFromSpecies, getLegacyStateFromSpecies, normalizeParticleSpecies } from "../core.js";
 
-window.TwostrokeModules.particleSpecies = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.particleSpecies = {
   PARTICLE_SPECIES,
   SPECIES_MASS,
   getLegacyKindFromSpecies,

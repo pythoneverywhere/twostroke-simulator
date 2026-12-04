@@ -1,3 +1,20 @@
+import { REG } from "../registry.ts";
+import { canvas, engineAudio, isMobileDevice } from "../core.js";
+import { initEngineAudio } from "../audio/engine-sound.js";
+import { applyDeviceLayout } from "../main.js";
+import { carbState } from "../physics/carburetor.ts";
+import { electricStarter } from "../physics/electric-starter.js";
+import { HB } from "../render/transmission-render.js";
+import { performQuickKick } from "./bind-events.js";
+import { killSwitch, throttleHandle } from "../physics/engine-state.ts";
+import { clamp01 } from "../physics/engine-geometry.ts";
+
+// Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
+REG.getMobileControlsHeight = getMobileControlsHeight;
+REG.layoutMobileControls = layoutMobileControls;
+REG.updateMobileButtons = updateMobileButtons;
+REG.drawMobileHandlebar = drawMobileHandlebar;
+
 /**
  * Телефон/планшет: руль — отдельный слой внизу экрана во всю ширину (не двигается вместе со
  * сценой при листании и зуме), над ним — кнопки «Кик», передачи и краник.
@@ -66,11 +83,11 @@ function toMobileBarLocal(event) {
 
 /** Зоны касания на телефоне крупнее нарисованных деталей — под палец. */
 function getMobileBarHit(p) {
-  const full = isFullDrivetrainActive();
+  const full = REG.isFullDrivetrainActive();
   const kb = HB.killBtn;
   if (p.x > 98 && Math.hypot(p.x - kb.x, p.y - kb.y) <= kb.r + 11) return "kill";
   const sb = HB.startBtn;
-  if (isElectricStarterEnabled() && p.y > HB.gripY - 4 && Math.hypot(p.x - (sb.x + mobileBar.dr), p.y - sb.y) <= sb.r + 11) return "start";
+  if (REG.isElectricStarterEnabled() && p.y > HB.gripY - 4 && Math.hypot(p.x - (sb.x + mobileBar.dr), p.y - sb.y) <= sb.r + 11) return "start";
   if (p.x >= 186 + mobileBar.dr) {
     return full && p.y < HB.gripY - HB.gripH * 0.5 - 2 ? "brake" : "throttle";
   }
@@ -110,12 +127,12 @@ function syncMobileBarRoles() {
   updateMobileThrottleTarget();
   killSwitch.pointer = roles.has("kill");
   electricStarter.buttonPointer = roles.has("start");
-  drivetrain.leverPointer = roles.has("clutch");
-  if (drivetrain.leverPointer) drivetrain.leverPointerMode = "scale";
+  REG.drivetrain.leverPointer = roles.has("clutch");
+  if (REG.drivetrain.leverPointer) REG.drivetrain.leverPointerMode = "scale";
   const brake = roles.has("brake");
-  if (brake || drivetrain.brakePointer) {
-    drivetrain.brakePointer = brake;
-    drivetrain.brakeHold = brake;
+  if (brake || REG.drivetrain.brakePointer) {
+    REG.drivetrain.brakePointer = brake;
+    REG.drivetrain.brakeHold = brake;
   }
 }
 
@@ -157,7 +174,7 @@ if (handlebarCanvas) {
       // синтетическое событие без активного указателя
     }
     mobileBar.pointers.set(event.pointerId, role);
-    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "clutch") REG.drivetrain.leverPointerTarget = getMobileClutchTarget(p);
     if (role === "throttle") mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
     syncMobileBarRoles();
   });
@@ -166,7 +183,7 @@ if (handlebarCanvas) {
     if (!role) return;
     event.preventDefault();
     const p = toMobileBarLocal(event);
-    if (role === "clutch") drivetrain.leverPointerTarget = getMobileClutchTarget(p);
+    if (role === "clutch") REG.drivetrain.leverPointerTarget = getMobileClutchTarget(p);
     if (role === "throttle") {
       mobileBar.throttleByPointer.set(event.pointerId, getMobileThrottleTarget(p));
       updateMobileThrottleTarget();
@@ -198,11 +215,11 @@ function bindMobileButton(id, onPress) {
 }
 
 bindMobileButton("mcKick", () => {
-  if (!isGeometryEditorActive()) performQuickKick();
+  if (!REG.isGeometryEditorActive()) performQuickKick();
 });
-bindMobileButton("mcGearDown", () => requestGearShift(-1));
-bindMobileButton("mcGearUp", () => requestGearShift(1));
-bindMobileButton("mcFuel", () => toggleFuelTap());
+bindMobileButton("mcGearDown", () => REG.requestGearShift(-1));
+bindMobileButton("mcGearUp", () => REG.requestGearShift(1));
+bindMobileButton("mcFuel", () => REG.toggleFuelTap());
 
 // Скорость времени на телефоне — компактная плашка «⏱ …», касание раскрывает ползунок.
 {
@@ -232,17 +249,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) releaseMobileBarPointers();
 });
 
-// Смена модели двигателя меняет состав сцены (коробка, кик) — перекадрируем вид.
-{
-  const el = document.getElementById("simplifiedEngine");
-  if (el) el.addEventListener("change", () => {
-    if (isMobileDevice) applyDeviceLayout();
-  });
-}
-
 function updateMobileButtons() {
-  const d = drivetrain;
-  const gear = d.shiftTimer > 0 ? `${getGearLabel(d.targetGear)}…` : getGearLabel(d.gear);
+  const d = REG.drivetrain;
+  const gear = d.shiftTimer > 0 ? `${REG.getGearLabel(d.targetGear)}…` : REG.getGearLabel(d.gear);
   if (gear !== mobileBar.lastGear) {
     mobileBar.lastGear = gear;
     const el = document.getElementById("mcGear");
@@ -266,10 +275,10 @@ function drawMobileHandlebar() {
   const dr = mobileBar.dr;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, handlebarCanvas.width, handlebarCanvas.height);
-  drawHandlebar({ ctx: g, o: { x: 0, y: -MC_Y0 * u }, u, dr });
+  REG.drawHandlebar({ ctx: g, o: { x: 0, y: -MC_Y0 * u }, u, dr });
 
   // Подписи зон под пальцы.
-  const full = isFullDrivetrainActive();
+  const full = REG.isFullDrivetrainActive();
   g.save();
   g.setTransform(u, 0, 0, u, 0, -MC_Y0 * u);
   g.font = "600 7.5px Inter, 'Segoe UI', Arial, sans-serif";
@@ -297,12 +306,14 @@ function drawMobileHandlebar() {
     g.fillText("◂ СЦЕПЛЕНИЕ", 8, MC_Y1 - 6);
   }
   g.restore();
-  updateMobileButtons();
+  REG.updateMobileButtons();
 }
 
-window.TwostrokeModules = window.TwostrokeModules || {};
-window.TwostrokeModules.mobileControls = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+globalThis.TwostrokeModules.mobileControls = {
   layoutMobileControls,
   drawMobileHandlebar,
   getMobileControlsHeight
 };
+
+export { MC_THROTTLE_Y0, MC_THROTTLE_Y1, MC_Y0, MC_Y1, bindMobileButton, drawMobileHandlebar, getMobileBarHit, getMobileClutchTarget, getMobileControlsHeight, getMobileThrottleTarget, handlebarCanvas, handlebarCtx, layoutMobileControls, mobileBar, mobileControlsEl, releaseMobileBarPointers, suppressNativeTouchGestures, syncMobileBarRoles, toMobileBarLocal, updateMobileButtons, updateMobileThrottleTarget, wakeEngineAudio };

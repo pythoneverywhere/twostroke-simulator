@@ -1,6 +1,8 @@
-window.TwostrokeModules = window.TwostrokeModules || {};
+import { airScrewInput, canvas, canvasWrap, ctx, idleScrewInput, mainJetInput, masterVolumeInput, mixtureRadiusInput, mobileMenuBackdrop, mobileMenuBtn, needleClipInput, newRoarModeInput, pilotJetInput, pressureVisualGainInput, rpmValueLabel, simplifiedPhysicsInput, throttleSpeedInput, timeScaleInput } from "../core.js";
 
-window.TwostrokeModules.domRefs = {
+globalThis.TwostrokeModules = globalThis.TwostrokeModules || {};
+
+globalThis.TwostrokeModules.domRefs = {
   canvas,
   ctx,
   canvasWrap,
