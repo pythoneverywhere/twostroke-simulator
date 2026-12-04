@@ -10,14 +10,15 @@
     "typecheck": "tsc -p .",
     "test:physics": "node tools/harness/golden.mjs check",
     "test:browser": "node tools/harness/browser-smoke.mjs",
-    "test": "npm run typecheck && npm run test:parts && npm run test:tune && npm run test:profile && npm run test:ready && npm run test:physics && npm run test:ticks",
+    "test": "npm run typecheck && npm run test:layers && npm run test:parts && npm run test:tune && npm run test:profile && npm run test:ready && npm run test:physics && npm run test:ticks",
     "golden:record": "node tools/harness/golden.mjs record",
     "dyno": "node tools/harness/dyno.mjs",
     "test:parts": "node tools/harness/parts-check.mjs && node tools/harness/layout-check.mjs",
     "test:ticks": "node tools/harness/tick-grouping.mjs",
     "test:tune": "node tools/harness/tune-check.mjs",
     "test:profile": "node tools/harness/profile-check.mjs",
-    "test:ready": "node tools/harness/core-ready.mjs"
+    "test:ready": "node tools/harness/core-ready.mjs",
+    "test:layers": "node tools/harness/layers-check.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
