@@ -350,6 +350,10 @@ const gasModel = {
   knockBoost: 1,                 // всплеск теплоотдачи после детонационной волны
   ports: { exTop: 0, exBottom: 0, trTop: 0, trBottom: 0, tr: [], areas: { throttle: 0, reed: 0, transfer: 0, trSide: 0, exhaust: 0 } },
   frame: null,
+  // Суммы за текущий тик (обнуляются в начале каждого тика): физика берёт приращения тика
+  // отсюда, а не разностью кадровых сумм — иначе результат зависел бы в последних знаках от
+  // того, сколько тиков пришлось на кадр (повтор и сервер — ТЗ Э1.11).
+  tickSums: { throttle: makeFlowAccumulator(), fuelIn: 0, filmDrain: 0 },
   cycle: null,
   lastTrappedAfr: null,
   lastResidualFraction: 0,
@@ -696,8 +700,11 @@ function getVolumeFractions(v) {
   return { a: v.a * inv, f: v.f * inv, b: v.b * inv };
 }
 
-/** Перенос массы dm (>0) из from в to с составом и энтальпией источника. */
-function transferGas(from, to, dm, comp, Tsrc, acc, sign) {
+/**
+ * Перенос массы dm (>0) из from в to с составом и энтальпией источника. acc — накопитель
+ * потока (кадровый, для картинки), tickAcc — второй, суммы тика (их берёт физика).
+ */
+function transferGas(from, to, dm, comp, Tsrc, acc, sign, tickAcc = null) {
   if (!(dm > 0)) return;
   const da = dm * comp.a;
   const df = dm * comp.f;
@@ -720,6 +727,12 @@ function transferGas(from, to, dm, comp, Tsrc, acc, sign) {
     acc.a += sign * da;
     acc.f += sign * df;
     acc.b += sign * db;
+  }
+  if (tickAcc) {
+    tickAcc.m += sign * dm;
+    tickAcc.a += sign * da;
+    tickAcc.f += sign * df;
+    tickAcc.b += sign * db;
   }
 }
 
@@ -1393,16 +1406,17 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
 
   // 5) Перенос массы и энтальпии.
   const fr = gasModel.frame;
+  const tk = gasModel.tickSums;
   const cyc = gasModel.cycle;
   if (mTh > 0) {
     // Через щель под золотником идёт воздух.
     const dmAir = mTh * dt;
-    transferGas(null, intake, dmAir, { a: 1, f: 0, b: 0 }, Tamb, fr.throttle, 1);
+    transferGas(null, intake, dmAir, { a: 1, f: 0, b: 0 }, Tamb, fr.throttle, 1, tk.throttle);
     cyc.airInducted += dmAir;
     gasModel.totals.air += dmAir;
   } else if (mTh < 0) {
     const back = getVolumeFractions(intake);
-    transferGas(intake, null, -mTh * dt, back, intake.T, fr.throttle, -1);
+    transferGas(intake, null, -mTh * dt, back, intake.T, fr.throttle, -1, tk.throttle);
     // Обратный выброс из карбюратора уносит и воздух, и топливо — в счётчиках расхода это минус.
     gasModel.totals.air += mTh * dt * back.a;
     gasModel.totals.fuel += mTh * dt * back.f;
@@ -1416,10 +1430,11 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
     // На холодных стенках часть бензина не испаряется в потоке, а оседает плёнкой.
     const dmFilm = dmFuel * P.fuelDeposit;
     const dmVapor = dmFuel - dmFilm;
-    transferGas(null, intake, dmVapor, { a: 0, f: 1, b: 0 }, Tamb, fr.throttle, 1);
+    transferGas(null, intake, dmVapor, { a: 0, f: 1, b: 0 }, Tamb, fr.throttle, 1, tk.throttle);
     intake.U -= dmVapor * FUEL_LATENT_HEAT; // испарение бензина охлаждает заряд
     th.film += dmFilm;
     fr.fuelIn += dmFuel;
+    tk.fuelIn += dmFuel;
     gasModel.totals.fuel += dmFuel;
   }
   // Плёнка испаряется в картер, забирая теплоту испарения у стенок; тяжёлые фракции стекают
@@ -1432,6 +1447,7 @@ function gasModelPhysicsStep(dt, sparkCtx, P) {
     transferGas(null, crank, dmEv, { a: 0, f: 1, b: 0 }, crank.T, null, 1);
     addThermalHeat("crank", -dmEv * FUEL_LATENT_HEAT);
     fr.filmDrain += dmDrain;
+    tk.filmDrain += dmDrain;
     gasModel.liquid.duct += dmDrain;
   }
   const intakeComp = getVolumeFractions(intake);
@@ -1761,11 +1777,11 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
   const stepDt = dt / steps;
   gasModel.stepDt = stepDt;
   const prevRevs = Math.floor(gasModel.totalAngle / (2 * Math.PI));
-  // Кадровые суммы до этого тика: физике нужны приращения только за тик.
-  const fr0 = gasModel.frame;
-  const tickAir0 = fr0.throttle.a;
-  const tickFuel0 = fr0.fuelIn;
-  const tickDrain0 = fr0.filmDrain;
+  // Суммы тика: физике нужны приращения только за тик.
+  const tk = gasModel.tickSums;
+  tk.throttle = makeFlowAccumulator();
+  tk.fuelIn = 0;
+  tk.filmDrain = 0;
   for (let i = 0; i < steps; i += 1) {
     sparkCtx.stepIndex = i;
     const revBefore = Math.floor(gasModel.totalAngle / (2 * Math.PI));
@@ -1784,15 +1800,15 @@ function updateEngineCycle(dt, simStepStart = 0, continueFrame = false) {
   stepEngineThermal(dt);
   if (typeof stepEngineWear === "function") stepEngineWear(dt);
   // Масло в бензине: его подача пропорциональна топливу на единицу воздуха (норма — состав калибровки).
-  const airIn = gasModel.frame.throttle.a - tickAir0;
-  const fuelTick = gasModel.frame.fuelIn - tickFuel0;
+  const airIn = tk.throttle.a;
+  const fuelTick = tk.fuelIn;
   if (airIn > 1e-7) {
     const oil = Math.max(0, Math.min(1.6, ((fuelTick / airIn) * CARB_CALIBRATION_AFR)));
     REG.engineThermal.oilSupply += (oil - REG.engineThermal.oilSupply) * Math.min(1, dt * REG.engineThermal.accel / 3);
   }
   // Сглаживания для индикации — с постоянной времени (не «на вызов»): не зависят от числа тиков.
   if (fuelTick > 0) {
-    const lost = (gasModel.frame.filmDrain - tickDrain0) / fuelTick;
+    const lost = tk.filmDrain / fuelTick;
     REG.engineThermal.filmLostFrac += (Math.min(1, lost) - REG.engineThermal.filmLostFrac) * (1 - Math.exp(-dt / 0.325));
   }
   if (dt > 0) carbState.avgFuelFlow += (fuelTick / dt - carbState.avgFuelFlow) * (1 - Math.exp(-dt / 0.2));

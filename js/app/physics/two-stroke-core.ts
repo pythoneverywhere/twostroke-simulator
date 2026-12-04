@@ -79,7 +79,7 @@ function createTwoStrokeCore(): EngineCore {
   let wasSeized = Boolean(th.seized);
   let wasRodBroken = Boolean(th.rodBroken);
   let lastBackfires = gm.crankBurn.events || 0;
-  let recording: { prev: RiderControls; startTick: number; entries: RiderInputEntry[]; frames: [number, number][] } | null = null;
+  let recording: { prev: RiderControls; startTick: number; entries: RiderInputEntry[] } | null = null;
 
   function applyInputs(inputs: RiderInputs | null | undefined): void {
     if (!inputs) return;
@@ -149,15 +149,7 @@ function createTwoStrokeCore(): EngineCore {
       const start = simClock;
       simClock += dt;
       applyInputs(inputs);
-      const ticks0 = physicsClock.ticks;
       const r = stepEnginePhysics(dt, start);
-      const ticks = physicsClock.ticks - ticks0;
-      if (recording && ticks > 0) {
-        const fr = recording.frames;
-        const lastFr = fr[fr.length - 1];
-        if (lastFr && lastFr[0] === ticks) lastFr[1] += 1;
-        else fr.push([ticks, 1]);
-      }
       angleDeg = r.angleDeg;
       stepSimDt = r.simDt;
       collectEvents();
@@ -210,15 +202,15 @@ function createTwoStrokeCore(): EngineCore {
       warmUpEngineThermal();
     },
     startInputRecording(): void {
-      recording = { prev: { ...controls }, startTick: physicsClock.ticks, entries: [], frames: [] };
+      recording = { prev: { ...controls }, startTick: physicsClock.ticks, entries: [] };
       // Начальное состояние органов управления — первой записью.
       recording.entries.push({ tick: physicsClock.ticks, controls: { ...controls } });
     },
     stopInputRecording(): RiderInputRecord {
       const r = recording;
       recording = null;
-      if (!r) return { v: 1, startTick: physicsClock.ticks, endTick: physicsClock.ticks, entries: [], frames: [] };
-      return { v: 1, startTick: r.startTick, endTick: physicsClock.ticks, entries: r.entries, frames: r.frames };
+      if (!r) return { v: 1, startTick: physicsClock.ticks, endTick: physicsClock.ticks, entries: [] };
+      return { v: 1, startTick: r.startTick, endTick: physicsClock.ticks, entries: r.entries };
     }
   };
   REG.engineCore = core; // для отладки из консоли: TwostrokeRegistry.engineCore.readOutputs()

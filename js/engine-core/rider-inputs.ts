@@ -57,19 +57,14 @@ export interface RiderInputEntry {
 
 /**
  * Запись ввода: с какого тика начата и до какого тика (не включая) идёт, изменения по тикам.
- *
- * frames — сколько тиков приходилось на кадр, сжато: [[тиков в кадре, кадров подряд], …].
- * Нужно, потому что сейчас (2026-12-04) физика 2Т зависит от группировки тиков в кадры на
- * уровне последнего знака: приращения тика берутся как разность кадровых сумм (gas-model.js,
- * сглаженный расход топлива, подача масла). Повтор с той же группировкой — бит в бит; повтор
- * «тик за тиком» расходится в последних знаках. Убрать зависимость — отдельное решение (ТЗ, журнал).
+ * Разбивка тиков на кадры в запись не входит: физика от неё не зависит (ТЗ Э1.11, проверка —
+ * tools/harness/tick-grouping.mjs), повтор можно вести кадрами любой длины.
  */
 export interface RiderInputRecord {
   v: 1;
   startTick: number;
   endTick: number;
   entries: RiderInputEntry[];
-  frames: [number, number][];
 }
 
 /** Органы управления в покое — совпадают с начальным состоянием ядра. */
@@ -110,21 +105,19 @@ export interface ReplayFrame {
 }
 
 /**
- * Повтор записи: кадры с тем же числом тиков, что при записи (dt = тиков × тик), ввод — перед
- * тем тиком, где он был применён. Ядро, начатое из того же состояния, что и при записи,
- * проходит те же тики с тем же вводом. Без frames — по тику на кадр.
+ * Повтор записи: кадры по ticksPerFrame тиков (dt = тиков × тик); кадр обрывается на тике, где
+ * при записи применён ввод, — ввод идёт в начало кадра, перед тем же тиком. Ядро, начатое из
+ * того же состояния, что и при записи, проходит те же тики с тем же вводом.
  */
-export function replayFrames(record: RiderInputRecord, tickSec: number): ReplayFrame[] {
+export function replayFrames(record: RiderInputRecord, tickSec: number, ticksPerFrame = 1): ReplayFrame[] {
   const byTick = new Map<number, RiderInputEntry>();
   for (const e of record.entries) byTick.set(e.tick, e);
-  const sizes: number[] = [];
-  for (const [ticks, count] of record.frames || []) for (let i = 0; i < count; i += 1) sizes.push(ticks);
+  const per = Math.max(1, Math.floor(ticksPerFrame));
   const frames: ReplayFrame[] = [];
   let t = record.startTick;
-  let k = 0;
   while (t < record.endTick) {
-    const n = k < sizes.length ? sizes[k] : 1;
-    k += 1;
+    let n = 1;
+    while (n < per && t + n < record.endTick && !byTick.has(t + n)) n += 1;
     const e = byTick.get(t);
     const f: ReplayFrame = { dt: n * tickSec };
     if (e) {
@@ -132,8 +125,6 @@ export function replayFrames(record: RiderInputRecord, tickSec: number): ReplayF
       if (e.controls) f.inputs.controls = e.controls;
       if (e.actions) f.inputs.actions = e.actions;
     }
-    // Ввод внутри кадра невозможен: при записи он применяется только в начале кадра.
-    for (let j = t + 1; j < t + n; j += 1) if (byTick.has(j)) throw new Error(`повтор: ввод на тике ${j} внутри кадра`);
     frames.push(f);
     t += n;
   }

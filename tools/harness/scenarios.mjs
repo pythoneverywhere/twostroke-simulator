@@ -202,7 +202,7 @@ async function runCoreReplay(opts) {
     picked.push(r);
   }
   const entries = orig.record.entries.length;
-  console.log(`   запись: тики ${orig.record.startTick}…${orig.record.endTick}, изменений ${entries}, кадры ${JSON.stringify(orig.record.frames)}, JSON ${JSON.stringify(orig.record).length} байт; повтор совпал по всему выходу`);
+  console.log(`   запись: тики ${orig.record.startTick}…${orig.record.endTick}, изменений ${entries}, повтор по тику на кадр (прогон — по 4), JSON ${JSON.stringify(orig.record).length} байт; повтор совпал по всему выходу`);
   return { trace: traceFromOutputs(orig.times, picked), errors: orig.errors };
 }
 
