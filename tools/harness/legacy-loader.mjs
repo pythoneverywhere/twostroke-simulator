@@ -87,7 +87,7 @@ function makeCanvasContextStub(canvas) {
 }
 
 /**
- * Загрузить страницу (index.html или fourstroke.html) с исполнением скриптов.
+ * Загрузить страницу (index.html; 4Т — index.html?engine=4t) с исполнением скриптов.
  * Возвращает объект управления: frame(dtSec), key(code, down), ev(expr) — выражение в
  * глобальной области страницы (видны const/let скриптов).
  */
