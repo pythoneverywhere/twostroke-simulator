@@ -13,9 +13,10 @@ type ScreenId = "menu" | "workbench" | "dyno" | "race" | "shop" | "garage" | "wo
  *  assembly    — разборка и сборка на верстаке;
  *  settings    — панель настроек с вкладками;
  *  timeScale   — скорость времени (виджет и стрелки);
- *  hud         — окошко оборотов и состояния.
+ *  hud         — окошко оборотов и состояния;
+ *  nav         — полоска «Меню · Верстак · Стенд · Гараж · Мастерская» (рабочие экраны).
  */
-type ScreenFeature = "physics" | "engineInput" | "views" | "assembly" | "settings" | "timeScale" | "hud";
+type ScreenFeature = "physics" | "engineInput" | "views" | "assembly" | "settings" | "timeScale" | "hud" | "nav";
 
 interface Screen {
   id: ScreenId;

@@ -1,6 +1,6 @@
 import { REG } from "../../engine-core/registry.ts";
 import { ctx } from "../core.js";
-import { selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
+import { requestScreen } from "../../ui/screens/screen-state.ts";
 import { getReedCageGeometry } from "../geometry/section-geometry.js";
 import { WEAR_REF_RPM, engineWear } from "../../engine-core/two-stroke/wear.js";
 import { coolingWindState } from "./thermal-render.js";
@@ -715,11 +715,10 @@ function showWearBanner(title, cause) {
     el = document.createElement("div");
     el.id = "wearBanner";
     el.className = "wear-banner";
-    el.innerHTML = '<div class="wear-banner-title"></div><div class="wear-banner-cause"></div><button type="button" class="wear-banner-btn">🛠 Ремонт</button>';
+    el.innerHTML = '<div class="wear-banner-title"></div><div class="wear-banner-cause"></div><button type="button" class="wear-banner-btn">🛠 В мастерскую</button>';
     el.querySelector(".wear-banner-btn").addEventListener("click", (e) => {
       e.stopPropagation();
-      if (typeof setSettingsMenuOpen === "function") setSettingsMenuOpen(true);
-      if (typeof selectSettingsTab === "function") selectSettingsTab("repair");
+      requestScreen("workshop");
       el.classList.remove("show");
     });
     el.addEventListener("click", () => el.classList.remove("show"));

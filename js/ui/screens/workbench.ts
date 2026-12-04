@@ -27,7 +27,7 @@ function showWorkbenchNote(on: boolean): void {
 const workbenchScreen: Screen = {
   id: "workbench",
   title: "Верстак",
-  features: new Set(["physics", "engineInput", "views", "assembly", "hud"]),
+  features: new Set(["physics", "engineInput", "views", "assembly", "hud", "nav"]),
   enter() {
     const enabled = isAssemblyEnabled();
     if (enabled) setAssemblyMode(true);

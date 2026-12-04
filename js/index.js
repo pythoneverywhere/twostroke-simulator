@@ -71,6 +71,7 @@ import "./app/assembly/engine-assembly.js";
 import "./ui/screens/main-menu.ts";
 import "./ui/screens/workbench.ts";
 import "./ui/screens/dyno.ts";
+import "./ui/screens/workshop.ts";
 import "./app/bootstrap/orchestrator.js";
 import "./app/ui/tutorial.js";
 import { engineCore } from "./app/physics/update-step.js";

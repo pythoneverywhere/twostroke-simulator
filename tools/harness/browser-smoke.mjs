@@ -53,9 +53,17 @@ for (const kind of ["2t", "4t"]) {
   expect("старт не в главном меню", (await screenId()) === "menu");
   expect("меню не видно", await page.isVisible("#mainMenu"));
   { const t0 = await simClock(); await page.waitForTimeout(400); expect("в меню идёт физика", (await simClock()) === t0); }
-  for (const id of ["race", "shop", "garage", "workshop", "online"]) {
+  for (const id of ["race", "shop", "garage", "online"]) {
     await go(id);
     expect(`заглушка ${id} не видна`, await page.isVisible("#stubScreen"));
+    await go("menu");
+  }
+  // Рабочие экраны из меню (Э1.9): не заглушки, полоска экранов видна, физика на паузе.
+  for (const [id, el] of [["workshop", "#workshopScreen"]]) {
+    await go(id);
+    expect(`экран ${id} не виден`, await page.isVisible(el));
+    expect(`на экране ${id} заглушка`, !(await page.isVisible("#stubScreen")));
+    expect(`на экране ${id} нет полоски экранов`, await page.isVisible("#screenNav"));
     await go("menu");
   }
   await go("workbench");
@@ -289,6 +297,100 @@ for (const kind of ["2t", "4t"]) {
   expect("после перезагрузки — тот же износ", same(strip(w3).parts, strip(w2).parts) && w3.holed === w2.holed && w3.hours >= w2.hours);
   expect("после перезагрузки — тот же склад", (await profile()).inventory.length === 16);
   console.log(`склад и профиль (Э1.6–Э1.7): старое сохранение → профиль → ядро, цилиндр туда-обратно через склад, стоящую не заменить, перезагрузка — ошибок ${errors.length}`);
+  for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
+  if (errors.length) failed = true;
+  await page.close();
+}
+// Э1.9: экран «Мастерская» — бывшая вкладка «Ремонт». Старое сохранение со сломанным кольцом (fixtures):
+// «!» на кнопке «Мастерская», на экране физика на паузе, «Заменить» чинит деталь в ядре и меняет экземпляр
+// в профиле; мотор, оставленный на стенде работающим, мастерская не глушит — кнопки неактивны, есть «На стенд».
+// У 4Т — свой блок ремонта (fs-mode.js) на том же экране.
+{
+  const fx = JSON.parse(readFileSync(path.join(ROOT, "tools/harness/fixtures/profile-legacy.json"), "utf8"));
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + (e.stack || e.message).split("\n").slice(0, 3).join(" | ")));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300)); });
+  await page.addInitScript((fx) => {
+    if (sessionStorage.getItem("profile-seeded")) return;
+    sessionStorage.setItem("profile-seeded", "1");
+    localStorage.clear();
+    for (const [k, v] of Object.entries(fx.legacyStorage)) localStorage.setItem(k, JSON.stringify(v));
+    localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} }));
+  }, fx);
+  const expect = (label, ok) => { if (!ok) errors.push("мастерская: " + label); };
+  const step = async (label, fn) => {
+    try { await fn(); } catch (e) { errors.push(`мастерская, ${label}: ${e.message.split("\n")[0]}`); }
+  };
+  const wear = () => page.evaluate(() => window.TwostrokeDebug.engineCore.readWear());
+  const profile = () => page.evaluate(() => JSON.parse(localStorage.getItem("twostroke.profile")));
+  const simClock = () => page.evaluate(() => window.TwostrokeModules.store.timing.simClockSec);
+  const rpm = () => page.evaluate(() => window.TwostrokeModules.gasModel.omega * 60 / 2 / Math.PI);
+  const nav = (id) => page.click(`#screenNav [data-go="${id}"]`, { timeout: 3000 }).then(() => page.waitForTimeout(400));
+  const ringCard = '.repair-card:has(.repair-name:text-is("Поршневое кольцо"))';
+  await page.goto("http://localhost:5181/index.html?engine=2t#/dyno");
+  await page.waitForTimeout(1500);
+  await step("стенд", async () => {
+    expect("на стенде осталась вкладка «Ремонт»", (await page.$$('.tab-btn[data-tab="repair"]')).length === 0);
+    expect("«!» на кнопке «Мастерская» не горит при сломанном кольце", await page.isVisible('#screenNav [data-go="workshop"] #repairTabAlert'));
+  });
+  await step("переход", async () => {
+    await nav("workshop");
+    expect("экран не «Мастерская»", (await page.evaluate(() => document.body.dataset.screen)) === "workshop");
+    expect("экран мастерской не виден", await page.isVisible("#workshopScreen #repairList"));
+    expect("в мастерской видна заглушка", !(await page.isVisible("#stubScreen")));
+    expect("в мастерской видна панель стенда", !(await page.isVisible("#settingsPanel")));
+    expect("в мастерской не видна полоска экранов", await page.isVisible("#screenNav"));
+    const t0 = await simClock(); await page.waitForTimeout(400);
+    expect("в мастерской идёт физика", (await simClock()) === t0);
+    expect("заглушённому мотору показано «Мотор работает»", !(await page.isVisible("#workshopEngineNotice")));
+  });
+  const p0 = await profile();
+  await step("замена кольца", async () => {
+    expect("сломанное кольцо не показано", (await page.textContent(`${ringCard} .repair-pct`)) === "сломано");
+    await page.click(`${ringCard} .repair-btn`, { timeout: 3000 });
+    await page.waitForTimeout(400);
+    const w = await wear();
+    expect("кольцо в ядре не починено", w.parts.ring.broken === false && w.parts.ring.wear === 0);
+    expect(`на карточке кольца: ${await page.textContent(`${ringCard} .repair-pct`)}`, (await page.textContent(`${ringCard} .repair-pct`)) === "100%");
+    // Профиль: ремонт — у экземпляра детали, которой принадлежит узел (запись в истории, узел как новый).
+    const fixed = (p) => p.inventory.filter((i) => i.history.some((h) => h.includes("узел «ring»")) && i.wear.ring && i.wear.ring.broken === false);
+    expect("в профиле ремонт кольца не записан в экземпляр детали", fixed(p0).length === 0 && fixed(await profile()).length === 1);
+  });
+  await step("капремонт", async () => {
+    await page.click("#repairAllBtn", { timeout: 3000 });
+    await page.waitForTimeout(300);
+    const w = await wear();
+    expect("после капремонта есть сломанные или изношенные", Object.values(w.parts).every((s) => !s.broken && s.wear === 0));
+  });
+  // Работающий мотор — на чистом профиле (у старого сохранения из fixtures прогоревший поршень, мотор не заводится).
+  await step("работающий мотор", async () => {
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem("twostroke.tutorial.v1", JSON.stringify({ seen: true, finished: true, chapters: {} })); });
+    // другой адрес, а не тот же с другим #: иначе страница не перезагрузится
+    await page.goto("http://localhost:5181/index.html?engine=2t&clean=1#/dyno");
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => document.getElementById("thermalWarmBtn")?.click());
+    for (let i = 0; i < 4; i++) { await page.keyboard.down("k"); await page.waitForTimeout(80); await page.keyboard.up("k"); await page.waitForTimeout(500); }
+    await page.waitForTimeout(800);
+    const r = await rpm();
+    expect(`мотор не завёлся (${Math.round(r)} об/мин)`, r > 500);
+    await nav("workshop");
+    expect("мастерская заглушила мотор", (await rpm()) > 500);
+    expect("нет «Мотор работает — на стенд»", await page.isVisible("#workshopEngineNotice"));
+    expect("на работающем моторе кнопка «Заменить» активна", await page.isDisabled(`${ringCard} .repair-btn`) || (await page.textContent(`${ringCard} .repair-pct`)) === "100%");
+    expect("на работающем моторе «Капремонт» активен", await page.isDisabled("#repairAllBtn"));
+    await page.click("#workshopEngineNotice [data-go=\"dyno\"]", { timeout: 3000 });
+    await page.waitForTimeout(400);
+    expect("«На стенд» не ведёт на стенд", (await page.evaluate(() => document.body.dataset.screen)) === "dyno");
+  });
+  // 4Т: тот же экран, блок ремонта 4Т.
+  await step("4Т", async () => {
+    await page.goto("http://localhost:5181/index.html?engine=4t#/workshop");
+    await page.waitForTimeout(1500);
+    expect("у 4Т нет блока ремонта", await page.isVisible("#workshopScreen #fsPartsList") && (await page.$$("#fsPartsList > *")).length > 0);
+    expect("у 4Т видно ремонт 2Т", !(await page.isVisible("#repairList")));
+  });
+  console.log(`мастерская (Э1.9): «!» на кнопке, пауза физики, замена сломанного кольца → ядро и профиль, работающий мотор — «На стенд», 4Т — ошибок ${errors.length}`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

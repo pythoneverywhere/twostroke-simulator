@@ -54,7 +54,6 @@
         <button type="button" class="tab-btn" data-tab="geometry" role="tab"><span class="tab-ico">🔧</span><span>Двигатель</span></button>
         <button type="button" class="tab-btn" data-engine="4t" data-tab="valvetrain" role="tab"><span class="tab-ico">⚙</span><span>ГРМ</span></button>
         <button type="button" class="tab-btn" data-engine="4t" data-tab="exhaust" role="tab"><span class="tab-ico">💨</span><span>Выпуск</span></button>
-        <button type="button" class="tab-btn" data-tab="repair" role="tab"><span class="tab-ico">🛠</span><span>Ремонт</span><span class="tab-alert" id="repairTabAlert" hidden>!</span></button>
         <button type="button" class="tab-btn" data-tab="controls" role="tab"><span class="tab-ico">🎛</span><span>Управление</span></button>
         <button type="button" class="tab-btn" data-tab="physics" role="tab"><span class="tab-ico">🔬</span><span>Физика</span></button>
         <button type="button" class="tab-btn" data-engine="2t" data-tab="configs" role="tab"><span class="tab-ico">💾</span><span>Конфиги</span></button>
@@ -698,27 +697,6 @@
         </div>
         </div>
       </section>
-      <section class="tab-pane" data-tab="repair" id="repairGroup" hidden>
-        <h2 class="pane-title">Ремонт</h2>
-        <p class="settings-hint" data-engine="4t">Износ копится от наработки, быстрее на высоких оборотах, на грязном масле и при нехватке смазки. Поломки бывают от перекрута (зависание клапанов, встреча с поршнем), масляного голодания, перегрева и детонации. Детали меняются только на заглушенном двигателе.</p>
-        <p class="settings-hint" data-engine="2t">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
-        <div class="repair-summary" data-engine="2t" id="repairSummary">-</div>
-        <div class="settings-buttons" data-engine="2t">
-          <button id="repairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
-          <button id="repairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
-        </div>
-        <div class="repair-notice" data-engine="2t" id="repairNotice" hidden></div>
-        <div class="repair-list" data-engine="2t" id="repairList"></div>
-        <div class="settings-buttons" data-engine="2t">
-          <button id="repairHoursResetBtn" type="button">Сбросить счётчик моточасов</button>
-        </div>
-        <div class="repair-summary" data-engine="4t" id="fsRepairSummary">-</div>
-        <div class="settings-buttons" data-engine="4t">
-          <button id="fsRepairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
-          <button id="fsRepairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
-        </div>
-        <div class="repair-list" data-engine="4t" id="fsPartsList"></div>
-      </section>
       <section class="tab-pane" data-tab="controls" hidden>
         <h2 class="pane-title">Управление и звук</h2>
         <div class="setting-label-row">
@@ -900,6 +878,34 @@
         </div>
       </div>
     </main>
+  </div>
+  <!-- Экран «Мастерская» (js/ui/screens/workshop.ts): разметка ремонта, логика — js/app/settings/repair-tab.js и fs-mode.js (4Т). -->
+  <div class="game-screen work-screen" id="workshopScreen" hidden>
+    <div class="main-menu-card work-card">
+      <section class="work-pane" id="repairGroup">
+        <h1 class="main-menu-title">🛠 Мастерская</h1>
+        <p class="work-note">Ремонт пока бесплатный и мгновенный — временно, до денег (Э5) и цен мастерской (Э7.4).</p>
+        <div class="work-notice" id="workshopEngineNotice" hidden>Мотор работает — для ремонта заглушите его на стенде. <button type="button" class="work-notice-btn" data-go="dyno">📈 На стенд</button></div>
+        <p class="settings-hint" data-engine="4t">Износ копится от наработки, быстрее на высоких оборотах, на грязном масле и при нехватке смазки. Поломки бывают от перекрута (зависание клапанов, встреча с поршнем), масляного голодания, перегрева и детонации. Детали меняются только на заглушенном двигателе.</p>
+        <p class="settings-hint" data-engine="2t">Состояние каждой детали и её замена. Износ копится от наработки (быстрее на высоких оборотах, под нагрузкой, на перегретом моторе и с нехваткой масла), острые повреждения — от детонации, перекрута, перегрева и обратных вспышек. Детали меняются только на заглушенном двигателе. Состояние сохраняется между сеансами.</p>
+        <div class="repair-summary" data-engine="2t" id="repairSummary">-</div>
+        <div class="settings-buttons" data-engine="2t">
+          <button id="repairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
+          <button id="repairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
+        </div>
+        <div class="repair-notice" data-engine="2t" id="repairNotice" hidden></div>
+        <div class="repair-list" data-engine="2t" id="repairList"></div>
+        <div class="settings-buttons" data-engine="2t">
+          <button id="repairHoursResetBtn" type="button">Сбросить счётчик моточасов</button>
+        </div>
+        <div class="repair-summary" data-engine="4t" id="fsRepairSummary">-</div>
+        <div class="settings-buttons" data-engine="4t">
+          <button id="fsRepairAllBtn" type="button" class="primary">Капремонт — заменить всё</button>
+          <button id="fsRepairWornBtn" type="button">Заменить изношенные (&gt;50%)</button>
+        </div>
+        <div class="repair-list" data-engine="4t" id="fsPartsList"></div>
+      </section>
+    </div>
   </div>
   <div class="mobile-controls" id="mobileControls" hidden>
     <div class="mc-row">

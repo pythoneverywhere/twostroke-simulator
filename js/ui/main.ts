@@ -10,12 +10,12 @@
  */
 import { engineAudio } from "../app/core.js";
 import { isScreenId } from "./screens/screen.ts";
-import { getCurrentScreen, getCurrentScreenId, notifyScreenChange, onScreenChange, screenAllows, setCurrentScreen } from "./screens/screen-state.ts";
+import { getCurrentScreen, getCurrentScreenId, notifyScreenChange, onScreenChange, screenAllows, screenHash, setCurrentScreen } from "./screens/screen-state.ts";
 import type { Screen, ScreenFeature, ScreenId } from "./screens/screen.ts";
 
 const screens = new Map<ScreenId, Screen>();
 
-const ALL_FEATURES: readonly ScreenFeature[] = ["physics", "engineInput", "views", "assembly", "settings", "timeScale", "hud"];
+const ALL_FEATURES: readonly ScreenFeature[] = ["physics", "engineInput", "views", "assembly", "settings", "timeScale", "hud", "nav"];
 
 function registerScreen(screen: Screen): void {
   screens.set(screen.id, screen);
@@ -25,10 +25,6 @@ function screenFromHash(): ScreenId {
   const m = /^#\/?([a-z]*)/.exec(location.hash || "");
   const id = m && m[1] ? m[1] : "menu";
   return isScreenId(id) && screens.has(id) ? id : "menu";
-}
-
-function hashFor(id: ScreenId): string {
-  return id === "menu" ? "#/" : `#/${id}`;
 }
 
 /** Пауза/продолжение звука вместе с физикой. */
@@ -58,7 +54,7 @@ function applyScreen(id: ScreenId): void {
 
 /** Перейти на экран (запись в истории браузера). */
 function navigate(id: ScreenId): void {
-  if (location.hash !== hashFor(id)) location.hash = hashFor(id);
+  if (location.hash !== screenHash(id)) location.hash = screenHash(id);
   else applyScreen(id);
 }
 

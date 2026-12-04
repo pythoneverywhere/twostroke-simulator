@@ -27,7 +27,7 @@ function closeGeometryEditor(): void {
 const dynoScreen: Screen = {
   id: "dyno",
   title: "Стенд",
-  features: new Set(["physics", "engineInput", "settings", "timeScale", "hud"]),
+  features: new Set(["physics", "engineInput", "settings", "timeScale", "hud", "nav"]),
   leave() {
     setSettingsMenuOpen(false);
     closeGeometryEditor();

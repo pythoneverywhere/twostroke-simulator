@@ -2517,7 +2517,7 @@ body[data-screen]:not(.screen-has-views) #engineViewToggle,
 body[data-screen]:not(.screen-has-assembly) #assemblyToggle,
 body[data-screen]:not(.screen-has-assembly) .assembly-bar,
 body[data-screen]:not(.screen-has-engineInput) #mobileControls,
-body[data-screen]:not(.screen-has-engineInput) .screen-nav {
+body[data-screen]:not(.screen-has-nav) .screen-nav {
   display: none !important;
 }
 
@@ -2709,6 +2709,56 @@ body.mobile-device .screen-nav-text {
 }
 body.mobile-device[data-screen="workbench"] .screen-nav {
   top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+/* Гараж и Мастерская (Э1.9): экран во весь окно, полоска экранов — поверх него в углу. */
+body[data-screen="garage"] .screen-nav,
+body[data-screen="workshop"] .screen-nav {
+  right: 14px;
+  z-index: 95;
+}
+body.mobile-device[data-screen="garage"] .screen-nav,
+body.mobile-device[data-screen="workshop"] .screen-nav {
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+.screen-nav button {
+  position: relative;
+}
+.screen-nav .tab-alert {
+  top: -5px;
+  right: -3px;
+}
+.work-screen {
+  place-items: start center;
+  padding-top: max(64px, env(safe-area-inset-top, 0px));
+}
+.work-card {
+  width: min(760px, 100%);
+}
+.work-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.work-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e6c04a;
+  border-radius: 10px;
+  color: #ffe9a8;
+  font-size: 13px;
+}
+.work-notice[hidden] {
+  display: none;
+}
+.work-notice-btn {
+  margin-left: 8px;
+  padding: 4px 10px;
+  border: 1px solid #3a4c6d;
+  border-radius: 8px;
+  background: #263655;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
 }
 
 .screen-note {

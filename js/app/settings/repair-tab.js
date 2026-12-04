@@ -1,5 +1,5 @@
 import { REG } from "../../engine-core/registry.ts";
-import { isSettingsPaneVisible } from "../dom/settings-menu.js";
+import { getCurrentScreenId } from "../../ui/screens/screen-state.ts";
 import { WEAR_PARTS, canRepairEngine, engineWear, getWearClearanceExtraM, getWearClutchFactor, getWearLockCause, getWearPartHealth, getWearPlugFactor, getWearReedLeakM2, getWearRingGapExtraM, getWearSealLeakM2, readWearAccel, repairAllEngineWear, repairWearPart, resetWearHours } from "../../engine-core/two-stroke/wear.js";
 import { formatCompressionRow } from "../render/thermal-render.js";
 import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
@@ -8,9 +8,11 @@ import { engineThermal } from "../../engine-core/two-stroke/thermal.js";
 REG.updateRepairTab = updateRepairTab;
 
 /**
- * Вкладка «Ремонт»: состояние каждой детали (wear.js) и её замена.
- * Карточки строятся один раз, дальше обновляются только числа (раз в ~0.25 с, пока вкладка видна).
- * Значок «!» на кнопке вкладки — есть сломанная или сильно изношенная деталь.
+ * Ремонт (экран «Мастерская», js/ui/screens/workshop.ts; до Э1.9 — вкладка стенда): состояние
+ * каждой детали (wear.js) и её замена. Карточки строятся один раз, дальше обновляются только числа
+ * (раз в ~0.25 с, пока открыт экран). Значок «!» на кнопке «Мастерская» в полоске экранов — есть
+ * сломанная или сильно изношенная деталь. Подпись ползунка «Ускорение износа» (стенд, «Физика») —
+ * тоже здесь.
  */
 
 const repairTab = { built: false, cards: {}, timer: 0, noticeTimer: null };
@@ -176,7 +178,8 @@ function updateRepairAlert() {
 function updateRepairTab(force = false) {
   updateRepairAlert();
   const pane = document.getElementById("repairGroup");
-  if (!force && !(typeof isSettingsPaneVisible === "function" && isSettingsPaneVisible(pane))) return;
+  // Карточки освежаются, пока открыт экран «Мастерская» (js/ui/screens/workshop.ts).
+  if (!force && !(pane && getCurrentScreenId() === "workshop")) return;
   if (!repairTab.built) buildRepairList();
   const stopped = canRepairEngine();
   const W = engineWear;
