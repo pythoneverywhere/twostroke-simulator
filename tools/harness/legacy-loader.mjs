@@ -100,7 +100,8 @@ export async function loadLegacySim({ page = "index.html", query = "", seed = 12
     const bundle = await bundleEntry(query.includes("engine=4t"));
     html = html.replace(MODULE_TAG, `<script src="${pathToFileURL(bundle).href}"></script>`);
   }
-  const url = pathToFileURL(path.join(ROOT, page)).href + query;
+  // Эталоны жмут клавиши мотора — открываем сразу экран «Стенд» (в меню физика стоит, ui/main.ts).
+  const url = pathToFileURL(path.join(ROOT, page)).href + query + (query.includes("#") ? "" : "#/dyno");
   const errors = [];
   const vc = new VirtualConsole();
   vc.on("error", (...a) => errors.push(a.map(String).join(" ")));

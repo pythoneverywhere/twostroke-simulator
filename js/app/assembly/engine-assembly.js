@@ -1,6 +1,7 @@
 import { REG } from "../registry.ts";
 import { canvas, ctx, getWorldFromClient, isMobileDevice } from "../core.js";
-import { drawReedValve, getEngineBodyGeom, getReedCageGeometry } from "../main.js";
+import { drawReedValve } from "../render/section-render.js";
+import { getEngineBodyGeom, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
 import { drawBoltHead, drawNutSide, getCastingFrame, getCrankcaseBolts, getCrankcaseLugs, getLeftCavityX } from "../render/engine-body-render.js";
 import { drawCrankBenchPart, drawRodBenchPart, drawWristPin, getCrankPinPos, getCrankWebRadius, getWristPinPos, rodDims } from "../render/crank-render.js";

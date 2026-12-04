@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
 import { ctx } from "../core.js";
 import { engineSound } from "../audio/engine-sound.js";
-import { getEngineBodyGeom, isInsideUnifiedGrayPath } from "../main.js";
+import { getEngineBodyGeom, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
 import { getCastingFrame, getLeftCavityX } from "../render/engine-body-render.js";
 import { getCrankPinPos, getRenderMPerPx, getWristPinPos, rodDims } from "../render/crank-render.js";

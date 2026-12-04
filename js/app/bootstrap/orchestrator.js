@@ -1,7 +1,10 @@
 import { REG } from "../registry.ts";
 import { engineReady } from "../engine-ready.ts";
 import { ctx, initMixtureSettingsControls, initPressureSettingsControls } from "../core.js";
-import { applyDeviceLayout, applyExhaustDuctGeometry, applyMasterVolume, applyParticleRadius } from "../main.js";
+import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
+import { applyExhaustDuctGeometry } from "../geometry/section-geometry.js";
+import { applyMasterVolume } from "../audio/volume.js";
+import { applyParticleRadius } from "../render/gas-render.js";
 import { initUserSettings } from "../settings/user-settings.js";
 import { initIgnitionMapControls } from "../settings/ignition-map.js";
 import { cloneExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile } from "../physics/exhaust-pipe.js";
@@ -9,6 +12,7 @@ import { initGeometryEditorControls, resetSimulationForGeometry, resetSimulation
 import { engine } from "../physics/engine-state.ts";
 import { cloneRawGeometry, geoEditor } from "../editor/editor-state.js";
 import { EngineModel } from "../../engine-model.js";
+import { drawCurrentScreen, screenAllows, startScreens } from "../../ui/main.ts";
 
 // Регистрация в общем реестре (ссылки «вперёд», подмены, записи из других файлов).
 REG.recoverSimulation = recoverSimulation;
@@ -102,6 +106,12 @@ function frame(now) {
   // останавливать цикл (раньше экран замирал навсегда).
   requestAnimationFrame(frame);
   const timing = globalThis.TwostrokeModules.store.timing;
+  // Меню и экраны-заглушки: физика, звук и картинка стоят (ui/main.ts). Метка времени идёт,
+  // чтобы по возвращении не было скачка.
+  if (!screenAllows("physics")) {
+    timing.lastTime = now;
+    return;
+  }
   // Физика идёт фиксированными тиками (physics-step.js), поэтому длинный кадр слабого устройства
   // (30 Гц = 0.033 с) отрабатывается полностью; предел 0.1 с — только от рывка после паузы вкладки.
   const dt = Math.min(MAX_FRAME_DT_SEC, Math.max(0, (now - timing.lastTime) / 1000));
@@ -121,7 +131,7 @@ function frame(now) {
     REG.recoverSimulation("исключение в шаге физики", err);
   }
   try {
-    REG.drawScene(angleDeg);
+    drawCurrentScreen(angleDeg);
   } catch (err) {
     const t = performance.now();
     if (t - (frameGuard.lastDrawFaultMs || -1e9) > 2000) {
@@ -160,7 +170,11 @@ function startApp() {
   initIgnitionMapControls();
   initGeometryEditorControls();
   // Первый кадр — когда загружен мотор сцены (модули 4Т грузятся динамически, см. js/index.js).
-  engineReady.then(() => requestAnimationFrame(frame));
+  // Экран (меню, верстак, стенд…) выбирается тогда же: к этому моменту созданы разборка, ракурсы и вкладки.
+  engineReady.then(() => {
+    startScreens();
+    requestAnimationFrame(frame);
+  });
 }
 
 startApp();

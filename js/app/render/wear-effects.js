@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
 import { ctx } from "../core.js";
 import { selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
-import { getReedCageGeometry } from "../main.js";
+import { getReedCageGeometry } from "../geometry/section-geometry.js";
 import { WEAR_REF_RPM, engineWear } from "../physics/wear.js";
 import { coolingWindState } from "./thermal-render.js";
 import { getCrankPinPos, getWristPinPos } from "./crank-render.js";

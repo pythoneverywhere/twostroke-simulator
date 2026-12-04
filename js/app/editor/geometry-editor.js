@@ -1,6 +1,8 @@
 import { REG } from "../registry.ts";
 import { canvas, combustionAudioQueue, ctx, getCrankcaseGasLeftBoundaryX, isMobileDevice, kickStarterBaseGeom, mixtureParticles } from "../core.js";
-import { applyExhaustDuctGeometry, drawBackground, drawEngine, drawReedValve, getTubeOutline, setStatText } from "../main.js";
+import { applyExhaustDuctGeometry, getTubeOutline } from "../geometry/section-geometry.js";
+import { drawBackground, drawEngine, drawReedValve } from "../render/section-render.js";
+import { setStatText } from "../../ui/hud/stats.ts";
 import { drawCarburetor } from "../render/carburetor-render.js";
 import { getPistonKinematics, getScavengeSpec } from "../physics/gas-model.js";
 import { EXHAUST_PIPE_DEFAULT_PROFILE, EXHAUST_PIPE_LIMITS, EXHAUST_PIPE_PROFILES, cloneExhaustPipeProfile, getExhaustPipeProfileSummary, normalizeExhaustPipeProfile, saveExhaustPipeProfile, setExhaustPipeProfile, syncExhaustPipeFlangeDiameter } from "../physics/exhaust-pipe.js";

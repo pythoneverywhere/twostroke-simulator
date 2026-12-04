@@ -6,7 +6,8 @@
   <link rel="stylesheet" href="js/fourstroke/fs-style.css">
   <script>
     // Какой мотор стоит в сцене: 2Т YZ125 или 4Т YZ250F. Поле, руль, условия и вкладки общие,
-    // меняется только двигатель. ?engine=4t / ?engine=2t в адресе переключает и запоминает.
+    // меняется только двигатель. ?engine=4t / ?engine=2t в адресе переключает и запоминает
+    // (в игре — кнопки «Мотор» в главном меню). Экран игры — после «#»: #/ меню, #/workbench, #/dyno.
     (function () {
       var KEY = "twostroke.engine-kind.v1";
       var kind = null;
@@ -20,14 +21,13 @@
       window.switchEngineKind = function () {
         var next = window.ENGINE_KIND === "4t" ? "2t" : "4t";
         try { localStorage.setItem(KEY, next); } catch (e) { /* без хранилища */ }
-        location.href = location.pathname + "?engine=" + next;
+        // Экран (#/dyno и т.п.) сохраняется: мотор меняется, игрок остаётся, где был.
+        location.href = location.pathname + "?engine=" + next + location.hash;
       };
     })();
   </script>
 </head>
 <body>
-  <a class="engine-switch engine-switch-right" href="?engine=4t" data-engine="2t" title="Поставить в сцену четырёхтактный YZ250F" onclick="switchEngineKind(); return false;">4Т&nbsp;YZ250F ⇄</a>
-  <a class="engine-switch engine-switch-right" href="?engine=2t" data-engine="4t" title="Поставить в сцену двухтактный YZ125" onclick="switchEngineKind(); return false;">2Т&nbsp;YZ125 ⇄</a>
   <button id="mobileMenuBtn" class="menu-btn" type="button" aria-label="Настройки" aria-controls="settingsPanel"><span class="menu-btn-ico">⚙</span><span class="menu-btn-text">Настройки</span></button>
   <div class="time-widget" id="timeWidget">
     <div class="time-widget-row">

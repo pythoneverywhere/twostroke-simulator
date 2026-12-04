@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { ctx } from "../core.js";
-import { drawSideTransferPorts } from "../main.js";
+import { drawSideTransferPorts } from "./section-render.js";
 import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
 import { getHotMetalColor, lerpRgb, rgbCss } from "../physics/thermal.js";
 import { drawThermalBody, drawThermalWalls, getPistonFillStyle } from "./thermal-render.js";

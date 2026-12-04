@@ -18,7 +18,7 @@ This file captures baseline manual checks used during the decomposition.
 
 ## Smoke checklist
 
-1. App starts from `index.html` and canvas renders engine scene.
+1. App starts from `index.html` in the main menu; «Стенд» (`#/dyno`) shows the live section, «Верстак» (`#/workbench`) — disassembly and views.
 2. Throttle interaction works by mouse drag and by `W` key.
 3. Kick starter interaction works by mouse drag and by `K` key.
 4. Engine starts with kick (K) in ~1 s, idles ~1600 rpm, full throttle reaches the 11500 rpm limiter.
@@ -34,8 +34,9 @@ This file captures baseline manual checks used during the decomposition.
 
 ## Main runtime boundaries after decomposition
 
-- `js/app/main.js`: domain logic and subsystem functions.
-- `js/app/input/bind-events.js`: event listeners and input orchestration.
+- `js/ui/main.ts`: screen router (menu, workbench, dyno, stubs; `#/dyno` in the URL); screens in `js/ui/screens/`.
+- `js/ui/input/engine-input.ts`, `canvas-input.ts`, `kick-throttle.ts`: engine controls and canvas navigation (was `main.js` / `bind-events.js`, removed in Э1.2).
+- `js/app/geometry/section-geometry.js`, `js/app/render/section-render.js`, `gas-render.js`: section geometry and drawing moved out of `main.js`.
 - `js/app/physics/gas-model.js`: 0D thermodynamics (volumes, port flows, reed, Wiebe combustion, crank dynamics, exhaust acoustics).
 - `js/app/physics/carburetor.js`: slide carburetor (float bowl, float needle valve, main jet + needle + pilot, fuel inertia), fuel tap (click / F), carb drawing.
 - `js/app/physics/thermal.js`: lumped thermal model (head, barrel, piston crown/skirt, ring, crankcase, exhaust pipe), clearances and seizure, oil viscosity, fuel wall film, knock delay, hot-metal colours.

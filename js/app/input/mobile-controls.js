@@ -1,11 +1,11 @@
 import { REG } from "../registry.ts";
 import { canvas, engineAudio, isMobileDevice } from "../core.js";
 import { initEngineAudio } from "../audio/engine-sound.js";
-import { applyDeviceLayout } from "../main.js";
+import { applyDeviceLayout } from "../../ui/viewport/scene-fit.ts";
 import { carbState } from "../physics/carburetor.ts";
 import { electricStarter } from "../physics/electric-starter.js";
 import { HB } from "../render/transmission-render.js";
-import { performQuickKick } from "./bind-events.js";
+import { performQuickKick } from "../../ui/input/engine-input.ts";
 import { killSwitch, throttleHandle } from "../physics/engine-state.ts";
 import { clamp01 } from "../physics/engine-geometry.ts";
 

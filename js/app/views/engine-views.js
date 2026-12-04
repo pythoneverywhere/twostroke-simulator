@@ -62,6 +62,8 @@ function saveViews() {
 
 function isAltEngineView() {
   if (window.ENGINE_KIND === "4t") return false;
+  // Ракурсы — только на экранах, где они включены (верстак, ui/main.ts); на стенде всегда живой разрез.
+  if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return false;
   if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return false;
   return views.current !== "section" || Boolean(views.anim && views.anim.from !== "section");
 }
@@ -1017,6 +1019,7 @@ function initEngineViews() {
     const t = event.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return;
+    if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return;
     const m = /^Digit([1-8])$/.exec(event.code);
     if (m) {
       setEngineView(VIEWS[Number(m[1]) - 1].id);

@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { canvas, ctx } from "../core.js";
-import { buildUnifiedGrayPath, getReedCageGeometry } from "../main.js";
+import { buildUnifiedGrayPath, getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
 import { getHotMetalColor, rgbCss } from "../physics/thermal.js";
 import { coolingWindState, getThermalWallZones } from "./thermal-render.js";
@@ -38,6 +38,8 @@ const EXT_OUTLINE = "rgba(14, 19, 28, 0.9)";
 
 function isExteriorView() {
   if (engineView.mode !== "exterior") return false;
+  // Вид «целиком» — ракурс верстака; на стенде всегда разрез.
+  if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return false;
   if (window.ENGINE_KIND === "4t") return false;
   return !(typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive());
 }
@@ -79,6 +81,7 @@ function initEngineViewControls() {
     const t = event.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     if (typeof REG.isGeometryEditorActive === "function" && REG.isGeometryEditorActive()) return;
+    if (typeof REG.screenAllows === "function" && !REG.screenAllows("views")) return;
     toggleEngineViewMode();
   });
 }

@@ -1,4 +1,5 @@
-// Дымовая проверка в настоящем Chromium через сервер Vite (или собранную версию: SMOKE_PREVIEW=1): оба мотора, все вкладки, кнопки
+// Дымовая проверка в настоящем Chromium через сервер Vite (или собранную версию: SMOKE_PREVIEW=1): оба мотора, экраны
+// (меню → заглушки → стенд → верстак → меню, пауза физики в меню, «назад» браузера), все вкладки, кнопки
 // панели, клавиши, вид снаружи, разборка. Печатает ошибки консоли и страницы.
 //   node tools/harness/browser-smoke.mjs [url-базы, по умолчанию поднимет vite сам]
 import { chromium } from "playwright-core";
@@ -37,6 +38,31 @@ for (const kind of ["2t", "4t"]) {
     try { await fn(); } catch (e) { errors.push(`${label}: ${e.message.split("\n")[0]}`); }
     await page.waitForTimeout(150);
   };
+  const screenId = () => page.evaluate(() => document.body.dataset.screen);
+  const simClock = () => page.evaluate(() => window.TwostrokeModules.store.timing.simClockSec);
+  const expect = (label, ok) => { if (!ok) errors.push("экраны: " + label); };
+  const go = (id) => step("go " + id, async () => {
+    await page.click(`.game-screen:not([hidden]) [data-go="${id}"], #screenNav [data-go="${id}"]`, { timeout: 3000 });
+    await page.waitForTimeout(300);
+    expect(`ожидался экран ${id}, а открыт ${await screenId()}`, (await screenId()) === id);
+  });
+  // Экраны (ui/main.ts): старт в главном меню, физика стоит; заглушки открываются и закрываются.
+  expect("старт не в главном меню", (await screenId()) === "menu");
+  expect("меню не видно", await page.isVisible("#mainMenu"));
+  { const t0 = await simClock(); await page.waitForTimeout(400); expect("в меню идёт физика", (await simClock()) === t0); }
+  for (const id of ["race", "shop", "garage", "workshop", "online"]) {
+    await go(id);
+    expect(`заглушка ${id} не видна`, await page.isVisible("#stubScreen"));
+    await go("menu");
+  }
+  await go("workbench");
+  if (kind === "2t") expect("на верстаке не включилась разборка", await page.isVisible(".assembly-bar"));
+  expect("на верстаке видна панель настроек", !(await page.isVisible("#mobileMenuBtn")));
+  await go("dyno");
+  expect("на стенде видна разборка", !(await page.isVisible(".assembly-bar")));
+  { const t0 = await simClock(); await page.waitForTimeout(400); expect("на стенде стоит физика", (await simClock()) > t0); }
+  await step("back", async () => { await page.goBack(); await page.waitForTimeout(300); expect("«назад» не вернул на верстак", (await screenId()) === "workbench"); });
+  await step("forward", async () => { await page.goForward(); await page.waitForTimeout(300); expect("«вперёд» не вернул на стенд", (await screenId()) === "dyno"); });
   const press = (k, ms = 80) => step("key " + k, async () => { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); });
   await step("warm", () => page.evaluate(() => { document.getElementById(window.ENGINE_KIND === "4t" ? "fsWarmBtn" : "thermalWarmBtn")?.click(); }));
   if (kind === "2t") { for (let i = 0; i < 4; i++) { await press("k"); await page.waitForTimeout(500); } }
@@ -54,6 +80,11 @@ for (const kind of ["2t", "4t"]) {
     await step("btn " + id, () => page.evaluate((i) => { const b = document.getElementById(i); if (b && b.offsetParent !== null) b.click(); }, id));
   }
   await step("close menu", () => page.evaluate(() => document.getElementById("menuCloseBtn")?.click()));
+  // На стенде ракурсов нет: V не уводит из живого разреза.
+  await press("v");
+  if (kind === "2t") expect("на стенде V включила вид снаружи", !(await page.evaluate(() => window.TwostrokeRegistry.isExteriorView())));
+  await press("v");
+  await go("workbench");
   await press("v"); await page.waitForTimeout(600); await press("v");
   await press("c"); await press("f"); await press("f"); await press("e"); await press("q"); await press("i", 300);
   // разборка (2Т): кнопка «Разборка», затем Esc
@@ -75,11 +106,19 @@ for (const kind of ["2t", "4t"]) {
       await page.keyboard.press("Digit1");
       await page.waitForTimeout(500);
     });
+  }
+  await go("dyno");
+  if (kind === "2t") {
     await step("geometry editor", () => page.evaluate(() => { document.getElementById("geometryEditBtn")?.click(); }));
     await page.waitForTimeout(400);
   }
+  // Уход в меню закрывает редактор и ставит физику на паузу; возврат — продолжает.
+  await go("menu");
+  expect("редактор геометрии остался открыт", !(await page.evaluate(() => window.TwostrokeRegistry.isGeometryEditorActive())));
+  { const t0 = await simClock(); await page.waitForTimeout(400); expect("в меню идёт физика (после стенда)", (await simClock()) === t0); }
+  await go("dyno");
   await page.waitForTimeout(800);
-  console.log(`${kind}: об/мин после газа ${Math.round(rpm)}, вкладок ${tabs.length}, ошибок ${errors.length}`);
+  console.log(`${kind}: об/мин после газа ${Math.round(rpm)}, вкладок ${tabs.length}, экраны проверены, ошибок ${errors.length}`);
   for (const e of [...new Set(errors)].slice(0, 15)) console.log("   ", e);
   if (errors.length) failed = true;
   await page.close();

@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { MAX_PARTICLES, MAX_PARTICLES_SIMPLIFIED, PARTICLE_SPECIES, canvas, createGasParticle, mixtureParticles, normalizeParticleSpecies, pressureField, simplifiedPhysicsInput, staticWalls } from "../core.js";
-import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../main.js";
+import { getPistonBottomYAtX, getPistonSolidBounds, isInsidePistonSolid, isInsideReedCage, isInsideSolidMechanicsAt, isInsideUnifiedGrayPath } from "../geometry/section-geometry.js";
 import { getCarbSlideDownstreamX, getCarbSlideGap } from "./carburetor.ts";
 import { T_AMB, getExhaustPortWidthM, initGasModel } from "./gas-model.js";
 import { getExhaustPipeCell, getExhaustPipeFrameVelocity } from "./exhaust-pipe.js";

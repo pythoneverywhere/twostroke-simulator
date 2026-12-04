@@ -1,7 +1,7 @@
 import { REG } from "../registry.ts";
 import { canvas, canvasWrap, isMobileDevice, timeScaleInput } from "../core.js";
 import { isSettingsMenuOpen, selectSettingsTab, setSettingsMenuOpen } from "../dom/settings-menu.js";
-import { getKickHandlePosition } from "../main.js";
+import { getKickHandlePosition } from "../../ui/input/kick-throttle.ts";
 import { carbState } from "../physics/carburetor.ts";
 import { getElectricStarterPosition } from "../render/starter-render.js";
 import { HB } from "../render/transmission-render.js";
@@ -774,7 +774,17 @@ function initTutorial() {
   if (pane) pane.addEventListener("toggle", renderTutorialHelpPane);
   renderTutorialHelpPane();
   // Обучение написано для 2Т — при 4Т в сцене не предлагаем.
-  if (!loadTutorialState().seen && window.ENGINE_KIND !== "4t") setTimeout(showTutorialInvite, 700);
+  // Приглашение — когда игрок впервые пришёл на стенд (обучение про запуск и настройку).
+  if (!loadTutorialState().seen && window.ENGINE_KIND !== "4t") {
+    let invited = false;
+    const inviteOnDyno = (id) => {
+      if (invited || id !== "dyno") return;
+      invited = true;
+      setTimeout(showTutorialInvite, 700);
+    };
+    if (typeof REG.onScreenChange === "function") REG.onScreenChange(inviteOnDyno);
+    else inviteOnDyno("dyno");
+  }
 }
 
 initTutorial();

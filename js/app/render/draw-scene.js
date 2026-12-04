@@ -1,6 +1,7 @@
 import { REG } from "../registry.ts";
 import { ctx } from "../core.js";
-import { drawBackground, drawEngine, drawKickStarter, drawMixtureParticles, drawPressureField, drawReedValve, drawThrottleHandle } from "../main.js";
+import { drawBackground, drawEngine, drawKickStarter, drawReedValve, drawThrottleHandle } from "./section-render.js";
+import { drawMixtureParticles, drawPressureField } from "./gas-render.js";
 import { drawCarburetor } from "./carburetor-render.js";
 import { drawGeometryEditorScene } from "../editor/geometry-editor.js";
 import { drawCoolingWind } from "./thermal-render.js";

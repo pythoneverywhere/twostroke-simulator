@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { canvas, ctx, getKickStarterPivotPosition } from "../core.js";
-import { getReedCageGeometry } from "../main.js";
+import { getReedCageGeometry } from "../geometry/section-geometry.js";
 import { getSectionMmPerPx } from "../geometry/cylinder-section.js";
 import { getHotMetalColor, rgbCss } from "../physics/thermal.js";
 import { getThermalWallZones } from "./thermal-render.js";

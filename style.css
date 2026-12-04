@@ -2041,16 +2041,6 @@ body.mobile-device .engine-switch {
   text-decoration: none;
 }
 
-.engine-switch-right {
-  left: auto;
-  right: 168px;
-}
-
-body.menu-open .engine-switch-right {
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* Мотор в сцене: 2Т или 4Т (атрибут на <html>, ставится до загрузки страницы). Элементы
    с data-engine видны только при своём моторе; всё остальное — общее поле. */
 html[data-engine="4t"] [data-engine="2t"],
@@ -2502,4 +2492,239 @@ body.mobile-device .view-bar select {
 body.mobile-device .view-bar button {
   padding: 6px 8px;
   font-size: 12px;
+}
+
+/* ───────────── экраны игры (js/ui/main.ts, ТЗ Э1.1) ─────────────
+   body[data-screen] — текущий экран; body.screen-has-<возможность> — что на нём включено.
+   До выбора экрана (пока грузятся модули) ничего не показываем, чтобы не мигал стенд. */
+
+body:not([data-screen]) > * {
+  visibility: hidden;
+}
+
+body[data-screen]:not(.screen-has-physics) .layout {
+  visibility: hidden;
+}
+
+body[data-screen]:not(.screen-has-settings) #settingsPanel,
+body[data-screen]:not(.screen-has-settings) #mobileMenuBtn,
+body[data-screen]:not(.screen-has-settings) #mobileMenuBackdrop,
+body[data-screen]:not(.screen-has-timeScale) #timeWidget,
+body[data-screen]:not(.screen-has-hud) #hud,
+body[data-screen]:not(.screen-has-views) .view-bar,
+body[data-screen]:not(.screen-has-views) .view-tip,
+body[data-screen]:not(.screen-has-views) #engineViewToggle,
+body[data-screen]:not(.screen-has-assembly) #assemblyToggle,
+body[data-screen]:not(.screen-has-assembly) .assembly-bar,
+body[data-screen]:not(.screen-has-engineInput) #mobileControls,
+body[data-screen]:not(.screen-has-engineInput) .screen-nav {
+  display: none !important;
+}
+
+/* Главное меню и заглушки — во весь экран поверх сцены. */
+.game-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  background: radial-gradient(circle at 25% 15%, #1b2336, var(--bg) 60%);
+}
+.game-screen[hidden] {
+  display: none;
+}
+.main-menu-card {
+  width: min(520px, 100%);
+  padding: 26px 24px 20px;
+  border: 1px solid #2f3e5b;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.main-menu-title {
+  margin: 0 0 4px;
+  font-size: 26px;
+  letter-spacing: 0.01em;
+}
+.main-menu-sub {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.main-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.main-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.main-menu-item:hover,
+.main-menu-item:focus-visible {
+  background: #22304a;
+  border-color: var(--accent);
+  outline: none;
+}
+.main-menu-item.is-stub {
+  opacity: 0.72;
+}
+.main-menu-ico {
+  width: 28px;
+  font-size: 20px;
+  text-align: center;
+}
+.main-menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.main-menu-text b {
+  font-size: 15px;
+}
+.main-menu-text small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.main-menu-arrow {
+  color: var(--accent);
+  font-size: 22px;
+}
+.main-menu-stage {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.main-menu-engines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.main-menu-engine {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.main-menu-engine.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  cursor: default;
+}
+.stub-card {
+  text-align: center;
+}
+.stub-ico {
+  font-size: 44px;
+}
+.stub-stage {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.stub-back {
+  justify-content: center;
+}
+.stub-back .main-menu-text {
+  flex: 0 1 auto;
+}
+
+/* Полоска «≡ Меню · Верстак · Стенд» на рабочих экранах — на месте прежнего переключателя 2Т/4Т. */
+.screen-nav {
+  position: fixed;
+  top: 14px;
+  right: 168px;
+  z-index: 70;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #3a4c6d;
+  border-radius: 12px;
+  background: rgba(22, 31, 48, 0.88);
+  backdrop-filter: blur(8px);
+}
+.screen-nav button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #cfe4ff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.screen-nav button:hover {
+  background: #263655;
+}
+.screen-nav button.active {
+  background: #2d4a7a;
+  color: #fff;
+}
+body.menu-open:not(.mobile-device) .screen-nav {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Верстак: панели настроек нет — полоска встаёт в угол, кнопки вида и разборки — левее неё. */
+body[data-screen="workbench"] .screen-nav {
+  right: 14px;
+}
+body[data-screen="workbench"] .engine-view-switch {
+  right: 262px;
+}
+body[data-screen="workbench"] .assembly-switch {
+  right: 384px;
+}
+body.mobile-device .screen-nav {
+  top: calc(env(safe-area-inset-top, 0px) + 62px);
+  right: 10px;
+}
+body.mobile-device .screen-nav-text {
+  display: none;
+}
+body.mobile-device[data-screen="workbench"] .screen-nav {
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+
+.screen-note {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 40;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  border: 1px solid #3a4c6d;
+  border-radius: 10px;
+  background: rgba(22, 31, 48, 0.9);
+  color: #cfe4ff;
+  font-size: 13px;
+}
+.screen-note[hidden] {
+  display: none;
 }

@@ -1,6 +1,6 @@
 import { REG } from "../registry.ts";
 import { airScrewInput, idleScrewInput, isMobileDevice, mainJetInput, needleClipInput, pilotJetInput } from "../core.js";
-import { setStatText } from "../main.js";
+import { setStatText } from "../../ui/hud/stats.ts";
 import { getIdleScrewTurns, getThrottle } from "../physics/controls.ts";
 import { isSettingsPaneVisible } from "../dom/settings-menu.js";
 import { carbSpec, carbState, getBowlFuelLevelM } from "../physics/carburetor.ts";

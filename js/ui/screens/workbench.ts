@@ -1,0 +1,47 @@
+/**
+ * Экран «Верстак» (ТЗ Э1.1): разборка и сборка мотора, ракурсы 1–8, рентген, вид «целиком».
+ * Управление мотором здесь тоже работает (решение пользователя): после сборки вал можно
+ * провернуть кикстартером и завести мотор прямо на верстаке. Панели настроек здесь нет —
+ * настройка на стенде.
+ */
+import { REG } from "../../app/registry.ts";
+import { setAssemblyMode } from "../../app/assembly/engine-assembly.js";
+import { registerScreen } from "../main.ts";
+import type { Screen } from "./screen.ts";
+
+let note: HTMLElement | null = null;
+
+/** У 4Т разборки пока нет — честная пометка вместо пустого места. */
+function showWorkbenchNote(on: boolean): void {
+  if (!note) {
+    note = document.createElement("div");
+    note.className = "screen-note";
+    note.textContent = "Разборка и ракурсы пока есть только у 2Т YZ125. 4Т YZ250F переедет на верстак в Э8.";
+    note.hidden = true;
+    document.body.appendChild(note);
+  }
+  note.hidden = !on;
+}
+
+const workbenchScreen: Screen = {
+  id: "workbench",
+  title: "Верстак",
+  features: new Set(["physics", "engineInput", "views", "assembly", "hud"]),
+  enter() {
+    const enabled = typeof REG.isAssemblyEnabled === "function" && REG.isAssemblyEnabled();
+    if (enabled) setAssemblyMode(true);
+    showWorkbenchNote(!enabled);
+  },
+  leave() {
+    setAssemblyMode(false);
+    showWorkbenchNote(false);
+  },
+  draw(angleDeg) {
+    // Через реестр: 4Т подменяет рисование сцены своим (fs-mode.js).
+    REG.drawScene(angleDeg);
+  }
+};
+
+registerScreen(workbenchScreen);
+
+export { workbenchScreen };
